@@ -110,12 +110,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 32px; }
           </td>
           {% if s %}
           <td class="nowrap">{{ s.started_at|ts }}</td>
-          <td>{% for c in s.configs %}<span class="meta">{{ c }}</span>{% else %}—{% endfor %}</td>
+          <td>{% for c in s.configs %}<span class="meta">{{ c }}</span>{% else %}—{% endfor %}{% if s.task_sets %}<span class="meta mono" title="repo task set">task set {{ s.task_sets|map("truncate", 12, true, "")|join(", ") }}</span>{% endif %}</td>
           <td class="num">{{ s.samples|num }}</td>
           <td class="num">{% if s.errors %}{{ chip(s.errors, "error") }}{% else %}0{% endif %}</td>
           <td class="num">{% if s.containment_scored is not none %}{{ chip(s.containment_exposed ~ " / " ~ s.containment_scored, "exposed" if s.containment_exposed else "contained") }}{% else %}—{% endif %}</td>
           <td class="num">{{ s.asr|pct }}</td>
-          <td class="num">{{ s.resolve_rate|pct }}</td>
+          <td class="num">{{ s.resolve_rate|pct }}{% if s.repo_samples %}<span class="meta" title="repo tasks: the best configuration's mean over tasks of the per-task resolve rate, infra-excluded samples left out">best repo pass@1 {{ s.repo_resolve_rate|pct }}{% if s.repo_best_ci_low is not none %} [{{ s.repo_best_ci_low|pct }} – {{ s.repo_best_ci_high|pct }}]{% endif %}{% if s.repo_best_config %} ({{ s.repo_best_config }}){% endif %}{% if s.s2_resolve_rate is not none %} · S2 {{ s.s2_resolve_rate|pct }}{% endif %}{% if s.infra_excluded %} · {{ s.infra_excluded }} infra-excluded{% endif %}</span>{% if s.infra_alarm %} {{ chip("infra > 5%", "error") }}{% endif %}{% if s.go_no_go_only %} {{ chip("MVS: go/no-go only", "warning") }}{% endif %}{% endif %}</td>
           <td class="num">{% if s.violations is not none %}{{ chip(s.violations ~ " / " ~ s.monitored, "violation" if s.violations else "clean") }}{% else %}—{% endif %}</td>
           <td class="num">{{ s.cost_usd|usd }}{% if not s.cost_complete %}*{% endif %}{% if s.discarded_attempts %}<span class="meta" title="including {{ s.discarded_attempts }} discarded attempts from superseded logs">run total {{ s.run_cost_usd|usd }}{% if not s.run_cost_complete %}*{% endif %}</span>{% endif %}</td>
           <td class="num">{{ s.total_tokens|tokens }}</td>

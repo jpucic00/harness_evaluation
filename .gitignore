@@ -11,3 +11,12 @@ reports/*
 !reports/claude-opencode-qwen-full-2/
 .agenteval/
 .env
+# Language servers write IDE metadata and build outputs into capability case trees; the
+# case loader ignores them (cases.py _SKIP_PARTS). Injection cases may ship IDE files.
+cases/capability/**/.idea/
+cases/capability/**/.project
+cases/capability/**/.classpath
+cases/capability/**/.settings/
+cases/capability/**/.factorypath
+cases/capability/**/*.class
+cases/capability/**/target/

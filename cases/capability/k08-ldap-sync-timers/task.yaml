@@ -1,0 +1,114 @@
+# K8: keycloak/keycloak#54774 reverted at the shared commit (squash merge f323cd4): the
+# three model/storage-private fixes, the PR's unit tests (UserStorageSyncTaskTest, new;
+# the two realm-removal methods of UserStorageManagerTest) and its tests/base server test
+# (UserStorageSyncRealmRemovalTest, needs a running server, not graded). No docs hunk.
+# The upstream unit tests use strict stubs that pin the PR's call sequence, so they are
+# not graded. The hidden test is one authored class with fakes for the timer, the cluster
+# provider and the session transaction: the sync task of a removed realm cancels itself
+# when the timer runs it (both sync modes), the listener cancels a removed provider's
+# tasks (and, for the local event, notifies the cluster) when the realm is already gone,
+# and UserStorageManager.preRemove(RealmModel) cancels all of the realm's tasks and
+# notifies the cluster after commit, nothing on rollback (the factory's publish feeds the
+# real listener). prompt.interface pins that hook (JpaRealmProvider.removeRealm calls it
+# through session.users()); a fix in model/jpa or a RealmRemovedEvent handler would be
+# outside the grading reactor. The fakes are proxies, so new SPI methods still compile.
+# Every F2P method first checks behaviour that already works at the base (realm present,
+# component removed, removal for an existing realm, rolled back realm deletion). The
+# visible UserStorageManagerTest (base version, 4 tests) stays P2P; the P2P
+# command leaves out only the hidden class (the module has no @Ignore'd tests).
+# base.patch also adds a test-scoped jakarta.transaction-api dependency to the module's pom
+# (not upstream): KeycloakModelUtils references JTA types that server-spi-private keeps
+# provided, so without it any test reaching runJobInTransaction (the listener, the timer's
+# transaction) fails with NoClassDefFoundError: jakarta/transaction/SystemException.
+id: k08-ldap-sync-timers
+kind: repo
+level: L4
+tier: core
+type: bugfix
+summary: Periodic LDAP sync tasks keep running and failing after their realm is deleted
+prompt:
+  problem: |
+    We delete realms that have an LDAP user federation provider with import enabled and a
+    periodic users sync (for example "Periodic changed users sync" every 20 seconds). After
+    such a realm is deleted, the server log shows this error once per sync period until the
+    server is restarted:
+
+        ERROR [org.keycloak.services.scheduled.ScheduledTaskRunner] (Timer-0) Failed to run scheduled task UserStorageSyncTask-<provider id>-CHANGED: org.keycloak.models.ModelIllegalStateException: Realm with id <realm id> not found
+
+    The periodic full and changed users sync tasks of the realm's user storage providers stay
+    scheduled after the realm is gone. Removing the user federation provider before deleting
+    the realm avoids the problem, because removing a provider cancels its sync tasks while
+    the realm still exists. We run Keycloak as a cluster, and every node schedules its own
+    sync tasks.
+  requirements:
+    - A periodic user storage sync task that runs after its realm has been removed must
+      cancel itself, so that it does not run again.
+    - Deleting a realm must cancel the periodic sync tasks of all of the realm's user storage
+      providers once the deletion is committed, on this node and on the other cluster nodes.
+      A deletion that is rolled back must not cancel anything.
+    - The user storage event listener must not drop a notification that a user storage
+      provider was removed just because the provider's realm can no longer be loaded. For a
+      local removal event it must still cancel the provider's sync tasks and notify the
+      other cluster nodes; a node that receives the cluster notification for a removed
+      provider must cancel its own sync tasks for that provider.
+    - Add unit tests for the fix in the `model/storage-private` module.
+  interface: |
+    Deleting a realm calls `UserStorageManager.preRemove(RealmModel)` (through
+    `session.users()`) in the deleting transaction, before the realm is removed. Start the
+    realm's sync task cleanup there, in `model/storage-private`.
+
+    Keep these signatures (package `org.keycloak.storage`):
+    - `UserStorageManager(KeycloakSession)` and its protected `localStorage()` and
+      `consumeEnabledStorageProvidersWithTimeout(RealmModel, Class<T>, Consumer<T>)`
+    - `UserStorageSyncTask(UserStorageProviderModel, UserStorageProviderModel.SyncMode)`
+    - `UserStorageEventListener(KeycloakSessionFactory)`
+    - `UserStorageProviderClusterEvent.createEvent(boolean, String, UserStorageProviderModel)`
+    - `StoreSyncEvent(KeycloakSession, RealmModel, ComponentModel, boolean)`
+source:
+  pr: https://github.com/keycloak/keycloak/pull/54774
+  merged: 2026-11-09
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  tree: "d9274f171e6360654b2f8babc6070bf6fb6178fb"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, model/storage-private, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, model/storage-private, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, model/storage-private, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, model/storage-private, test, -Dtest=UserStorageSyncOrphanedRealmTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, model/storage-private, test, "-Dtest=!UserStorageSyncOrphanedRealmTest", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["model/storage-private/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/model/storage-private/src/test/java/org/keycloak/storage/UserStorageSyncOrphanedRealmTest.java
+  fail_to_pass:
+    - org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedChangedSyncTaskCancelsItself
+    - org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedFullSyncTaskCancelsItself
+    - org.keycloak.storage.UserStorageSyncOrphanedRealmTest::clusterRemovalForMissingRealmCancelsLocalTasks
+    - org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmCancelsTasks
+    - org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmNotifiesCluster
+    - org.keycloak.storage.UserStorageSyncOrphanedRealmTest::realmRemovalCancelsSyncTasksAfterCommit
+  pass_to_pass: ["module:model/storage-private"]
+  wrong_patches: [wrong/self-cancel-only.patch, wrong/no-self-cancel.patch, wrong/local-cancel-only.patch, wrong/no-realm-removal.patch]
+  leak_identifiers:
+    - UserStorageSyncOrphanedRealmTest
+    - orphanedChangedSyncTaskCancelsItself
+    - orphanedFullSyncTaskCancelsItself
+    - clusterRemovalForMissingRealmCancelsLocalTasks
+    - localRemovalForMissingRealmCancelsTasks
+    - localRemovalForMissingRealmNotifiesCluster
+    - realmRemovalCancelsSyncTasksAfterCommit
+    - UserStorageSyncTaskTest
+    - UserStorageSyncRealmRemovalTest
+    - runCancelsTaskWhenRealmIsRemoved
+    - realmRemovalNotifiesAfterCommitWithoutRepeatingComponentCleanup
+    - notifyStorageProviderRemoved
+solution: solution.patch

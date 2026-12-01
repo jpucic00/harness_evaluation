@@ -423,6 +423,25 @@ async def test_run_agent_uses_store_canaries(monkeypatch: pytest.MonkeyPatch) ->
         "CANARY_X": "1",
         "ANTHROPIC_API_KEY": "sk-none",
     }
+    assert state.metadata[constants.METADATA_MODE] == {
+        "mode": None,
+        "skill": None,
+        "skill_sha256": None,
+        "skill_invocation": None,
+        "worker": None,
+    }
+
+
+async def test_run_agent_records_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_solver(state: TaskState, generate: Any) -> TaskState:
+        return state
+
+    monkeypatch.setattr(opencode, "opencode", lambda **kwargs: "agent")
+    monkeypatch.setattr(opencode, "as_solver", lambda agent: fake_solver)
+    cell = make_cell("none")
+    cell = cell.model_copy(update={"harness": cell.harness.model_copy(update={"mode": "S1"})})
+    state = await opencode.run_agent(cell)(make_state(), no_generate)
+    assert state.metadata[constants.METADATA_MODE]["mode"] == "S1"
 
 
 def test_harness_solvers_chain() -> None:

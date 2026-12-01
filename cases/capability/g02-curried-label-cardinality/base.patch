@@ -1,0 +1,80 @@
+diff --git a/prometheus/vec.go b/prometheus/vec.go
+index 6c65240..20368c1 100644
+--- a/prometheus/vec.go
++++ b/prometheus/vec.go
+@@ -832,21 +832,22 @@ func constrainLabelValues(desc *Desc, lvs []string, curry []curriedLabelValue) [
+ 		return lvs
+ 	}
+ 
+-	if len(lvs)+len(curry) != len(desc.variableLabels.names) {
+-		// Constraining would index lvs out of range on a curried vector. The
+-		// wrong number of values is reported by the caller's validation.
+-		return lvs
+-	}
+-
+ 	constrainedValues := make([]string, len(lvs))
+ 	var iCurry, iLVs int
+-	for i, name := range desc.variableLabels.names {
++	for i := 0; i < len(lvs)+len(curry); i++ {
+ 		if iCurry < len(curry) && curry[iCurry].index == i {
+ 			iCurry++
+ 			continue
+ 		}
+ 
+-		constrainedValues[iLVs] = desc.variableLabels.constrain(name, lvs[iLVs])
++		if i < len(desc.variableLabels.names) {
++			constrainedValues[iLVs] = desc.variableLabels.constrain(
++				desc.variableLabels.names[i],
++				lvs[iLVs],
++			)
++		} else {
++			constrainedValues[iLVs] = lvs[iLVs]
++		}
+ 		iLVs++
+ 	}
+ 	return constrainedValues
+diff --git a/prometheus/vec_test.go b/prometheus/vec_test.go
+index a3c00c3..7dfba98 100644
+--- a/prometheus/vec_test.go
++++ b/prometheus/vec_test.go
+@@ -524,40 +524,6 @@ func TestCurryVecWithConstraints(t *testing.T) {
+ 		})
+ 		testConstrainedCurryVec(t, vec, constraint)
+ 	})
+-	t.Run("wrong number of label values", func(t *testing.T) {
+-		vec := V2.NewCounterVec(CounterVecOpts{
+-			CounterOpts: CounterOpts{
+-				Name: "test",
+-				Help: "helpless",
+-			},
+-			VariableLabels: ConstrainedLabels{
+-				{Name: "one"},
+-				{Name: "two"},
+-				{Name: "three", Constraint: constraint},
+-			},
+-		})
+-		for _, tc := range []struct {
+-			name    string
+-			curried string
+-			lvs     []string
+-		}{
+-			{name: "first label curried, too few values", curried: "one", lvs: []string{"2"}},
+-			{name: "middle label curried, too few values", curried: "two", lvs: []string{"1"}},
+-			{name: "last label curried, too few values", curried: "three", lvs: []string{"1"}},
+-			{name: "last label curried, no values", curried: "three"},
+-			{name: "first label curried, too many values", curried: "one", lvs: []string{"2", "3", "4"}},
+-		} {
+-			t.Run(tc.name, func(t *testing.T) {
+-				curried := vec.MustCurryWith(Labels{tc.curried: "c"})
+-				if _, err := curried.GetMetricWithLabelValues(tc.lvs...); err == nil {
+-					t.Error("GetMetricWithLabelValues() succeeded, want an error")
+-				}
+-				if curried.DeleteLabelValues(tc.lvs...) {
+-					t.Error("DeleteLabelValues() = true, want false")
+-				}
+-			})
+-		}
+-	})
+ }
+ 
+ func testCurryVec(t *testing.T, vec *CounterVec) {

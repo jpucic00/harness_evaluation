@@ -1,0 +1,6 @@
+{"ImportPath":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]","Action":"build-output","Output":"# github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]\n"}
+{"ImportPath":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]","Action":"build-output","Output":"prometheus/promhttp/http_accepted_formats_test.go:169:5: unknown field AcceptedFormats in struct literal of type HandlerOpts\n"}
+{"ImportPath":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]","Action":"build-fail"}
+{"Time":"2026-11-30T23:15:27.837049676Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus/promhttp"}
+{"Time":"2026-11-30T23:15:27.837179426Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp","Output":"FAIL\tgithub.com/prometheus/client_golang/prometheus/promhttp [build failed]\n"}
+{"Time":"2026-11-30T23:15:27.83723801Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus/promhttp","Elapsed":0,"FailedBuild":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]"}

@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../schema/harness.schema.json
+# Base of the Claude-led orchestration modes (O1-explore, O1-implement, O3): S2 plus the
+# opencode-worker. Not a mode itself; the mode profiles add mode and skill.
+extends: claude-code-s2-none
+description: Claude Code with an OpenCode worker (base of the O1/O3 modes), no inner sandbox
+mode: null
+subagents:
+  runner: opencode
+  # Model profile serving the workers (a run file's subagent_model: overrides it).
+  model: qwen38-27b
+  opencode_version: "1.19.3"
+  # A worker call is stopped after 29 min (below the 30 min Bash timeout), or after 5 min
+  # without any output.
+  time_limit: 1740
+  quiet_limit: 300

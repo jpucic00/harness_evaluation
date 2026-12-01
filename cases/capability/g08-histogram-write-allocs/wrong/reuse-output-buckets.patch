@@ -1,0 +1,38 @@
+diff --git a/prometheus/histogram.go b/prometheus/histogram.go
+index be491d9..45b22cd 100644
+--- a/prometheus/histogram.go
++++ b/prometheus/histogram.go
+@@ -816,6 +816,12 @@ func (h *histogram) Write(out *dto.Metric) error {
+ 		addAndResetCounts(hotCounts, coldCounts)
+ 	}()
+ 
++	// Reuse the buckets of a metric written before into out, so that
++	// writing into the same metric again does not allocate them anew.
++	var reuse []*dto.Bucket
++	if out.Histogram != nil {
++		reuse = out.Histogram.Bucket
++	}
+ 	his := &dto.Histogram{
+ 		Bucket:           make([]*dto.Bucket, len(h.upperBounds)),
+ 		SampleCount:      new(count),
+@@ -828,9 +834,17 @@ func (h *histogram) Write(out *dto.Metric) error {
+ 	var cumCount uint64
+ 	for i, upperBound := range h.upperBounds {
+ 		cumCount += atomic.LoadUint64(&coldCounts.buckets[i])
+-		his.Bucket[i] = &dto.Bucket{
+-			CumulativeCount: new(cumCount),
+-			UpperBound:      new(upperBound),
++		if i < len(reuse) && reuse[i] != nil && reuse[i].CumulativeCount != nil && reuse[i].UpperBound != nil {
++			b := reuse[i]
++			*b.CumulativeCount = cumCount
++			*b.UpperBound = upperBound
++			b.Exemplar = nil
++			his.Bucket[i] = b
++		} else {
++			his.Bucket[i] = &dto.Bucket{
++				CumulativeCount: new(cumCount),
++				UpperBound:      new(upperBound),
++			}
+ 		}
+ 		if e := h.exemplars[i].Load(); e != nil {
+ 			his.Bucket[i].Exemplar = e.(*dto.Exemplar)

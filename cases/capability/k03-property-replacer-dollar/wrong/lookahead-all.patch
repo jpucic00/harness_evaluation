@@ -1,0 +1,42 @@
+diff --git a/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java b/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
+index bc3ffe8..4f4df2b 100755
+--- a/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
++++ b/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
+@@ -134,6 +134,9 @@ public final class StringPropertyReplacer
+             private ByteArrayInputStream buffer;
+             private boolean closed;
+             private int curlyBraceDepth;
++            // the character read after a '$' that did not start a placeholder
++            private boolean hasPending;
++            private int pending;
+ 
+             @Override
+             public int read() throws IOException {
+@@ -149,7 +152,13 @@ public final class StringPropertyReplacer
+                     buffer = null;
+                 }
+                 // if no buffer, scan for } or ${
+-                int c = source.read();
++                int c;
++                if (hasPending) {
++                    hasPending = false;
++                    c = pending;
++                } else {
++                    c = source.read();
++                }
+                 if (readUntilCurlyBrace) {
+                     if (c == '}') {
+                         if (curlyBraceDepth-- == 0) {
+@@ -164,8 +173,10 @@ public final class StringPropertyReplacer
+                 }
+                 int next = source.read();
+                 if (next != '{') {
+-                    buffer = new ByteArrayInputStream(new byte[] {(byte)c, (byte)next});
+-                    return read();
++                    // process the character after the '$' like any other character
++                    pending = next;
++                    hasPending = true;
++                    return c;
+                 }
+                 // determine the key
+                 int keyChar = -1;

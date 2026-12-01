@@ -1,0 +1,3 @@
+# Installed as /etc/mavenrc in the JVM toolchain image: Maven runs offline in samples
+# and grading, from the dependencies prefetched into the image.
+MAVEN_ARGS="--offline ${MAVEN_ARGS:-}"

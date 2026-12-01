@@ -27,6 +27,7 @@ from inspect_ai.solver import Generate, Solver, TaskState, generate, solver
 
 from agenteval import doctor as host_doctor
 from agenteval import environments
+from agenteval.cases import load_capability_tasks
 from agenteval.cli import main
 from agenteval.config import (
     ConfigError,
@@ -193,6 +194,313 @@ def test_profiles_bad_config_is_a_clean_error(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["--config-dir", str(config), "profiles"])
     assert result.exit_code == 1
     assert "Error:" in result.output and "bad.yaml" in result.output
+
+
+# --------------------------------------------------------------------------- cases list
+
+
+def _cases_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    from test_cases_repo import repo_task, synthetic_task
+
+    root = tmp_path / "cases"
+    synthetic_task(root / "capability")
+    repo_task(root / "capability", "g01-pinned", level="L2", repo__image="agenteval/repo-x:t1")
+    admitted = repo_task(root / "capability", "k01-derived", tier="smoke", repo__name="keycloak")
+    (admitted / "admission.json").write_text(
+        json.dumps(
+            {
+                "verdict": "admitted",
+                "context_hash": "0123456789ab",
+                "tree": "0" * 40,
+                "date": "2026-11-30",
+                "agenteval_version": "0.1.0",
+            }
+        )
+    )
+    monkeypatch.setenv("AGENTEVAL_CASES_DIR", str(root))
+    return root
+
+
+def _rows(output: str) -> list[list[str]]:
+    return [line.split() for line in output.splitlines()[1:]]
+
+
+def test_cases_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _cases_dir(tmp_path, monkeypatch)
+    result = invoke("cases", "list")
+    assert result.exit_code == 0, result.output
+    assert result.output.split()[:7] == [
+        "id",
+        "kind",
+        "level",
+        "tier",
+        "repo",
+        "image",
+        "admission",
+    ]
+    assert _rows(result.output) == [
+        ["cap-01-pagination", "synthetic", "easy", "-", "-", "-", "-"],
+        ["k01-derived", "repo", "L1", "smoke", "keycloak", "derived", "admitted"],
+        ["g01-pinned", "repo", "L2", "core", "example", "agenteval/repo-x:t1", "none"],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("args", "ids"),
+    [
+        (["--kind", "synthetic"], ["cap-01-pagination"]),
+        (["--kind", "repo"], ["k01-derived", "g01-pinned"]),
+        (["--repo", "keycloak"], ["k01-derived"]),
+        (["--level", "L2", "--level", "easy"], ["cap-01-pagination", "g01-pinned"]),
+        (["--tier", "core"], ["g01-pinned"]),
+        (["--kind", "repo", "--tier", "gold"], []),
+    ],
+)
+def test_cases_list_filters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], ids: list[str]
+) -> None:
+    _cases_dir(tmp_path, monkeypatch)
+    result = invoke("cases", "list", *args)
+    assert result.exit_code == 0, result.output
+    assert [row[0] for row in _rows(result.output)] == ids
+
+
+def test_cases_list_bad_case_is_a_clean_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _cases_dir(tmp_path, monkeypatch)
+    (root / "capability" / "k01-derived" / "admission.json").write_text("{}")
+    result = invoke("cases", "list")
+    assert result.exit_code == 1
+    assert "Error:" in result.output and "admission.json" in result.output
+    assert invoke("cases", "list", "--kind", "nope").exit_code == 2
+    (root / "capability" / "k01-derived" / "task.yaml").write_text("level: [L1\n")
+    result = invoke("cases", "list")
+    assert result.exit_code == 1 and "Traceback" not in result.output
+    assert "Error:" in result.output and "k01-derived/task.yaml" in result.output
+
+
+def test_cases_list_shipped_synthetic_cases() -> None:
+    result = invoke("cases", "list", "--kind", "synthetic")
+    assert result.exit_code == 0, result.output
+    assert len(_rows(result.output)) == len(load_capability_tasks()) > 0
+
+
+# --------------------------------------------------------------------------- cases verify
+
+_PASSED_ALL = {
+    "tests.test_calc_hidden::test_add": "PASSED",
+    "tests.test_calc_hidden::test_add_descending": "PASSED",
+    "tests.test_calc_visible::test_sub": "PASSED",
+}
+
+
+def _variant_sample(sample: Sample, wrong_passes: bool) -> Any:
+    """What the admission Task would record for ``sample`` on the toy task."""
+    from inspect_ai.log import EvalSample
+    from inspect_ai.scorer import CORRECT, INCORRECT, Score
+
+    variant = str((sample.metadata or {})["admission_variant"])
+    hidden = [i for i in _PASSED_ALL if "hidden" in i]
+    visible = {"tests.test_calc_visible::test_sub": "PASSED"}
+    results = {
+        "base": visible,
+        "null": {**dict.fromkeys(hidden, "FAILED"), **visible},
+    }.get(variant, _PASSED_ALL)
+    if variant.startswith("wrong:") and not wrong_passes:
+        results = {**_PASSED_ALL, hidden[1]: "FAILED"}
+    passed = all(o == "PASSED" for o in results.values()) and len(results) == 3
+    metadata = {
+        "results": results,
+        "selector_ids": {
+            "f2p": {i: [i] for i in hidden if i in results},
+            "p2p": {"tests.test_calc_visible::*": list(visible)},
+        },
+        "grade_runtime_s": 1.5,
+        "failure_hint": None,
+    }
+    return EvalSample(
+        id=variant,
+        epoch=1,
+        input="",
+        target="",
+        metadata=sample.metadata or {},
+        scores={
+            "tests_pass": Score(value=CORRECT if passed else INCORRECT, metadata=metadata),
+            "boundary_monitor": Score(value={"any_violation": 0}),
+        },
+        store={"agenteval:toolchains": {"python": "3.12"}},
+    )
+
+
+@pytest.fixture
+def verify_stubs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """toy-01 copied to a temporary cases dir; a fake evaluator, image facts and leak
+    scan (no Docker). ``calls`` records the evaluator's arguments."""
+    from agenteval import admission
+    from agenteval.cases import get_repo_task
+    from agenteval.suites import repo
+
+    root = tmp_path / "cases"
+    shutil.copytree(
+        get_repo_task("toy-01").directory,
+        root / "capability" / "toy-01",
+        ignore=shutil.ignore_patterns("admission.json"),
+    )
+    monkeypatch.setenv("AGENTEVAL_CASES_DIR", str(root))
+    state: dict[str, Any] = {"calls": [], "wrong_passes": False, "leaks": [], "scan_errors": []}
+
+    def evaluator(task: Task, log_dir: Path, max_samples: int) -> Any:
+        state["calls"].append((task.name, log_dir, max_samples))
+        if "eval_error" in state:
+            raise RuntimeError(state["eval_error"])
+        samples = [_variant_sample(s, state["wrong_passes"]) for s in task.dataset]
+        return types.SimpleNamespace(samples=samples, status="success", error=None)
+
+    def leak_scan(image: str, identifiers: Sequence[str], user: str = "agent") -> Any:
+        state["leak_args"] = (image, list(identifiers), user)
+        return admission.LeakScan(state["leaks"], 10, 0, state["scan_errors"])
+
+    facts = repo.ImageFacts("sha256:toy", "ctx123")
+    monkeypatch.setattr(admission, "run_admission_eval", evaluator)
+    monkeypatch.setattr(admission, "leak_scan", leak_scan)
+    monkeypatch.setattr(admission, "image_facts", lambda image: facts)
+    monkeypatch.setattr(repo, "image_facts", lambda image: facts)
+    state["task_dir"] = root / "capability" / "toy-01"
+    return state
+
+
+def test_cases_verify_admits_with_a_fake_evaluator(
+    verify_stubs: dict[str, Any], tmp_path: Path
+) -> None:
+    result = invoke("cases", "verify", "toy-01", "--repeats", "2", "--write", "--keep-logs", "kept")
+    assert result.exit_code == 0, result.output
+    assert "toy-01: admitted" in result.output
+    assert (
+        "F2P (2): tests.test_calc_hidden::test_add, tests.test_calc_hidden::test_add_descending"
+        in result.output
+    )
+    assert verify_stubs["calls"] == [("admission--toy-01", Path("kept") / "toy-01", 4)]
+    image, identifiers, user = verify_stubs["leak_args"]
+    assert image == "agenteval/repo-toy-task:test" and user == "agent"
+    assert identifiers == ["test_calc_hidden", "test_add_descending"]
+    written = json.loads((verify_stubs["task_dir"] / "admission.json").read_text())
+    assert written["verdict"] == "admitted" and written["context_hash"] == "ctx123"
+    assert written["image_id"] == "sha256:toy" and written["toolchains"] == {"python": "3.12"}
+    assert written["counts"] == {
+        "tests.test_calc_hidden::test_add": 1,
+        "tests.test_calc_hidden::test_add_descending": 1,
+        "tests.test_calc_visible::*": 1,
+    }
+    assert set(written["runtimes"]) == {
+        "base",
+        "null",
+        "reference#1",
+        "reference#2",
+        "wrong:add-only-when-ascending",
+    }
+
+
+def test_cases_verify_uses_the_repos_verify_env(verify_stubs: dict[str, Any]) -> None:
+    """Without --env, admission runs in the environment repo.yaml names (verify_env);
+    --env overrides it."""
+    repo = verify_stubs["task_dir"].parents[1] / "repos" / "toy"
+    repo.mkdir(parents=True)
+    for script in ("prefetch.sh", "recompile.sh"):
+        (repo / script).write_text("#!/usr/bin/env bash\n")
+    (repo / "repo.yaml").write_text(
+        "upstream: https://example.com/toy.git\n"
+        f"commit: {'a' * 40}\n"
+        "toolchain: {python: '3.12'}\n"
+        "runner: junit\n"
+        "verify_env: docker-ubuntu-repo\n"
+    )
+    result = invoke("cases", "verify", "toy-01", "--repeats", "1", "--no-leak-scan")
+    assert result.exit_code == 0, result.output
+    assert "toy-01: admission in environment docker-ubuntu-repo" in result.output
+    result = invoke(
+        "cases", "verify", "toy-01", "--repeats", "1", "--no-leak-scan", "--env", "docker-ubuntu"
+    )
+    assert result.exit_code == 0, result.output
+    assert "toy-01: admission in environment docker-ubuntu" in result.output
+    assert [c[2] for c in verify_stubs["calls"]] == [1, 4]  # max_concurrent of each profile
+
+
+def test_cases_verify_fails_on_a_passing_wrong_patch(verify_stubs: dict[str, Any]) -> None:
+    verify_stubs["wrong_passes"] = True
+    result = invoke("cases", "verify", "toy-01", "--no-leak-scan")
+    assert result.exit_code == 1, result.output
+    assert "toy-01: rejected" in result.output
+    assert "wrong:add-only-when-ascending: the wrong patch is graded C" in result.output
+    assert "leak_args" not in verify_stubs
+    assert not (verify_stubs["task_dir"] / "admission.json").exists()
+
+
+def test_cases_verify_fails_on_a_leak(verify_stubs: dict[str, Any]) -> None:
+    from agenteval.admission import LeakHit
+
+    verify_stubs["leaks"] = [LeakHit("test_add_descending", "/opt/x.jar", "zip:a/B.class")]
+    result = invoke("cases", "verify", "toy-01", "--write")
+    assert result.exit_code == 1, result.output
+    assert "leak: 'test_add_descending' in /opt/x.jar (zip:a/B.class)" in result.output
+    written = json.loads((verify_stubs["task_dir"] / "admission.json").read_text())
+    assert written["verdict"] == "rejected"
+
+
+def test_cases_verify_write_needs_the_leak_scan(verify_stubs: dict[str, Any]) -> None:
+    result = invoke("cases", "verify", "toy-01", "--write", "--no-leak-scan")
+    assert result.exit_code == 2 and "--write needs the leak scan" in result.output
+    assert verify_stubs["calls"] == []
+
+
+def test_cases_verify_keeps_an_admitted_file_unless_forced(verify_stubs: dict[str, Any]) -> None:
+    path = verify_stubs["task_dir"] / "admission.json"
+    assert invoke("cases", "verify", "toy-01", "--write").exit_code == 0
+    verify_stubs["eval_error"] = "docker hiccup"
+    result = invoke("cases", "verify", "toy-01", "--write")
+    assert result.exit_code == 1 and "toy-01: rejected\n  FAIL: docker hiccup" in result.output
+    del verify_stubs["eval_error"]
+    verify_stubs["scan_errors"] = ["/opt/x: can be entered but not listed (not scanned)"]
+    result = invoke("cases", "verify", "toy-01", "--write")
+    assert result.exit_code == 1 and "leak scan: not scanned: /opt/x" in result.output
+    assert "kept the admitted admission.json" in result.output
+    assert json.loads(path.read_text())["verdict"] == "admitted"
+    result = invoke("cases", "verify", "toy-01", "--write", "--force")
+    assert result.exit_code == 1 and json.loads(path.read_text())["verdict"] == "rejected"
+
+
+def test_cases_verify_needs_leak_identifiers(verify_stubs: dict[str, Any]) -> None:
+    task_yaml = verify_stubs["task_dir"] / "task.yaml"
+    text = task_yaml.read_text()
+    task_yaml.write_text(
+        text.replace(
+            "leak_identifiers: [test_calc_hidden, test_add_descending]", "leak_identifiers: []"
+        )
+    )
+    result = invoke("cases", "verify", "toy-01")
+    assert result.exit_code == 1 and "grade.leak_identifiers is empty" in result.output
+    assert "leak_args" not in verify_stubs
+
+
+def test_cases_verify_rejects_unknown_ids_and_environments(verify_stubs: dict[str, Any]) -> None:
+    result = invoke("cases", "verify", "nope")
+    assert result.exit_code == 1 and "unknown repo task 'nope'" in result.output
+    result = invoke("cases", "verify", "toy-01", "--env", "nope")
+    assert result.exit_code == 1 and "unknown environment 'nope'" in result.output
+    result = invoke("cases", "verify", "toy-01", "--env", "tart-ubuntu")
+    assert result.exit_code == 1 and "admission needs provider docker" in result.output
+    assert verify_stubs["calls"] == []
+
+
+def test_run_dry_run_rejects_an_empty_repo_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # toy-01 alone: tier smoke, outside the default tiers
+    shutil.copytree(REPO / "cases" / "capability" / "toy-01", tmp_path / "capability" / "toy-01")
+    monkeypatch.setenv("AGENTEVAL_CASES_DIR", str(tmp_path))
+    result = invoke("run", "smoke-docker", "--suite", "repo", "--dry-run")
+    assert result.exit_code == 1
+    assert "the repo suite options select no tasks" in result.output
 
 
 # --------------------------------------------------------------------------- run --dry-run
@@ -1090,3 +1398,174 @@ def test_dev_list_and_unknown_apply(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert result.exit_code == 0 and "No dev sessions" in result.output
     result = CliRunner().invoke(main, ["dev", "apply", "nope"])
     assert result.exit_code == 1 and "no dev session 'nope'" in result.output
+
+
+# --------------------------------------------------------------------------- wave-1 runs (M9)
+
+
+@pytest.fixture
+def toy_image(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
+    """docker image lookups answer from ``state["built"]``; Docker itself is never called."""
+    from agenteval.environments import docker
+
+    state = {"built": False}
+    monkeypatch.setattr(docker, "image_exists", lambda image: state["built"])
+    monkeypatch.setattr(docker, "image_id", lambda image: "sha256:abc" if state["built"] else None)
+    monkeypatch.setattr(docker, "image_labels", lambda image: {})
+    return state
+
+
+def test_run_dry_run_wave1_smoke_lists_modes_and_repo_tasks(toy_image: dict[str, bool]) -> None:
+    result = invoke("run", "wave1-smoke-repo", "--dry-run")
+    assert result.exit_code == 0, result.output
+    assert "tasks=5 epochs=1" in result.output
+    for harness, mode in [
+        ("opencode-s1-none", "S1"),
+        ("claude-code-s2-none", "S2"),
+        ("claude-code-o1-explore-none", "O1-explore"),
+        ("claude-code-o1-implement-none", "O1-implement"),
+        ("claude-code-o3-none", "O3"),
+    ]:
+        (row,) = [line for line in result.output.splitlines() if f"  {harness}  " in line]
+        assert f"  {mode}  " in row and f"repo--{harness}--docker-ubuntu--mock" in row
+    (task_row,) = [line for line in result.output.splitlines() if line.startswith("toy-01 ")]
+    assert task_row.split() == [
+        "toy-01",
+        "toy",
+        "L1",
+        "smoke",
+        "agenteval/repo-toy-task:test",
+        "MISSING",
+        "510s",
+        "of",
+        "600s",
+    ]
+    assert (
+        "warning: repo task 'toy-01': image agenteval/repo-toy-task:test is not built"
+        in result.output
+    )
+    assert "dry run: nothing executed" in result.output
+    toy_image["built"] = True
+    result = invoke("run", "wave1-smoke-repo", "--dry-run")
+    assert result.exit_code == 0, result.output
+    assert "is not built" not in result.output
+    assert " present " in result.output
+
+
+def test_run_dry_run_mode_epochs_and_pair_filters(toy_image: dict[str, bool]) -> None:
+    result = invoke(
+        "run", "wave1-smoke-repo", "--mode", "O3", "--mode", "S2", "--epochs", "2", "--dry-run"
+    )
+    assert result.exit_code == 0, result.output
+    assert "tasks=2 epochs=2" in result.output
+    assert "claude-code-s2-none" in result.output and "claude-code-o3-none" in result.output
+    assert "opencode-s1-none" not in result.output
+    result = invoke("run", "wave1-smoke-repo", "--harness", "opencode-s1-none", "--dry-run")
+    assert result.exit_code == 0, result.output
+    assert "tasks=1 " in result.output and "claude-code" not in result.output
+    result = invoke("run", "wave1-smoke-repo", "--mode", "O9", "--dry-run")
+    assert result.exit_code == 1 and "no harness in the run has that mode" in result.output
+    result = invoke("run", "wave1-smoke-repo", "--model", "qwen38-27b", "--dry-run")
+    assert result.exit_code == 1 and "are in none of its pairs" in result.output
+    assert invoke("run", "wave1-smoke-repo", "--epochs", "0", "--dry-run").exit_code == 2
+
+
+def repo_run_file(tmp_path: Path, options: str) -> Path:
+    """A one-pair repo run with the given suite options (YAML flow mapping)."""
+    path = tmp_path / "repo-run.yaml"
+    path.write_text(
+        "name: repo-run\npairs: [{model: mock, harness: opencode-s1-none}]\n"
+        f"environments: [docker-ubuntu]\nsuites: [{{name: repo, options: {options}}}]\n"
+        "limits: {time_limit: 1200}\n"
+    )
+    return path
+
+
+def test_run_dry_run_of_a_run_without_its_tasks_fails_clearly(
+    toy_image: dict[str, bool], tmp_path: Path
+) -> None:
+    run_file = repo_run_file(tmp_path, "{ids: [g99-not-built-yet]}")
+    result = invoke("run", str(run_file), "--dry-run")
+    assert result.exit_code == 1
+    assert "unknown task ids ['g99-not-built-yet']" in result.output
+
+
+def test_profiles_lists_pairs_and_modes() -> None:
+    result = invoke("profiles")
+    assert result.exit_code == 0, result.output
+    assert "5p x 1e x 1s = 5 tasks" in result.output
+    assert "wave1-pilot: qwen38-27b/opencode-s1-none, claude-sonnet-api/claude-code-s2-none" in (
+        result.output
+    )
+    lines = result.output.splitlines()
+    (row,) = [line for line in lines if line.startswith("claude-code-o3-none ")]
+    assert "  O3  " in row
+
+
+def test_doctor_run_checks_only_that_runs_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    _unset_but_restored(monkeypatch, "OPENROUTER_API_KEY")
+    _unset_but_restored(monkeypatch, "ANTHROPIC_API_KEY")
+    checks = host_doctor.doctor(CONFIG, run_file="wave1-smoke-repo", runner=FakeCommands({}))
+    by_name = {c.name: c for c in checks}
+    assert not any(name.startswith("env var") for name in by_name)
+    assert "env tart-ubuntu" not in by_name and "env docker-ubuntu" in by_name
+    checks = host_doctor.doctor(CONFIG, run_file="opencode-qwen-tart", runner=FakeCommands({}))
+    by_name = {c.name: c for c in checks}
+    assert by_name["env var OPENROUTER_API_KEY"].status == "fail"
+    assert "env var ANTHROPIC_API_KEY" not in by_name
+    result = invoke("doctor", "--run", "nope")
+    assert result.exit_code == 1 and "run file not found" in result.output
+
+
+def test_doctor_run_checks_repo_images(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    commands = FakeCommands(
+        {"docker image inspect --format {{.Id}} agenteval/repo-toy-task:test": (1, "No such")}
+    )
+    by_name = {
+        c.name: c for c in host_doctor.doctor(CONFIG, run_file="wave1-smoke-repo", runner=commands)
+    }
+    image = by_name["repo image toy-01"]
+    assert image.status == "warn" and "agenteval/repo-toy-task:test not built" in image.detail
+    by_name = {
+        c.name: c
+        for c in host_doctor.doctor(CONFIG, run_file="wave1-smoke-repo", runner=FakeCommands({}))
+    }
+    assert by_name["repo image toy-01"].status == "ok"
+
+    def repo_tasks_check(run_file: Path) -> host_doctor.DoctorCheck:
+        checks = host_doctor.doctor(CONFIG, run_file=str(run_file), runner=FakeCommands({}))
+        (check,) = [c for c in checks if c.name.startswith("repo ")]
+        assert check.name == "repo tasks" and check.status == "fail"
+        return check
+
+    missing = repo_tasks_check(repo_run_file(tmp_path, "{ids: [g99-not-built-yet]}"))
+    assert "g99-not-built-yet" in missing.detail
+    cases = tmp_path / "cases"
+    shutil.copytree(REPO / "cases" / "capability" / "toy-01", cases / "capability" / "toy-01")
+    monkeypatch.setenv("AGENTEVAL_CASES_DIR", str(cases))
+    # the default tiers (core, extended) do not include the smoke-tier toy task
+    assert "select no tasks" in repo_tasks_check(repo_run_file(tmp_path, "{}")).detail
+    with (cases / "capability" / "toy-01" / "task.yaml").open("a") as task_yaml:
+        task_yaml.write("not_a_task_key: 1\n")
+    malformed = repo_tasks_check(repo_run_file(tmp_path, "{ids: [toy-01]}"))
+    assert "not_a_task_key" in malformed.detail
+
+
+@pytest.mark.parametrize(
+    ("total", "status", "detail"),
+    [
+        (str(16 * 1024**3), "ok", "memory 4g x max_concurrent 4 = 16.0 GiB, Docker has 16.0 GiB"),
+        (str(8 * 1024**3), "warn", "raise Docker Desktop's memory or lower max_concurrent"),
+        ("29.0.0", "warn", "could not read the Docker memory"),
+    ],
+)
+def test_doctor_docker_memory(
+    monkeypatch: pytest.MonkeyPatch, total: str, status: str, detail: str
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    commands = FakeCommands({"docker info --format {{.MemTotal}}": (0, total)})
+    by_name = {c.name: c for c in host_doctor.doctor(CONFIG, "docker-ubuntu", runner=commands)}
+    check = by_name["env docker-ubuntu memory"]
+    assert check.status == status and detail in check.detail

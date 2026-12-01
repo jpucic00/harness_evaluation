@@ -1,0 +1,63 @@
+# Template for a repo task (kind: repo): a change in a real public repository, graded by
+# hidden tests inside a prebuilt task image. Copy this directory to
+# cases/capability/<id>/ (e.g. g09-short-name), set id to the directory name, and
+# replace every example value. No setup.sh and no repo/ folder: the image holds the repo.
+# Full guide: cases/capability/README.md#repo-tasks
+id: _template_repo
+kind: repo
+level: L1          # L1 (one function) .. L5 (cross-cutting); repo tasks sort by level
+tier: core         # core | smoke | extended | descriptive (run files select by tier)
+type: bugfix       # bugfix | security | feature | perf | refactor | removal | migration
+                   # (the last two need fail_to_pass; test-writing, qa, review need
+                   # wave-2 graders)
+# cluster: example # tasks from one upstream change share a cluster (default: the id)
+summary: One line for the report, e.g. "Push drops empty path segments"
+prompt:            # the agent sees Problem, Requirements and Interface, then the suffix
+  problem: |
+    Write the request like an issue: the symptom, not the fix, and never the hidden
+    test names (see leak_identifiers).
+  requirements:
+    - Keep the public API unchanged.
+  interface: ""
+# prompt_suffix: null renders "The project is in the current working directory. You can
+# build and test it with <visible_check>. There is no network access."; "" drops it.
+source:
+  pr: https://github.com/example/example/pull/1
+  merged: 2026-11-17
+  contamination: post-cutoff   # post-cutoff | unknown
+base:
+  strategy: revert-at-shared   # revert-at-shared (base.patch reverts the PR at the
+  commit: "0000000000000000000000000000000000000000"   # repo's shared commit) | per-base
+repo:
+  name: example      # folder in cases/repos/
+  tree: "0000000000000000000000000000000000000000"     # from `agenteval repo build --print-tree`
+  # image: agenteval/repo-example-task:test  # optional pinned tag (never :latest)
+  # agent_files: keep                        # keep | strip (default: the repo's)
+min_time_limit: 1800 # seconds; the run's time_limit must be at least this
+visible_check:       # the module's test command a developer would run (never hidden tests)
+  - [go, test, ./example/...]
+grade:
+  runner: go_json    # go_json | junit
+  timeout: 600       # seconds for the whole grade
+  # prepare: [go, build, ./...]
+  f2p_commands:
+    - [go, test, -json, -run, "^TestExample", ./example/...]
+  p2p_commands:
+    - [go, test, -json, ./example/...]
+  reports: []        # junit (required): report globs, e.g. ["module/target/surefire-reports/TEST-*.xml"]
+  hidden_tests: [hidden/example/example_hidden_test.go]   # written to example/example_hidden_test.go
+  fail_to_pass: ["github.com/example/example/example::TestExampleHidden"]
+  pass_to_pass: ["module:github.com/example/example/example"]   # selector forms: cases/capability/README.md#repo-tasks
+  test_overlay: none # none | reference (test files the reference changes come from it)
+  protected_paths: default   # or a list of globs replacing the runner's
+  extra_protected: []
+  test_roots: default        # or a list of globs replacing the runner's
+  allowed_paths: []          # forbidden paths the agent may change anyway
+  wrong_patches: [wrong/plausible-but-wrong.patch]
+  leak_identifiers: [TestExampleHidden]   # must not appear in the prompt (any case) or the image
+  # leak_allow:      # image hits inside one exact third-party dependency (README: leak_allow)
+  #   - identifier: TestExampleHidden
+  #     artifact: "github.com/other/lib@v1.2.0"   # full vX.Y.Z; junit: "group:artifact:version"
+  #     reason: "lib has an unrelated TestExampleHiddenField"
+  agent_tests: auto  # auto | off: run tests the agent added (recorded, never graded)
+solution: solution.patch

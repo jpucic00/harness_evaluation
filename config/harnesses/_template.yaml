@@ -51,8 +51,20 @@ env:
 
 # Extra keyword arguments for inspect_swe.opencode() / inspect_swe.claude_code(). version,
 # user, env and sandbox are reserved (Claude Code also: model, subagent_model,
-# model_aliases). Default: {}.
+# model_aliases, skills). Default: {}.
 # options: {}
+
+# Orchestration mode this profile stands for (letters, digits, '-'), recorded with every
+# sample, e.g. S1, S2, O1-explore. Default: none.
+# mode: S1
+
+# agent: claude_code with subagents.runner: opencode only. Claude Code skill from
+# src/agenteval/guest/skills (o1-explore, o1-implement, o3), installed in ~/.claude/skills
+# before the run; replaces subagents.instructions. Default: none.
+# skill: o1-implement
+# How the run asks for the skill: slash (the task starts with /<skill>) or system_prompt.
+# Default: slash when skill is set.
+# skill_invocation: slash
 
 # Workers the agent delegates to (agent: claude_code only). Default: none.
 # subagents:
@@ -68,5 +80,14 @@ env:
 #       tools: [Read, Edit, Bash]   # omit to inherit all tools
 #   # runner: opencode only. Pinned OpenCode release for the workers. Default: "1.19.3".
 #   # opencode_version: "1.19.3"
+#   # runner: opencode only. Seconds one worker call may run before it is killed (exit 124).
+#   # When set it must stay 60 s below env BASH_DEFAULT_TIMEOUT_MS (default 120000), above
+#   # quiet_limit, and BASH_MAX_TIMEOUT_MS must be >= BASH_DEFAULT_TIMEOUT_MS. Default: none.
+#   # time_limit: 1740
+#   # runner: opencode only. Seconds (>= 10) a worker may stay silent before its first
+#   # output (exit 124). Default: 180.
+#   # quiet_limit: 300
+#   # runner: opencode only. Worker calls allowed per sample; later calls exit 3. Default: none.
+#   # max_calls: 2
 #   # Appended to the orchestrator's system prompt. Default: a short delegation note.
 #   # instructions: Delegate the coding work to a subagent.

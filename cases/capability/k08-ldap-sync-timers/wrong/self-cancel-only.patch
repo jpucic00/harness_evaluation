@@ -1,0 +1,13 @@
+diff --git a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java
+index 33d2f87e..657aa5b1 100644
+--- a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java
++++ b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java
+@@ -121,6 +121,8 @@ final class UserStorageSyncTask implements ScheduledTask {
+         RealmModel realm = session.getContext().getRealm();
+ 
+         if (realm == null) {
++            // The realm was removed, cancel the scheduled task to avoid running it again on the next period
++            cancel(session);
+             throw new ModelIllegalStateException("Realm with id " + realmId + " not found");
+         }
+ 

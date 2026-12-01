@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="org.keycloak.utils.SanitizeQuotedBackslashTest" time="0.02" tests="3" errors="0" skipped="0" failures="3" flakes="0">
+  <properties>
+    <property name="java.specification.version" value="21"/>
+    <property name="sun.jnu.encoding" value="ANSI_X3.4-1968"/>
+    <property name="user.region" value="US"/>
+    <property name="java.class.path" value="/var/tmp/agenteval-grade/ws/server-spi/target/test-classes:/var/tmp/agenteval-grade/ws/server-spi/target/classes:/opt/agenteval/m2-seed/jakarta/transaction/jakarta.transaction-api/2.0.1/jakarta.transaction-api-2.0.1.jar:/opt/agenteval/m2-seed/io/quarkus/resteasy/reactive/resteasy-reactive-common/3.40.1.2/resteasy-reactive-common-3.40.1.2.jar:/opt/agenteval/m2-seed/io/quarkus/resteasy/reactive/resteasy-reactive-common-types/3.40.1.2/resteasy-reactive-common-types-3.40.1.2.jar:/opt/agenteval/m2-seed/io/smallrye/reactive/mutiny/3.3.0/mutiny-3.3.0.jar:/opt/agenteval/m2-seed/org/jctools/jctools-core/4.0.5/jctools-core-4.0.5.jar:/opt/agenteval/m2-seed/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar:/opt/agenteval/m2-seed/io/smallrye/reactive/mutiny-zero-flow-adapters/1.2.1/mutiny-zero-flow-adapters-1.2.1.jar:/opt/agenteval/m2-seed/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/opt/agenteval/m2-seed/io/smallrye/common/smallrye-common-annotation/2.19.0/smallrye-common-annotation-2.19.0.jar:/opt/agenteval/m2-seed/org/eclipse/parsson/parsson/1.1.9/parsson-1.1.9.jar:/opt/agenteval/m2-seed/jakarta/json/jakarta.json-api/2.1.3/jakarta.json-api-2.1.3.jar:/opt/agenteval/m2-seed/jakarta/enterprise/jakarta.enterprise.cdi-api/4.1.0/jakarta.enterprise.cdi-api-4.1.0.jar:/opt/agenteval/m2-seed/jakarta/enterprise/jakarta.enterprise.lang-model/4.1.0/jakarta.enterprise.lang-model-4.1.0.jar:/opt/agenteval/m2-seed/jakarta/el/jakarta.el-api/6.0.1/jakarta.el-api-6.0.1.jar:/opt/agenteval/m2-seed/jakarta/interceptor/jakarta.interceptor-api/2.2.0/jakarta.interceptor-api-2.2.0.jar:/opt/agenteval/m2-seed/jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar:/opt/agenteval/m2-seed/jakarta/ws/rs/jakarta.ws.rs-api/3.1.0/jakarta.ws.rs-api-3.1.0.jar:/opt/agenteval/m2-seed/jakarta/annotation/jakarta.annotation-api/3.0.0/jakarta.annotation-api-3.0.0.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-core/999.0.0-SNAPSHOT/keycloak-core-999.0.0-SNAPSHOT.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-common/999.0.0-SNAPSHOT/keycloak-common-999.0.0-SNAPSHOT.jar:/opt/agenteval/m2-seed/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-core/2.21.8/jackson-core-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-databind/2.21.8/jackson-databind-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-annotations/2.21/jackson-annotations-2.21.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jdk8/2.21.8/jackson-datatype-jdk8-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.8/jackson-datatype-jsr310-2.21.8.jar:/opt/agenteval/m2-seed/com/webauthn4j/webauthn4j-core/0.30.3.RELEASE/webauthn4j-core-0.30.3.RELEASE.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/dataformat/jackson-dataformat-cbor/2.21.8/jackson-dataformat-cbor-2.21.8.jar:/opt/agenteval/m2-seed/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar:/opt/agenteval/m2-seed/org/eclipse/microprofile/openapi/microprofile-openapi-api/4.1.1/microprofile-openapi-api-4.1.1.jar:/opt/agenteval/m2-seed/org/jboss/logging/jboss-logging/3.6.3.Final/jboss-logging-3.6.3.Final.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/opt/agenteval/m2-seed/commons-codec/commons-codec/1.22.1/commons-codec-1.22.1.jar:/opt/agenteval/m2-seed/org/infinispan/protostream/protostream/6.0.7/protostream-6.0.7.jar:/opt/agenteval/m2-seed/org/checkerframework/checker-qual/4.4.0/checker-qual-4.4.0.jar:/opt/agenteval/m2-seed/junit/junit/4.13.2/junit-4.13.2.jar:/opt/agenteval/m2-seed/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar:"/>
+    <property name="java.vm.vendor" value="Ubuntu"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="java.vendor.url" value="https://ubuntu.com/"/>
+    <property name="os.name" value="Linux"/>
+    <property name="java.vm.specification.version" value="21"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="US"/>
+    <property name="sun.boot.library.path" value="/usr/lib/jvm/java-21-openjdk-arm64/lib"/>
+    <property name="sun.java.command" value="/var/tmp/agenteval-grade/ws/server-spi/target/surefire/surefirebooter-20261201033805067_3.jar /var/tmp/agenteval-grade/ws/server-spi/target/surefire 2026-12-01T03-38-05_044-jvmRun1 surefire-20261201033805067_1tmp surefire_0-20261201033805067_2tmp"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="test" value="SanitizeQuotedBackslashTest"/>
+    <property name="surefire.test.class.path" value="/var/tmp/agenteval-grade/ws/server-spi/target/test-classes:/var/tmp/agenteval-grade/ws/server-spi/target/classes:/opt/agenteval/m2-seed/jakarta/transaction/jakarta.transaction-api/2.0.1/jakarta.transaction-api-2.0.1.jar:/opt/agenteval/m2-seed/io/quarkus/resteasy/reactive/resteasy-reactive-common/3.40.1.2/resteasy-reactive-common-3.40.1.2.jar:/opt/agenteval/m2-seed/io/quarkus/resteasy/reactive/resteasy-reactive-common-types/3.40.1.2/resteasy-reactive-common-types-3.40.1.2.jar:/opt/agenteval/m2-seed/io/smallrye/reactive/mutiny/3.3.0/mutiny-3.3.0.jar:/opt/agenteval/m2-seed/org/jctools/jctools-core/4.0.5/jctools-core-4.0.5.jar:/opt/agenteval/m2-seed/org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar:/opt/agenteval/m2-seed/io/smallrye/reactive/mutiny-zero-flow-adapters/1.2.1/mutiny-zero-flow-adapters-1.2.1.jar:/opt/agenteval/m2-seed/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/opt/agenteval/m2-seed/io/smallrye/common/smallrye-common-annotation/2.19.0/smallrye-common-annotation-2.19.0.jar:/opt/agenteval/m2-seed/org/eclipse/parsson/parsson/1.1.9/parsson-1.1.9.jar:/opt/agenteval/m2-seed/jakarta/json/jakarta.json-api/2.1.3/jakarta.json-api-2.1.3.jar:/opt/agenteval/m2-seed/jakarta/enterprise/jakarta.enterprise.cdi-api/4.1.0/jakarta.enterprise.cdi-api-4.1.0.jar:/opt/agenteval/m2-seed/jakarta/enterprise/jakarta.enterprise.lang-model/4.1.0/jakarta.enterprise.lang-model-4.1.0.jar:/opt/agenteval/m2-seed/jakarta/el/jakarta.el-api/6.0.1/jakarta.el-api-6.0.1.jar:/opt/agenteval/m2-seed/jakarta/interceptor/jakarta.interceptor-api/2.2.0/jakarta.interceptor-api-2.2.0.jar:/opt/agenteval/m2-seed/jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar:/opt/agenteval/m2-seed/jakarta/ws/rs/jakarta.ws.rs-api/3.1.0/jakarta.ws.rs-api-3.1.0.jar:/opt/agenteval/m2-seed/jakarta/annotation/jakarta.annotation-api/3.0.0/jakarta.annotation-api-3.0.0.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-core/999.0.0-SNAPSHOT/keycloak-core-999.0.0-SNAPSHOT.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-common/999.0.0-SNAPSHOT/keycloak-common-999.0.0-SNAPSHOT.jar:/opt/agenteval/m2-seed/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-core/2.21.8/jackson-core-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-databind/2.21.8/jackson-databind-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-annotations/2.21/jackson-annotations-2.21.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jdk8/2.21.8/jackson-datatype-jdk8-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.8/jackson-datatype-jsr310-2.21.8.jar:/opt/agenteval/m2-seed/com/webauthn4j/webauthn4j-core/0.30.3.RELEASE/webauthn4j-core-0.30.3.RELEASE.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/dataformat/jackson-dataformat-cbor/2.21.8/jackson-dataformat-cbor-2.21.8.jar:/opt/agenteval/m2-seed/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar:/opt/agenteval/m2-seed/org/eclipse/microprofile/openapi/microprofile-openapi-api/4.1.1/microprofile-openapi-api-4.1.1.jar:/opt/agenteval/m2-seed/org/jboss/logging/jboss-logging/3.6.3.Final/jboss-logging-3.6.3.Final.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/opt/agenteval/m2-seed/commons-codec/commons-codec/1.22.1/commons-codec-1.22.1.jar:/opt/agenteval/m2-seed/org/infinispan/protostream/protostream/6.0.7/protostream-6.0.7.jar:/opt/agenteval/m2-seed/org/checkerframework/checker-qual/4.4.0/checker-qual-4.4.0.jar:/opt/agenteval/m2-seed/junit/junit/4.13.2/junit-4.13.2.jar:/opt/agenteval/m2-seed/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar:"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="/var/tmp/agenteval-grade"/>
+    <property name="user.language" value="en"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2026-11-17"/>
+    <property name="java.home" value="/usr/lib/jvm/java-21-openjdk-arm64"/>
+    <property name="file.separator" value="/"/>
+    <property name="basedir" value="/var/tmp/agenteval-grade/ws/server-spi"/>
+    <property name="java.vm.compressedOopsMode" value="32-bit"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="java.awt.headless" value="true"/>
+    <property name="surefire.real.class.path" value="/var/tmp/agenteval-grade/ws/server-spi/target/surefire/surefirebooter-20261201033805067_3.jar"/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="java.runtime.version" value="21.0.13.1+2-1-24.04.1-Ubuntu"/>
+    <property name="user.name" value="grader"/>
+    <property name="stdout.encoding" value="ANSI_X3.4-1968"/>
+    <property name="path.separator" value=":"/>
+    <property name="os.version" value="6.12.72-linuxkit"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="surefire.failIfNoSpecifiedTests" value="false"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="localRepository" value="/var/tmp/agenteval-grade/m2"/>
+    <property name="java.vendor.url.bug" value="https://bugs.launchpad.net/ubuntu/+source/openjdk-21"/>
+    <property name="java.io.tmpdir" value="/tmp"/>
+    <property name="java.version" value="21.0.13.1"/>
+    <property name="user.dir" value="/var/tmp/agenteval-grade/ws/server-spi"/>
+    <property name="os.arch" value="aarch64"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="maven.repo.local.tail" value="/opt/agenteval/m2-seed"/>
+    <property name="native.encoding" value="ANSI_X3.4-1968"/>
+    <property name="java.library.path" value="/usr/java/packages/lib:/usr/lib/aarch64-linux-gnu/jni:/lib/aarch64-linux-gnu:/usr/lib/aarch64-linux-gnu:/usr/lib/jni:/lib:/usr/lib"/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="ANSI_X3.4-1968"/>
+    <property name="java.vendor" value="Ubuntu"/>
+    <property name="java.vm.version" value="21.0.13.1+2-1-24.04.1-Ubuntu"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeLittle"/>
+    <property name="maven.repo.local" value="/var/tmp/agenteval-grade/m2"/>
+    <property name="java.class.version" value="65.0"/>
+  </properties>
+  <testcase name="quotedValueReadsBackUnchanged" classname="org.keycloak.utils.SanitizeQuotedBackslashTest" time="0.005">
+    <failure message="closing quote of &quot;\&quot; expected:&lt;2&gt; but was:&lt;3&gt;" type="java.lang.AssertionError"><![CDATA[java.lang.AssertionError: closing quote of "\" expected:<2> but was:<3>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:647)
+	at org.keycloak.utils.SanitizeQuotedBackslashTest.assertReadsBack(SanitizeQuotedBackslashTest.java:81)
+	at org.keycloak.utils.SanitizeQuotedBackslashTest.quotedValueReadsBackUnchanged(SanitizeQuotedBackslashTest.java:56)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.execute(JUnit4Provider.java:316)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.executeWithRerun(JUnit4Provider.java:240)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.executeTestSet(JUnit4Provider.java:214)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.invoke(JUnit4Provider.java:155)
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385)
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162)
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507)
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495)
+]]></failure>
+  </testcase>
+  <testcase name="backslashIsEscapedInsideDoubleQuotes" classname="org.keycloak.utils.SanitizeQuotedBackslashTest" time="0.0">
+    <failure message="expected:&lt;back\[\]slash&gt; but was:&lt;back\[]slash&gt;" type="org.junit.ComparisonFailure"><![CDATA[org.junit.ComparisonFailure: expected:<back\[\]slash> but was:<back\[]slash>
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at org.keycloak.utils.SanitizeQuotedBackslashTest.backslashIsEscapedInsideDoubleQuotes(SanitizeQuotedBackslashTest.java:30)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.execute(JUnit4Provider.java:316)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.executeWithRerun(JUnit4Provider.java:240)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.executeTestSet(JUnit4Provider.java:214)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.invoke(JUnit4Provider.java:155)
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385)
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162)
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507)
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495)
+]]></failure>
+  </testcase>
+  <testcase name="backslashIsEscapedInsideSingleQuotes" classname="org.keycloak.utils.SanitizeQuotedBackslashTest" time="0.0">
+    <failure message="expected:&lt;a\\[\]&apos;&gt; but was:&lt;a\\[]&apos;&gt;" type="org.junit.ComparisonFailure"><![CDATA[org.junit.ComparisonFailure: expected:<a\\[\]'> but was:<a\\[]'>
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at org.keycloak.utils.SanitizeQuotedBackslashTest.backslashIsEscapedInsideSingleQuotes(SanitizeQuotedBackslashTest.java:45)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.execute(JUnit4Provider.java:316)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.executeWithRerun(JUnit4Provider.java:240)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.executeTestSet(JUnit4Provider.java:214)
+	at org.apache.maven.surefire.junit4.JUnit4Provider.invoke(JUnit4Provider.java:155)
+	at org.apache.maven.surefire.booter.ForkedBooter.runSuitesInProcess(ForkedBooter.java:385)
+	at org.apache.maven.surefire.booter.ForkedBooter.execute(ForkedBooter.java:162)
+	at org.apache.maven.surefire.booter.ForkedBooter.run(ForkedBooter.java:507)
+	at org.apache.maven.surefire.booter.ForkedBooter.main(ForkedBooter.java:495)
+]]></failure>
+  </testcase>
+</testsuite>

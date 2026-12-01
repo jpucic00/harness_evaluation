@@ -1,0 +1,21 @@
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java b/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java
+index 0e7c3c6..02631e9 100755
+--- a/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java
+@@ -99,9 +99,13 @@ public class GroupMembershipMapper extends AbstractOIDCProtocolMapper implements
+                 ModelToRepresentation::buildGroupPath : GroupModel::getName;
+         List<String> membership = userSession.getUser().getGroupsStream().map(toGroupRepresentation).collect(Collectors.toList());
+ 
+-        // force multivalued as the attribute is not defined for this mapper
+-        mappingModel.getConfig().put(ProtocolMapperUtils.MULTIVALUED, "true");
+-        OIDCAttributeMapperHelper.mapClaim(token, mappingModel, membership);
++        // force multivalued as the attribute is not defined for this mapper.
++        // use a separate model so that the cached mapper model itself is not changed
++        ProtocolMapperModel model = new ProtocolMapperModel();
++        model.setName(mappingModel.getName());
++        model.setConfig(mappingModel.getConfig());
++        model.getConfig().put(ProtocolMapperUtils.MULTIVALUED, "true");
++        OIDCAttributeMapperHelper.mapClaim(token, model, membership);
+     }
+ 
+     public static ProtocolMapperModel create(String name,

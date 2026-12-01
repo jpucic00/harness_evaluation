@@ -26,6 +26,8 @@ from agenteval.environments.tart.provider import TartProvider
 if TYPE_CHECKING:
     from inspect_ai.util import SandboxEnvironmentSpec
 
+    from agenteval.cases import RepoResources
+
 __all__ = [
     "PROVIDERS",
     "PROVISION_DIR",
@@ -59,6 +61,8 @@ def sandbox_spec(
     inner_sandbox: Literal["none", "bwrap"] = "none",
     mounts: Sequence[str] = (),
     filtered_network: bool = False,
+    image: str | None = None,
+    resources: RepoResources | None = None,
 ) -> SandboxEnvironmentSpec:
     """Inspect sandbox for an environment profile, in a cell with ``inner_sandbox``.
 
@@ -74,9 +78,17 @@ def sandbox_spec(
     ``filtered_network`` gives an egress-denying Docker container a network, with the
     agent user's egress denied by ``egress.sh`` instead (see ``docker.compose_config``).
     Tart VMs always work that way.
+
+    ``image`` and ``resources`` give one sample its own image and limits (repo tasks);
+    only Docker supports them (``ConfigError`` otherwise).
     """
     return get_provider(env).spec(
-        env, inner_sandbox=inner_sandbox, mounts=mounts, filtered_network=filtered_network
+        env,
+        inner_sandbox=inner_sandbox,
+        mounts=mounts,
+        filtered_network=filtered_network,
+        image=image,
+        resources=resources,
     )
 
 

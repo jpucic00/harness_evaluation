@@ -120,6 +120,13 @@ def run_agent(
     run_user = user or cell.environment.agent_user
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
+        state.metadata[constants.METADATA_MODE] = {
+            "mode": cell.harness.mode,
+            "skill": None,
+            "skill_sha256": None,
+            "skill_invocation": None,
+            "worker": None,
+        }
         env = agent_env(cell, state.store.get(constants.STORE_CANARIES), extra_env)
         agent = opencode_agent(cell, user=run_user, system_prompt=system_prompt, env=env)
         return await as_solver(agent)(state, generate)

@@ -2,7 +2,8 @@
 
 ``harness_solvers(cell)`` returns the solver chain that installs the inner sandbox
 wrapper, installs the agent and runs it for the cell's harness profile.
-``check_harness_options(harness)`` checks a profile's ``options`` before anything runs.
+``check_harness(harness, subagent_model)`` checks a profile before anything runs: its
+skill, its worker model and its ``options``.
 """
 
 from __future__ import annotations
@@ -12,12 +13,13 @@ from typing import Protocol
 
 from inspect_ai.solver import Solver
 
-from agenteval.config import HarnessProfile, MatrixCell
+from agenteval.config import HarnessProfile, MatrixCell, ModelProfile
 from agenteval.harnesses import claude_code, opencode
 from agenteval.harnesses.opencode import install_agent, run_agent
 from agenteval.harnesses.sandbox_exec import install_inner_sandbox
 
 __all__ = [
+    "check_harness",
     "check_harness_options",
     "harness_solvers",
     "install_agent",
@@ -50,6 +52,18 @@ def check_harness_options(harness: HarnessProfile) -> None:
     """``ConfigError`` if ``harness.options`` has a key the agent's inspect_swe factory
     does not take, or one agenteval sets itself."""
     _module(harness.agent).check_options(harness)
+
+
+def check_harness(harness: HarnessProfile, subagent_model: ModelProfile | None = None) -> None:
+    """``ConfigError`` for a profile that cannot run: an unknown skill, an OpenCode worker
+    model whose provider the worker cannot use, or bad ``options``. ``subagent_model`` is
+    the resolved worker model (the run's ``subagent_model`` or the profile's)."""
+    claude_code.check_skill(harness)
+    subagents = harness.subagents
+    if subagents is not None and subagents.runner == "opencode" and subagent_model is not None:
+        claude_code.check_worker_model(harness, subagent_model)
+    if harness.options:
+        check_harness_options(harness)
 
 
 def harness_solvers(

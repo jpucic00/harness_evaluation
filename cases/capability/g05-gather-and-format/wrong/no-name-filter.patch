@@ -1,0 +1,29 @@
+diff --git a/prometheus/testutil/testutil.go b/prometheus/testutil/testutil.go
+index 80a4d7c..272116e 100644
+--- a/prometheus/testutil/testutil.go
++++ b/prometheus/testutil/testutil.go
+@@ -259,6 +259,24 @@ func CollectAndFormat(c prometheus.Collector, format expfmt.FormatType, metricNa
+ 	return gotFormatted.Bytes(), nil
+ }
+ 
++// GatherAndFormat gathers the metrics of g and returns them in the given format.
++func GatherAndFormat(g prometheus.Gatherer, format expfmt.FormatType, metricNames ...string) ([]byte, error) {
++	got, err := g.Gather()
++	if err != nil {
++		return nil, fmt.Errorf("gathering metrics failed: %w", err)
++	}
++
++	var gotFormatted bytes.Buffer
++	enc := expfmt.NewEncoder(&gotFormatted, expfmt.NewFormat(format))
++	for _, mf := range got {
++		if err := enc.Encode(mf); err != nil {
++			return nil, fmt.Errorf("encoding gathered metrics failed: %w", err)
++		}
++	}
++
++	return gotFormatted.Bytes(), nil
++}
++
+ // convertReaderToMetricFamily would read from a io.Reader object and convert it to a slice of
+ // dto.MetricFamily.
+ func convertReaderToMetricFamily(reader io.Reader) ([]*dto.MetricFamily, error) {

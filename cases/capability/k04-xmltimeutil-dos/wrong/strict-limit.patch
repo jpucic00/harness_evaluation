@@ -1,0 +1,41 @@
+diff --git a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+index a03d10b..90aa20e 100755
+--- a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
++++ b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+@@ -42,6 +42,9 @@ public class XMLTimeUtil {
+ 
+     private static final PicketLinkLogger logger = PicketLinkLoggerFactory.getLogger();
+ 
++    // The longest valid value we expect, 2024-06-01T23:59:59.999999999+14:00, has 35 characters.
++    private static final int MAX_LENGTH = 35;
++
+     /**
+      * Add additional time in milliseconds
+      *
+@@ -182,6 +185,7 @@ public class XMLTimeUtil {
+         if (timeValue == null) {
+             throw logger.nullArgumentError("duration time");
+         }
++        checkLength(timeValue);
+ 
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+ 
+@@ -208,11 +212,18 @@ public class XMLTimeUtil {
+         if (timeString == null) {
+             throw logger.nullArgumentError("timeString");
+         }
++        checkLength(timeString);
+ 
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+         return factory.newXMLGregorianCalendar(timeString);
+     }
+ 
++    private static void checkLength(String value) {
++        if (value.length() > MAX_LENGTH) {
++            throw new IllegalArgumentException("Time value too long (" + value.length() + " characters)");
++        }
++    }
++
+     private static final ThreadLocal<DatatypeFactory> DATATYPE_FACTORY = new ThreadLocal<DatatypeFactory>() {
+         @Override
+         protected DatatypeFactory initialValue() {

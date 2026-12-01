@@ -1,0 +1,28 @@
+{"Time":"2026-12-01T00:33:45.868339013Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus"}
+{"Time":"2026-12-01T00:33:45.873767597Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost"}
+{"Time":"2026-12-01T00:33:45.873851263Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost","Output":"=== RUN   TestHistogramWriteCost\n"}
+{"Time":"2026-12-01T00:33:45.873885513Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/default_buckets"}
+{"Time":"2026-12-01T00:33:45.873930555Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/default_buckets","Output":"=== RUN   TestHistogramWriteCost/default_buckets\n"}
+{"Time":"2026-12-01T00:33:45.875128388Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/default_buckets","Output":"--- PASS: TestHistogramWriteCost/default_buckets (0.00s)\n"}
+{"Time":"2026-12-01T00:33:45.875158763Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/default_buckets","Elapsed":0}
+{"Time":"2026-12-01T00:33:45.87519393Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/allocations_do_not_grow_with_the_bucket_count"}
+{"Time":"2026-12-01T00:33:45.875224388Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/allocations_do_not_grow_with_the_bucket_count","Output":"=== RUN   TestHistogramWriteCost/allocations_do_not_grow_with_the_bucket_count\n"}
+{"Time":"2026-12-01T00:33:45.888342638Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/allocations_do_not_grow_with_the_bucket_count","Output":"--- PASS: TestHistogramWriteCost/allocations_do_not_grow_with_the_bucket_count (0.01s)\n"}
+{"Time":"2026-12-01T00:33:45.888388388Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/allocations_do_not_grow_with_the_bucket_count","Elapsed":0.01}
+{"Time":"2026-12-01T00:33:45.888415138Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/written_metrics_do_not_share_values"}
+{"Time":"2026-12-01T00:33:45.88843868Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/written_metrics_do_not_share_values","Output":"=== RUN   TestHistogramWriteCost/written_metrics_do_not_share_values\n"}
+{"Time":"2026-12-01T00:33:45.888459347Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/written_metrics_do_not_share_values","Output":"--- PASS: TestHistogramWriteCost/written_metrics_do_not_share_values (0.00s)\n"}
+{"Time":"2026-12-01T00:33:45.888499347Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/written_metrics_do_not_share_values","Elapsed":0}
+{"Time":"2026-12-01T00:33:45.888538638Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/exemplars_and_the_+Inf_bucket"}
+{"Time":"2026-12-01T00:33:45.888573638Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/exemplars_and_the_+Inf_bucket","Output":"=== RUN   TestHistogramWriteCost/exemplars_and_the_+Inf_bucket\n"}
+{"Time":"2026-12-01T00:33:45.88861193Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/exemplars_and_the_+Inf_bucket","Output":"--- PASS: TestHistogramWriteCost/exemplars_and_the_+Inf_bucket (0.00s)\n"}
+{"Time":"2026-12-01T00:33:45.888648888Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/exemplars_and_the_+Inf_bucket","Elapsed":0}
+{"Time":"2026-12-01T00:33:45.888690347Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/concurrent_writes"}
+{"Time":"2026-12-01T00:33:45.888750472Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/concurrent_writes","Output":"=== RUN   TestHistogramWriteCost/concurrent_writes\n"}
+{"Time":"2026-12-01T00:33:45.895359514Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/concurrent_writes","Output":"--- PASS: TestHistogramWriteCost/concurrent_writes (0.01s)\n"}
+{"Time":"2026-12-01T00:33:45.895392972Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost/concurrent_writes","Elapsed":0.01}
+{"Time":"2026-12-01T00:33:45.895426972Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost","Output":"--- PASS: TestHistogramWriteCost (0.02s)\n"}
+{"Time":"2026-12-01T00:33:45.895452097Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestHistogramWriteCost","Elapsed":0.02}
+{"Time":"2026-12-01T00:33:45.895545805Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Output":"PASS\n"}
+{"Time":"2026-12-01T00:33:46.898748666Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Output":"ok  \tgithub.com/prometheus/client_golang/prometheus\t1.031s\n"}
+{"Time":"2026-12-01T00:33:46.898939625Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Elapsed":1.032}

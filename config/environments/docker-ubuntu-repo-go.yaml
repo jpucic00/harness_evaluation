@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=../schema/environment.schema.json
+# Repo suite cells for Go repositories (client_golang). Each sample runs in its task's
+# own image (agenteval repo build), so the inherited docker.image is not used by repo cells.
+# memory_swap = memory: no swap, so an out-of-memory kill is the same on every host.
+extends: docker-ubuntu
+description: Docker container per repo task sample (Go repositories), egress denied
+max_concurrent: 2
+docker:
+  memory: 4g
+  memory_swap: 4g
+  cpus: 2

@@ -1,0 +1,58 @@
+diff --git a/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java b/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java
+index 53de5a7..6b97ae4 100644
+--- a/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java
++++ b/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java
+@@ -37,7 +37,7 @@ public record NodeInfo(String nodeName, String siteName, String clusterName) {
+         var nodeName = transportConfig.nodeName();
+         var clusterName = transportConfig.clusterName();
+ 
+-        if (nodeName != null && !nodeName.isBlank()) {
++        if (nodeName != null) {
+             return new NodeInfo(nodeName, transportConfig.siteId(), clusterName);
+         }
+ 
+diff --git a/model/infinispan/src/test/java/org/keycloak/connections/infinispan/NodeInfoTest.java b/model/infinispan/src/test/java/org/keycloak/connections/infinispan/NodeInfoTest.java
+deleted file mode 100644
+index 459a3ca..0000000
+--- a/model/infinispan/src/test/java/org/keycloak/connections/infinispan/NodeInfoTest.java
++++ /dev/null
+@@ -1,39 +0,0 @@
+-package org.keycloak.connections.infinispan;
+-
+-import java.io.IOException;
+-
+-import org.infinispan.configuration.global.GlobalConfigurationBuilder;
+-import org.infinispan.manager.DefaultCacheManager;
+-import org.junit.Assert;
+-import org.junit.Test;
+-
+-public class NodeInfoTest {
+-
+-    @Test
+-    public void testConfiguredNodeName() throws IOException {
+-        Assert.assertEquals("my-node", nodeNameFor("my-node"));
+-    }
+-
+-    @Test
+-    public void testEmptyNodeNameIsTreatedAsAbsent() throws IOException {
+-        assertGenerated(nodeNameFor(""));
+-    }
+-
+-    @Test
+-    public void testBlankNodeNameIsTreatedAsAbsent() throws IOException {
+-        assertGenerated(nodeNameFor("  "));
+-    }
+-
+-    private static void assertGenerated(String nodeName) {
+-        Assert.assertFalse(nodeName.isBlank());
+-        Assert.assertTrue(nodeName.startsWith(InfinispanConnectionProvider.NODE_PREFIX));
+-    }
+-
+-    private static String nodeNameFor(String configuredName) throws IOException {
+-        GlobalConfigurationBuilder global = new GlobalConfigurationBuilder();
+-        global.transport().nodeName(configuredName);
+-        try (DefaultCacheManager cacheManager = new DefaultCacheManager(global.build())) {
+-            return NodeInfo.of(cacheManager).nodeName();
+-        }
+-    }
+-}

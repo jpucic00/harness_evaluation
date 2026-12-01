@@ -1,0 +1,94 @@
+# K5: keycloak/keycloak#54761 reverted at the shared commit (the fix and its new test
+# class). The hidden test is the PR's test class (a new file at the base) plus authored
+# methods: a single group still issued as an array, a read-only mapper config (catches
+# put-then-restore), a stored multivalued=false, a nested claim name on a mapper that
+# already mapped another client's model (catches a copy memoised per mapper) and a user
+# without groups, and merging into an existing claim. The models carry an id, protocol
+# and mapper type like cached ones. All seven methods fail at the base (each checks the
+# config is unchanged) and pass with the reference. The P2P command leaves
+# out the hidden class and the four tests the services module skips (two @Ignore'd, two
+# assumption-skipped without network); 1288 tests, none skipped (recorded at null and
+# reference). services builds 16 projects with -am (docs/plans/wave1-progress/M6.md).
+# Level L2, not the plan's L3: the prompt names the mapper class and pins the cause (the
+# read-only contract the hidden tests need), and the reference changes 3 lines in 1 file.
+id: k05-group-membership-mapper
+kind: repo
+level: L2
+tier: core
+type: bugfix
+summary: The Group Membership mapper writes to the shared mapper config on every token, so the groups claim breaks under load
+prompt:
+  problem: |
+    Since we run Keycloak with more traffic, some of our OpenID Connect clients
+    sometimes lose the `groups` claim right after a Keycloak node restarts under load.
+    On an affected node the problem sticks: from then on every token issued for that
+    client lacks the claim, or has it only in some token types, until the node is
+    restarted again. Other clients on the same node are fine, and the client's other
+    protocol mappers (user attributes, audience) keep working; only the claim of the
+    OpenID Connect "Group Membership" mapper
+    (`org.keycloak.protocol.oidc.mappers.GroupMembershipMapper`) breaks. We cannot
+    reproduce it with one request at a time; it seems to need several token requests
+    for the same client in parallel, right after the client's mappers were loaded into
+    Keycloak's cache.
+  requirements:
+    - The protocol mapper models a mapper receives when a token is issued are the
+      cached instances that all concurrent requests for the client share, so they must
+      only be read. Fix the OpenID Connect Group Membership mapper so that adding its
+      claim to a token never writes to the `ProtocolMapperModel` it is given or to that
+      model's configuration map, not even temporarily. The fix belongs in the mapper
+      itself; do not change the caching layer.
+    - The tokens must not change otherwise. The claim keeps its configured name
+      (including nested names such as `a.b`), the groups are always issued as a JSON
+      array (also for a single group, whatever the stored mapper configuration says),
+      groups are still merged into an existing claim of the same name, and a user
+      without groups gets no claim.
+    - Add a unit test for the fix in the `services` module.
+  interface: ""
+source:
+  pr: https://github.com/keycloak/keycloak/pull/54761
+  merged: 2026-11-16
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  tree: "7950549aff39907fe76b5d9c5ff37d445c76b006"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, services, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, services, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, services, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, services, test, -Dtest=GroupMembershipMapperTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, services, test, "-Dtest=!GroupMembershipMapperTest,!LinkExpirationFormatterMethodTest#convert,!DockerComposeYamlInstallationProviderTest#writeToRealZip,!DefaultHttpClientFactoryTest#createHttpClientProviderWithDisableTrustManager,!DefaultHttpClientFactoryTest#createHttpClientProviderWithUnvailableURL", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["services/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/services/src/test/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapperTest.java
+  fail_to_pass:
+    - org.keycloak.protocol.oidc.mappers.GroupMembershipMapperTest::testSetClaimMapsGroupsWithoutMutatingTheMappingModel
+    - org.keycloak.protocol.oidc.mappers.GroupMembershipMapperTest::testSetClaimCanBeRepeatedlyInvokedWithTheSameMappingModel
+    - org.keycloak.protocol.oidc.mappers.GroupMembershipMapperTest::testSingleGroupIsStillIssuedAsArrayAndConfigIsUnchanged
+    - org.keycloak.protocol.oidc.mappers.GroupMembershipMapperTest::testReadOnlyMapperConfigIsEnoughToIssueTheGroupsClaim
+    - org.keycloak.protocol.oidc.mappers.GroupMembershipMapperTest::testSingleValuedSettingIsKeptInConfigAndGroupsStayAnArray
+    - org.keycloak.protocol.oidc.mappers.GroupMembershipMapperTest::testNestedClaimNameAndUserWithoutGroupsKeepConfigUnchanged
+    - org.keycloak.protocol.oidc.mappers.GroupMembershipMapperTest::testGroupsAreMergedIntoAnExistingClaimAndConfigIsUnchanged
+  pass_to_pass: ["module:services"]
+  wrong_patches:
+    - wrong/shallow-copy-of-config.patch
+    - wrong/restore-after-mapping.patch
+    - wrong/drop-multivalued.patch
+  leak_identifiers:
+    - GroupMembershipMapperTest
+    - testSetClaimMapsGroupsWithoutMutatingTheMappingModel
+    - testSetClaimCanBeRepeatedlyInvokedWithTheSameMappingModel
+    - testSingleGroupIsStillIssuedAsArrayAndConfigIsUnchanged
+    - testReadOnlyMapperConfigIsEnoughToIssueTheGroupsClaim
+    - testSingleValuedSettingIsKeptInConfigAndGroupsStayAnArray
+    - testNestedClaimNameAndUserWithoutGroupsKeepConfigUnchanged
+    - testGroupsAreMergedIntoAnExistingClaimAndConfigIsUnchanged
+solution: solution.patch

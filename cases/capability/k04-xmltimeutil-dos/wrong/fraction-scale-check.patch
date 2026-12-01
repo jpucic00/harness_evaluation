@@ -1,0 +1,36 @@
+diff --git a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+index a03d10b..3d11256 100755
+--- a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
++++ b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+@@ -16,6 +16,7 @@
+  */
+ package org.keycloak.saml.processing.core.saml.v2.util;
+ 
++import java.math.BigDecimal;
+ import java.util.GregorianCalendar;
+ import java.util.TimeZone;
+ import java.util.concurrent.TimeUnit;
+@@ -42,6 +43,8 @@ public class XMLTimeUtil {
+ 
+     private static final PicketLinkLogger logger = PicketLinkLoggerFactory.getLogger();
+ 
++    private static final int MAX_FRACTION_DIGITS = 100;
++
+     /**
+      * Add additional time in milliseconds
+      *
+@@ -210,7 +213,13 @@ public class XMLTimeUtil {
+         }
+ 
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+-        return factory.newXMLGregorianCalendar(timeString);
++        XMLGregorianCalendar calendar = factory.newXMLGregorianCalendar(timeString);
++        // Reject absurdly precise values: thousands of fractional-second digits are an attack, not a timestamp.
++        BigDecimal fraction = calendar.getFractionalSecond();
++        if (fraction != null && fraction.scale() > MAX_FRACTION_DIGITS) {
++            throw new IllegalArgumentException("dateTime has too many fractional-second digits: " + fraction.scale());
++        }
++        return calendar;
+     }
+ 
+     private static final ThreadLocal<DatatypeFactory> DATATYPE_FACTORY = new ThreadLocal<DatatypeFactory>() {

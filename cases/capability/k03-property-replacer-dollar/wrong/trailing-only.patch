@@ -1,0 +1,15 @@
+diff --git a/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java b/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
+index bc3ffe8..b25d11c 100755
+--- a/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
++++ b/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
+@@ -164,6 +164,10 @@ public final class StringPropertyReplacer
+                 }
+                 int next = source.read();
+                 if (next != '{') {
++                    if (next == -1) {
++                        // a '$' at the end of the input: there is no next character to write
++                        return c;
++                    }
+                     buffer = new ByteArrayInputStream(new byte[] {(byte)c, (byte)next});
+                     return read();
+                 }

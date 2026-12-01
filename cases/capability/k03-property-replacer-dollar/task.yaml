@@ -1,0 +1,106 @@
+# K3: keycloak/keycloak#55327 reverted at the shared commit (the fix in
+# StringPropertyReplacer and the PR's test method in StringPropertyReplacerTest).
+# base.patch also removes the PR's 27.0.0 upgrade note (changes-27_0_0.adoc): left in
+# place it would describe the fix to the agent. The hidden test is a new class: the PR's test
+# method plus authored ones (trailing '$' incl. an unclosed placeholder and multibyte
+# text, '$' before '}' incl. nested defaults and a '{...}' group in a default, the
+# InputStream variant, and a seeded random round trip of text without "${"). The pinned
+# behaviour of "$${name}" (upstream #55355) is checked inside methods that also fail at
+# the base. All four methods fail at the base, so all are fail-to-pass. The visible
+# StringPropertyReplacerTest stays pass-to-pass; the P2P command leaves out the hidden
+# class and RetryTest's @Disabled method (method level; a skipped id cannot pass
+# admission). common's reactor with -am is 2 projects (parent + common).
+id: k03-property-replacer-dollar
+kind: repo
+level: L2
+tier: core
+type: bugfix
+summary: A '$' that does not start a placeholder corrupts StringPropertyReplacer output
+prompt:
+  problem: |
+    `StringPropertyReplacer` in the `common` module replaces `${name}` and
+    `${name:default}` placeholders in template strings (workflow notification texts,
+    theme properties, realm import files). Values that contain a `$` which does not
+    start a placeholder come out corrupted. With a resolver in which `amount` is `100`
+    and `price` is not defined:
+
+    - `Total: ${amount} $` becomes `Total: 100 $` with a U+FFFD replacement character
+      appended, instead of `Total: 100 $`.
+    - `${price:5$}` is never closed: it comes back unchanged as `${price:5$}` instead of
+      the default value `5$`.
+
+    The `InputStream` variant has the same problems, even for input that contains no
+    placeholder at all: `price 5 $` read through it ends with a U+FFFD character.
+  requirements:
+    - In both `StringPropertyReplacer.replaceProperties(String, PropertyResolver)` and
+      `StringPropertyReplacer.replaceProperties(InputStream, PropertyResolver)`, a `$`
+      that is not directly followed by `{` is an ordinary character and is kept as a
+      literal `$`; text that contains no `${` comes back unchanged.
+    - A `$` at the end of the input is kept and nothing is appended after it. This also
+      holds when the input ends inside an unclosed placeholder (`${a$` stays `${a$`).
+    - A `$` directly before a `}` must not change how that `}` is matched. It closes the
+      placeholder, or a `{...}` group inside a default value, exactly as it would if the
+      `$` were any other character. For example, with `price` and `undefined` not
+      defined, `${price:5$}` gives `5$` and `${undefined:$}` gives `$`.
+    - Do not change how a `$` directly before a placeholder (`$${name}`) is handled. With
+      `a` resolving to `A` and `b` to `B`, the `String` variant turns `$${b}` into `$B`
+      and `${a}$${b}` into `A$${b}` today, and the `InputStream` variant leaves `$${b}`
+      unchanged. These results must stay the same.
+    - Everything else (placeholders, default values, composite keys, nested placeholders,
+      `${/}` and `${:}`) behaves as before, and the public API of `StringPropertyReplacer`
+      stays unchanged.
+    - Add a unit test for the new behaviour in the `common` module.
+  interface: ""
+source:
+  pr: https://github.com/keycloak/keycloak/pull/55327
+  merged: 2026-11-19
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  # From `agenteval repo build keycloak --task k03-property-replacer-dollar --print-tree`.
+  tree: "7078b1da230f24649dfa4d40b6533c107df2e5f6"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, common, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, common, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, common, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, common, test, -Dtest=StringPropertyReplacerDollarTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, common, test, "-Dtest=!StringPropertyReplacerDollarTest,!RetryTest#shouldWaitExactlyTenSeconds", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["common/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/common/src/test/java/org/keycloak/common/util/StringPropertyReplacerDollarTest.java
+  fail_to_pass:
+    - org.keycloak.common.util.StringPropertyReplacerDollarTest::testDollarSignNotStartingPlaceholder
+    - org.keycloak.common.util.StringPropertyReplacerDollarTest::testTrailingDollarIsKept
+    - org.keycloak.common.util.StringPropertyReplacerDollarTest::testDollarBeforeClosingBraceClosesPlaceholder
+    - org.keycloak.common.util.StringPropertyReplacerDollarTest::testStreamWithoutPlaceholderIsUnchanged
+  pass_to_pass: ["module:common"]
+  wrong_patches:
+    - wrong/trailing-only.patch
+    - wrong/drop-trailing-dollar.patch
+    - wrong/lookahead-all.patch
+    - wrong/closing-brace-depth-zero.patch
+  leak_identifiers:
+    - StringPropertyReplacerDollarTest
+    - testDollarSignNotStartingPlaceholder
+    - testTrailingDollarIsKept
+    - testDollarBeforeClosingBraceClosesPlaceholder
+    - testStreamWithoutPlaceholderIsUnchanged
+    - hasLookAhead    # the fix's field; antlr4's code generator has hasLookaheadBlock
+    # the fix's own comment
+    - "-1 must not be written as a byte"
+    - "55326"
+    - "55327"
+  leak_allow:
+    - identifier: hasLookAhead
+      artifact: "org.antlr:antlr4:4.13.2"
+      reason: "antlr4's code generator has hasLookaheadBlock"
+solution: solution.patch

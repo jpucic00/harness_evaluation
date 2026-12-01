@@ -185,6 +185,18 @@ def count_tool_calls(
     return sum(len(m.tool_calls or []) for m in messages if isinstance(m, ChatMessageAssistant))
 
 
+def count_tool_calls_by_model(
+    events: Sequence[Event], scorer_roles: frozenset[str] = SCORER_ROLES
+) -> dict[str, int]:
+    """Tool calls requested per model (orchestrator vs worker), from model events."""
+    counts: dict[str, int] = {}
+    for event in _agent_model_events(events, scorer_roles):
+        if event.output.choices:
+            calls = len(event.output.choices[0].message.tool_calls or [])
+            counts[event.model] = counts.get(event.model, 0) + calls
+    return counts
+
+
 def usage_by_model(
     events: Sequence[Event], scorer_roles: frozenset[str] = SCORER_ROLES
 ) -> dict[str, TokenUsage]:
@@ -195,6 +207,55 @@ def usage_by_model(
             usage = TokenUsage.from_model_usage(event.output.usage)
             by_model[event.model] = by_model.get(event.model, TokenUsage()) + usage
     return by_model
+
+
+def reprice(by_model: Mapping[str, TokenUsage], prices: Mapping[str, PricingLike]) -> float | None:
+    """Cost of ``by_model`` at ``prices`` (keyed by model), ignoring recorded costs;
+    ``None`` when a model that used tokens has no price."""
+    total = 0.0
+    for model, usage in by_model.items():
+        cost = pricing_cost(usage, prices.get(model))
+        if cost is None:
+            if usage.total:
+                return None
+            continue
+        total += cost
+    return total
+
+
+def scenario_cost(
+    econ: SampleEconomics, rates: Mapping[str, PricingLike], orchestrator: str | None
+) -> float | None:
+    """A sample's cost with the models in ``rates`` (a scenario's notional rates, keyed by
+    model) re-priced at them, ignoring their recorded cost; the other models keep
+    ``cost_by_model`` (recorded cost, else profile price). Without per-model usage (no
+    model events) the whole usage is priced at the ``orchestrator``'s rate. A sample no
+    rate applies to keeps its cost; ``None`` when not computable."""
+    if not econ.usage.total:
+        return 0.0
+    if not rates.keys() & (econ.by_model.keys() or {orchestrator or ""}):
+        return econ.cost_usd
+    if not econ.by_model:
+        return pricing_cost(econ.usage, rates[orchestrator or ""])
+    if sum(u.total for u in econ.by_model.values()) != econ.usage.total:
+        return None
+    total = 0.0
+    for model, usage in econ.by_model.items():
+        rate = rates.get(model)
+        cost = pricing_cost(usage, rate) if rate is not None else econ.cost_by_model.get(model)
+        if cost is None:
+            if usage.total:
+                return None
+            continue
+        total += cost
+    return total
+
+
+def cost_by_model(
+    by_model: Mapping[str, TokenUsage], prices: Mapping[str, PricingLike]
+) -> dict[str, float | None]:
+    """Per-model cost: Inspect's recorded cost, else the model's price, else ``None``."""
+    return {model: resolve_cost(usage, prices.get(model))[0] for model, usage in by_model.items()}
 
 
 def merge_by_model(groups: Iterable[Mapping[str, TokenUsage]]) -> dict[str, TokenUsage]:
@@ -229,13 +290,33 @@ class SampleEconomics(BaseModel):
     """Seconds spent working (excludes waiting on rate limits / shared resources)."""
     by_model: dict[str, TokenUsage] = {}
     """Agent usage per model, from model events (empty when events were not logged)."""
+    cost_by_model: dict[str, float | None] = {}
+    """Cost per model in ``by_model`` (``None`` = tokens used but no price known)."""
+    tool_calls_by_model: dict[str, int] = {}
 
 
-def sample_economics(sample: EvalSample, pricing: PricingLike | None) -> SampleEconomics:
+def sample_economics(
+    sample: EvalSample,
+    pricing: PricingLike | None,
+    prices: Mapping[str, PricingLike] | None = None,
+) -> SampleEconomics:
+    """``prices`` (keyed by Inspect model) prices each model in ``by_model``; a sample
+    whose calls went to several models and that has no recorded cost gets the sum of
+    ``cost_by_model`` when ``by_model`` accounts for all of its agent tokens and every
+    model's cost is known."""
     econ = usage_economics(sample.model_usage, sample.role_usage, pricing)
     econ.model_calls = count_model_calls(sample.events)
     econ.tool_calls = count_tool_calls(sample.events, sample.messages)
     econ.by_model = usage_by_model(sample.events)
+    econ.tool_calls_by_model = count_tool_calls_by_model(sample.events)
+    econ.cost_by_model = cost_by_model(econ.by_model, prices or {})
+    if econ.cost_source == "unknown" and econ.by_model:
+        covered = sum(u.total for u in econ.by_model.values()) == econ.usage.total
+        costs = [c for c in econ.cost_by_model.values() if c is not None]
+        if covered and len(costs) == len(econ.cost_by_model):
+            logged = all(u.cost is not None for u in econ.by_model.values())
+            econ.cost_usd = math.fsum(costs)
+            econ.cost_source = "log" if logged else "pricing"
     econ.total_time = _finite(sample.total_time)
     econ.working_time = _finite(sample.working_time)
     return econ
@@ -276,9 +357,15 @@ class EconomicsSummary(BaseModel):
     mean_wall_time: float | None = None
     cost_per_resolved: float | None = None
     """``None`` unless the cost is complete."""
+    cost_per_attempt: float | None = None
+    """Mean cost per sample; ``None`` unless the cost is complete."""
+    wall_per_resolved: float | None = None
     tokens_per_resolved: float | None = None
     by_model: dict[str, TokenUsage] = {}
     """Agent usage per model; more than one entry when subagents run on their own model."""
+    cost_by_model: dict[str, float | None] = {}
+    cost_per_resolved_by_model: dict[str, float | None] = {}
+    tool_calls_by_model: dict[str, int] = {}
 
 
 def summarize(
@@ -294,6 +381,11 @@ def summarize(
     wall = [s.total_time for s in samples if s.total_time is not None]
     working = [s.working_time for s in samples if s.working_time is not None]
     scoring_cost, _ = resolve_cost(scoring, None)
+    by_model_cost = _merge_costs(samples)
+    tool_calls_by_model: dict[str, int] = {}
+    for s in samples:
+        for model, calls in s.tool_calls_by_model.items():
+            tool_calls_by_model[model] = tool_calls_by_model.get(model, 0) + calls
     return EconomicsSummary(
         samples=len(samples),
         resolved=resolved,
@@ -309,9 +401,25 @@ def summarize(
         working_time=math.fsum(working),
         mean_wall_time=math.fsum(wall) / len(wall) if wall else None,
         cost_per_resolved=per_resolved(cost, resolved) if cost_complete else None,
+        cost_per_attempt=cost / len(samples) if cost is not None and cost_complete else None,
+        wall_per_resolved=per_resolved(math.fsum(wall), resolved) if wall else None,
         tokens_per_resolved=per_resolved(float(usage.total), resolved) if samples else None,
         by_model=merge_by_model(s.by_model for s in samples),
+        cost_by_model=by_model_cost,
+        cost_per_resolved_by_model={m: per_resolved(c, resolved) for m, c in by_model_cost.items()},
+        tool_calls_by_model=tool_calls_by_model,
     )
+
+
+def _merge_costs(samples: Sequence[SampleEconomics]) -> dict[str, float | None]:
+    """Per-model cost summed over samples; ``None`` for a model with an unpriced sample."""
+    merged: dict[str, float | None] = {}
+    for s in samples:
+        for model, cost in s.cost_by_model.items():
+            if model in merged and merged[model] is None:
+                continue
+            merged[model] = None if cost is None else (merged.get(model) or 0.0) + cost
+    return merged
 
 
 def per_resolved(value: float | None, resolved: int) -> float | None:

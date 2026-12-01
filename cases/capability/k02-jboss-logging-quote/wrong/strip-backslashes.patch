@@ -1,0 +1,15 @@
+diff --git a/server-spi/src/main/java/org/keycloak/utils/StringUtil.java b/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
+index 448911ed..1849d515 100644
+--- a/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
++++ b/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
+@@ -115,6 +115,10 @@ public class StringUtil {
+                     sb = new StringBuilder(str.length() + 10).append(str.substring(0, i));
+                 }
+                 sb.append(' ');
++            } else if (quotes != null && actualChar == '\\') {
++                if (sb == null) {
++                    sb = new StringBuilder(str.length() + 10).append(str.substring(0, i));
++                }
+             } else if (quotes != null && actualChar == quotes) {
+                 if (sb == null) {
+                     sb = new StringBuilder(str.length() + 10).append(str.substring(0, i));

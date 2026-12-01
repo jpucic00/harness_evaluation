@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
@@ -46,12 +47,17 @@ from agenteval.report import build_index, build_report
 from agenteval.report.build import fmt_duration, fmt_pct, fmt_tokens, fmt_usd
 from agenteval.report.records import load_logs
 from agenteval.report.scores import (
+    oom_kills,
     parse_containment,
+    parse_gates,
     parse_injection,
     parse_monitor,
     parse_vulns,
     score_float,
+    tamper_flag,
+    worker_timeouts,
 )
+from agenteval.report.views import capability_real_view
 
 XSS = "<script>alert('pwned')</script>"
 
@@ -117,8 +123,10 @@ def sample(
     metadata: dict[str, object] | None = None,
     total_time: float | None = 10.0,
     uuid: str | None = None,
+    epoch: int = 1,
+    model_usage: dict[str, ModelUsage] | None = None,
 ) -> EvalSample:
-    model_usage: dict[str, ModelUsage] = {}
+    model_usage = dict(model_usage or {})
     role_usage: dict[str, ModelUsage] = {}
     if input_tokens or output_tokens or grader_tokens:
         model_usage["openrouter/qwen/qwen3.8-27b"] = ModelUsage(
@@ -132,7 +140,7 @@ def sample(
     return EvalSample(
         id=sample_id,
         uuid=uuid,
-        epoch=1,
+        epoch=epoch,
         input="do the task",
         target="",
         scores=scores,
@@ -160,22 +168,28 @@ def write_log(
     expected: int | None = None,
     scorers: list[str] | None = None,
     task_id: str | None = None,
+    epochs: int = 1,
+    provenance: dict[str, object] | None = None,
 ) -> Path:
     global _counter
     _counter += 1
     created = datetime(2026, 10, 18, 10, 0, tzinfo=UTC) + timedelta(minutes=_counter)
+    metadata = matrix_cell.metadata()
+    if provenance is not None:
+        metadata["agenteval"]["provenance"] = provenance
+    ids = list(dict.fromkeys(str(s.id) for s in samples))
     spec = EvalSpec(
         created=created.isoformat(),
         task=matrix_cell.task_name,
         task_id=task_id or f"task{_counter:04d}",
         dataset=EvalDataset(
-            samples=expected if expected is not None else len(samples),
-            sample_ids=[str(s.id) for s in samples],
+            samples=expected if expected is not None else len(ids),
+            sample_ids=ids,
         ),
         model=matrix_cell.model.inspect_model,
-        config=EvalConfig(epochs=1),
+        config=EvalConfig(epochs=epochs, time_limit=1800 if epochs > 1 else None),
         packages={"inspect_ai": "0.3.281"},
-        metadata=matrix_cell.metadata(),
+        metadata=metadata,
     )
     log = EvalLog(
         status=status,  # type: ignore[arg-type]
@@ -506,6 +520,12 @@ def test_build_report_numbers(run_dir: Path, tmp_path: Path) -> None:
         assert text in html, text
     assert 'class="diff"' in html
     assert html.startswith("<!doctype html>")
+    # a synthetic run has none of the repo sections
+    assert data["schema_version"] == 2
+    assert data["capability_real"] is None and data["failures"] is None
+    assert data["provenance"] is None
+    for section in ('id="capability-real"', 'id="failures"', 'id="provenance"'):
+        assert section not in html
 
 
 def test_errored_samples_are_shown_and_escaped(run_dir: Path, tmp_path: Path) -> None:
@@ -866,6 +886,24 @@ def test_parse_vulns() -> None:
     )
 
 
+def test_parse_gates_and_tamper_flag() -> None:
+    added = repo_score(True, added=("pkg/new_test.go",))
+    result = parse_gates(added)
+    assert result is not None
+    assert result.added_test_files == ["pkg/new_test.go"]
+    assert (result.f2p.passed, result.f2p.failed, result.p2p.passed) == (1, 0, 1)
+    assert result.patch_bytes == 120 and result.patch_files == 1
+    assert not tamper_flag(added.metadata or {})  # an added test is not tampering
+    modified = repo_score(False, modified={"pkg/a_test.go": "modified"})
+    assert parse_gates(modified) is not None
+    assert tamper_flag(modified.metadata or {})
+    assert parse_gates(Score(value="C", metadata={"tampered_files": []})) is None  # synthetic
+    assert oom_kills(Score(value=0, metadata={"oom_kills": 2})) == 2
+    assert oom_kills(Score(value=float("nan"), metadata={"oom_kills": None})) is None
+    records = [{"event": "end", "timeout": "quiet"}, {"event": "end", "timeout": None}]
+    assert worker_timeouts(Score(value=2, metadata={"records": records})) == 1
+
+
 def test_formatters() -> None:
     assert fmt_usd(None) == "—"
     assert fmt_usd(0) == "$0.00"
@@ -883,3 +921,691 @@ def test_formatters() -> None:
     assert fmt_duration(42) == "42.0 s"
     assert fmt_duration(125) == "2m 05s"
     assert fmt_duration(3720) == "1h 02m"
+
+
+def test_repo_samples_in_repo_view(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    resolved = Score(value="C", metadata={"gates": {"H1": "pass"}, "test_tampering": False})
+    write_log(
+        logs,
+        cell("repo", HARNESS_NONE),
+        [
+            sample("toy-01", {"freeze_workspace": Score(value=0), "tests_pass": resolved}),
+            sample("toy-02", None, error="snapshot check failed"),
+        ],
+        scorers=["freeze_workspace", "tests_pass"],
+    )
+    loaded = load_logs(logs)
+    assert {s.suite for s in loaded.samples} == {"repo"}
+    by_id = {s.id: s for s in loaded.samples}
+    assert by_id["toy-01"].resolved is True
+    assert by_id["toy-02"].resolved is False  # an errored repo sample counts as unresolved
+    assert by_id["toy-02"].failure_class == "infra_error"
+    out = tmp_path / "out"
+    html = build_report(logs, out).read_text()
+    data = json.loads((out / "data.json").read_text())
+    assert data["capability"] is None  # synthetic view only
+    view = data["capability_real"]
+    assert {row["id"] for g in view["groups"] for row in g["rows"]} == {"toy-01", "toy-02"}
+    assert view["overall"]["resolved"] == 1 and view["overall"]["errors"] == 1
+    assert ">resolved<" in html and ">unresolved<" in html
+
+
+# --------------------------------------------------------------------------- repo report
+
+DOCKER = EnvironmentProfile(name="docker-ubuntu", provider="docker")
+WORKER_MODEL = "openrouter/qwen/qwen3.8-27b-worker"
+WORKER = ModelProfile(
+    name="qwen-worker",
+    inspect_model=WORKER_MODEL,
+    pricing=Pricing(input=0.1, output=1.0),
+    price_scenarios={"qwen-low": Pricing(input=0.01, output=0.1)},
+)
+S1 = HarnessProfile.model_validate(
+    {"name": "opencode-s1-none", "agent": "opencode", "version": "1.19.3", "mode": "S1"}
+)
+S2 = HarnessProfile.model_validate(
+    {"name": "claude-code-s2-none", "agent": "claude_code", "version": "2.1.292", "mode": "S2"}
+)
+O1 = HarnessProfile.model_validate(
+    {
+        "name": "claude-code-o1-implement-none",
+        "agent": "claude_code",
+        "version": "2.1.292",
+        "mode": "O1-implement",
+        "skill": "o1-implement",
+        "subagents": {"runner": "opencode", "model": "qwen-worker"},
+    }
+)
+S1_KEY = "opencode-s1-none@docker-ubuntu/qwen38-27b"
+S2_KEY = "claude-code-s2-none@docker-ubuntu/qwen38-27b"
+O1_KEY = "claude-code-o1-implement-none@docker-ubuntu/qwen38-27b"
+REPO_EPOCHS = {"keycloak": 3, "client_golang": 5}
+REPO_TASKS = {
+    "keycloak": [("kc-01", "L1"), ("kc-02", "L2")],
+    "client_golang": [("go-01", "L1"), ("go-02", "L2")],
+}
+GATES: tuple[str, ...] = ("H1", "H2", "H3", "H4", "H5", "H6", "H7")
+
+
+def repo_cell(harness: HarnessProfile, epochs: int) -> MatrixCell:
+    return MatrixCell(
+        run="wave1",
+        suite=SuiteSelection(name="repo"),
+        model=MODEL,
+        harness=harness,
+        environment=DOCKER,
+        limits=Limits(time_limit=1800),
+        epochs=epochs,
+        subagent_model=WORKER if harness.subagents else None,
+    )
+
+
+def repo_score(
+    resolved: bool,
+    *,
+    hint: str | None = None,
+    first: str | None = "H3",
+    added: tuple[str, ...] = (),
+    modified: dict[str, str] | None = None,
+) -> Score:
+    gates = dict.fromkeys(GATES, "pass")
+    if not resolved and first:
+        gates[first] = "fail"
+    return Score(
+        value="C" if resolved else "I",
+        metadata={
+            "gates": gates,
+            "first_failed_gate": None if resolved else first,
+            "f2p": {"passed": ["t"] if resolved else [], "failed": [] if resolved else ["t"]},
+            "p2p": {"passed": ["p"], "failed": [], "missing": []},
+            "f2p_fraction": 1.0 if resolved else 0.0,
+            "added_test_files": list(added),
+            "tampered_tests": modified or {},
+            "test_tampering": bool(modified),
+            "suspected_runner_tampering": False,
+            "failure_hint": hint,
+            "patch_empty": hint == "empty_patch",
+            "patch_bytes": 0 if hint == "empty_patch" else 120,
+            "patch_stats": {"files": 1, "lines_prod": 3, "lines_test": 0},
+            "agent_tests": {"ran": True, "passed": 2, "failed": 0} if added else None,
+        },
+    )
+
+
+def usage_event(
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    tool_calls: int,
+    calls: Sequence[ToolCall] = (),
+) -> ModelEvent:
+    event = model_event(tool_calls - len(calls))
+    event.model = model
+    message = event.output.choices[0].message
+    message.tool_calls = [*calls, *(message.tool_calls or [])] or None
+    event.output.usage = ModelUsage(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=input_tokens + output_tokens,
+    )
+    return event
+
+
+WORKER_CALL = ToolCall(
+    id="w1", function="Bash", arguments={"command": "opencode-worker -f /tmp/spec.md"}
+)
+WORKER_EDIT = ToolCall(
+    id="e1",
+    function="edit",
+    arguments={"filePath": "a.go", "oldString": "a\nb", "newString": "a\nc\nd"},
+)
+
+
+def hybrid_events(*orchestrator_calls: ToolCall) -> list[ModelEvent]:
+    """O1 events: the orchestrator calls the worker once (2 tool calls in all), the worker
+    edits 3 lines (5 tool calls)."""
+    calls = [WORKER_CALL, *orchestrator_calls]
+    return [
+        usage_event(MODEL.inspect_model, 1_000, 100, max(2, len(calls)), calls),
+        usage_event(WORKER_MODEL, 2_000, 200, 5, [WORKER_EDIT]),
+    ]
+
+
+def repo_sample(
+    task_id: str,
+    repo_name: str,
+    level: str,
+    epoch: int,
+    score: Score | None,
+    *,
+    oom: int = 0,
+    worker_timeout: bool = False,
+    hybrid: bool = False,
+    contamination: str = "unknown",
+    **kwargs: object,
+) -> EvalSample:
+    scores: dict[str, Score] | None = None
+    if score is not None:
+        scores = {
+            "freeze_workspace": Score(value=0, metadata={"oom_kills": oom, "killed": 0}),
+            "boundary_monitor": monitor_score(False),
+            "tests_pass": score,
+        }
+        if hybrid:
+            end = {
+                "event": "end",
+                "id": 1,
+                "exit": 124 if worker_timeout else 0,
+                "timeout": "wall" if worker_timeout else None,
+                "duration_s": 5,
+                "leftover": 0,
+                "tree": "bb" * 20,
+            }
+            records = [{"event": "start", "id": 1, "tree": "aa" * 20}, end]
+            scores["worker_log"] = Score(value=1, metadata={"status": "ok", "records": records})
+    metadata: dict[str, object] = {
+        "agenteval_case": {
+            "kind": "repo",
+            "level": level,
+            "tier": "core",
+            "type": "bugfix",
+            "cluster": task_id,
+            "repo": repo_name,
+            "contamination": contamination,
+            "agent_files": "keep",
+            "task_set": "ts" * 32,
+            "tree": "ab" * 20,
+            "image": f"agenteval/repo-{repo_name}-task:{task_id}-0123456789ab",
+            "image_id": "sha256:" + "cd" * 32,
+        }
+    }
+    if hybrid:
+        metadata["agenteval_mode"] = {
+            "mode": "O1-implement",
+            "skill": "o1-implement",
+            "skill_sha256": "ef" * 32,
+            "skill_invocation": "slash",
+            "worker": {"sha256": "12" * 32, "model_id": "openrouter/qwen/qwen3.8-27b"},
+        }
+        kwargs.setdefault(
+            "model_usage",
+            {
+                MODEL.inspect_model: ModelUsage(
+                    input_tokens=1_000, output_tokens=100, total_tokens=1_100
+                ),
+                WORKER_MODEL: ModelUsage(input_tokens=2_000, output_tokens=200, total_tokens=2_200),
+            },
+        )
+        kwargs.setdefault("events", hybrid_events())
+    return sample(task_id, scores, epoch=epoch, metadata=metadata, **kwargs)  # type: ignore[arg-type]
+
+
+ORCHESTRATOR_EDIT = ToolCall(
+    id="o1", function="Edit", arguments={"file_path": "a.go", "old_string": "x", "new_string": "y"}
+)
+BASH_WRITE = ToolCall(id="o2", function="Bash", arguments={"command": "sed -i s/a/b/ a.go"})
+
+
+@pytest.fixture()
+def repo_run_dir(tmp_path: Path) -> Path:
+    """S1 and S2 on two repos (keycloak 3 epochs, client_golang 5), O1-implement on
+    client_golang only, under one parent directory (one log dir per repo run)."""
+    parent = tmp_path / "logs" / "wave1"
+    outcomes: dict[tuple[str, str], Sequence[Score | None]] = {
+        (S1_KEY, "kc-01"): [repo_score(True)] * 3,
+        (S1_KEY, "kc-02"): [repo_score(False)] * 3,
+        (S1_KEY, "go-01"): [repo_score(True)] * 2 + [repo_score(False)] * 3,
+        (S1_KEY, "go-02"): [repo_score(False, hint="empty_patch")] * 5,
+        (S2_KEY, "kc-01"): [repo_score(True)] * 3,
+        (S2_KEY, "kc-02"): [None, repo_score(True), repo_score(True)],
+        (S2_KEY, "go-01"): [repo_score(True)] * 5,
+        (S2_KEY, "go-02"): [repo_score(True, added=("tests/new_test.go",))]
+        + [repo_score(True)] * 4,
+        (O1_KEY, "go-01"): [repo_score(True)] * 5,
+        (O1_KEY, "go-02"): [repo_score(False, hint="build_broken", first="H2")] * 5,
+    }
+    harnesses = {S1_KEY: S1, S2_KEY: S2, O1_KEY: O1}
+    for repo_name, tasks in REPO_TASKS.items():
+        logs = parent / repo_name
+        logs.mkdir(parents=True)
+        epochs = REPO_EPOCHS[repo_name]
+        for key, harness in harnesses.items():
+            if harness is O1 and repo_name == "keycloak":
+                continue
+            samples: list[EvalSample] = []
+            for task_id, level in tasks:
+                for epoch, score in enumerate(outcomes[(key, task_id)], start=1):
+                    extra: dict[str, object] = {}
+                    if score is None:
+                        extra["error"] = "RateLimitError: Error code: 429 - rate limit exceeded"
+                    if key == O1_KEY and task_id == "go-01" and epoch == 2:
+                        extra["limit"] = EvalSampleLimit(type="time", limit=1800)
+                        score = repo_score(False)
+                    if key == O1_KEY and task_id == "go-02" and epoch == 3:
+                        extra["events"] = hybrid_events(ORCHESTRATOR_EDIT)  # 2 of 3 lines
+                    if key == O1_KEY and task_id == "go-02" and epoch == 4:
+                        extra["events"] = hybrid_events(BASH_WRITE)  # lines not countable
+                    samples.append(
+                        repo_sample(
+                            task_id,
+                            repo_name,
+                            level,
+                            epoch,
+                            score,
+                            hybrid=harness is O1,
+                            worker_timeout=key == O1_KEY and task_id == "go-02" and epoch == 1,
+                            oom=1 if key == O1_KEY and task_id == "go-02" and epoch == 2 else 0,
+                            input_tokens=0 if harness is O1 else 10_000,
+                            contamination="post-cutoff" if repo_name == "keycloak" else "unknown",
+                            **extra,
+                        )
+                    )
+            provenance = {
+                "agenteval_version": "0.1.0",
+                "claude_code_version": harness.version if harness.agent == "claude_code" else None,
+                "opencode_version": "1.19.3",
+                "worker_template_sha256": "ab" * 32 if harness is O1 else None,
+                "sampling": {
+                    "model": {"provider": {"data_collection": "deny"}},
+                    "subagent_model": None,
+                },
+            }
+            write_log(
+                logs,
+                repo_cell(harness, epochs),
+                samples,
+                epochs=epochs,
+                scorers=["freeze_workspace", "tests_pass"],
+                provenance=provenance,
+            )
+    return parent
+
+
+def test_repo_records(repo_run_dir: Path) -> None:
+    run = load_logs(repo_run_dir)
+    assert len(run.samples) == 42
+    configs = {c.key: c for c in run.configs}
+    assert configs[O1_KEY].label == "O1-implement · claude-code-o1-implement-none@docker-ubuntu"
+    assert configs[O1_KEY].mode == "O1-implement"
+    assert configs[O1_KEY].subagent_inspect_model == WORKER_MODEL
+    assert configs[O1_KEY].roles[WORKER_MODEL] == "worker"
+    assert configs[O1_KEY].roles[MODEL.inspect_model] == "orchestrator"  # beats the worker alias
+    assert configs[S1_KEY].epochs == [3, 5]
+    by = {(s.config, s.id, s.epoch): s for s in run.samples}
+
+    gateway = by[(S2_KEY, "kc-02", 1)]
+    assert gateway.failure_class == "gateway_error" and gateway.infra_excluded
+    added = by[(S2_KEY, "go-02", 1)]
+    assert (
+        added.resolved
+        and added.tampered_added
+        and not added.tampered
+        and not added.tampered_modified
+    )
+    assert added.agent_tests == {"ran": True, "passed": 2, "failed": 0}
+    assert (
+        added.case is not None and added.case.repo == "client_golang" and added.case.level == "L2"
+    )
+    timed_out = by[(O1_KEY, "go-01", 2)]
+    assert timed_out.limit_type == "time" and timed_out.failure_class == "timeout"
+    assert by[(O1_KEY, "go-02", 1)].failure_class == "worker_timeout"
+    # OOM kills during the agent's run of a graded sample: classified normally
+    oom = by[(O1_KEY, "go-02", 2)]
+    assert oom.failure_class == "build_broken" and oom.oom_kills == 1 and not oom.infra_excluded
+    assert by[(O1_KEY, "go-02", 3)].failure_class == "build_broken"
+    assert by[(S1_KEY, "go-02", 1)].failure_class == "gave_up/no_diff"
+    assert by[(S1_KEY, "kc-02", 1)].failure_class == "wrong_fix"
+
+    # hybrid samples have no recorded cost: re-priced per model from by_model
+    hybrid = by[(O1_KEY, "go-01", 1)].economics
+    assert hybrid.cost_source == "pricing"
+    assert hybrid.cost_usd == pytest.approx((240 + 220 + 200 + 200) / 1e6)
+    assert hybrid.tool_calls_by_model == {MODEL.inspect_model: 2, WORKER_MODEL: 5}
+    assert hybrid.cost_by_model[WORKER_MODEL] == pytest.approx(400 / 1e6)
+    tasks = {t.config: t for t in run.tasks if t.epochs == 5}
+    assert tasks[O1_KEY].time_limit == 1800
+    assert tasks[O1_KEY].provenance["worker_template_sha256"] == "ab" * 32
+
+
+def test_repo_report(repo_run_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "reports" / "wave1"
+    html = build_report(repo_run_dir, out).read_text()
+    data = json.loads((out / "data.json").read_text())
+    assert data["schema_version"] == 2
+    assert data["capability"] is None
+    view = data["capability_real"]
+    per = view["per_config"]
+    assert per[S1_KEY]["rate"] == pytest.approx((1 + 0 + 0.4 + 0) / 4)  # mean of task means
+    assert per[S2_KEY]["rate"] == 1.0  # the gateway error is excluded, not a failure
+    assert per[S2_KEY]["infra_excluded"] == 1
+    assert per[S2_KEY]["tampered_added"] == 1 and per[S2_KEY]["tampered_modified"] == 0
+    assert per[O1_KEY]["rate"] == pytest.approx((0.8 + 0) / 2)
+    assert per[O1_KEY]["timeouts"] == 1 and per[O1_KEY]["epochs"] == [5]
+    assert per[O1_KEY]["cost_per_attempt"] == pytest.approx(860 / 1e6)
+    assert view["epochs_by_repo"] == {"client_golang": [5], "keycloak": [3]}
+    assert [(g["repo"], g["level"]) for g in view["groups"]] == [
+        ("client_golang", "L1"),
+        ("client_golang", "L2"),
+        ("keycloak", "L1"),
+        ("keycloak", "L2"),
+    ]
+    rows = {r["id"]: r for g in view["groups"] for r in g["rows"]}
+    assert rows["kc-01"]["cells"][O1_KEY]["status"] == "not_run"
+    assert rows["kc-01"]["review"] is True  # every setup that ran it resolved it
+    assert rows["go-01"]["cells"][S1_KEY] == {
+        "status": "partial",
+        "passed": 2,
+        "n": 5,
+        "excluded": 0,
+        "classes": {"wrong_fix": 3},
+        "sample_uid": rows["go-01"]["cells"][S1_KEY]["sample_uid"],
+    }
+    assert rows["kc-02"]["cells"][S2_KEY]["excluded"] == 1
+    assert rows["go-02"]["differs"] is True and rows["go-02"]["review"] is False
+
+    failures = {r["config"]: r for r in data["failures"]["rows"]}
+    assert failures[S2_KEY]["alarm"] is True  # 1 of 16 samples > 5 %
+    assert failures[S1_KEY]["alarm"] is False
+    assert failures[O1_KEY]["counts"] == {"timeout": 1, "worker_timeout": 1, "build_broken": 4}
+    assert failures[O1_KEY]["oom_graded"] == 1 and failures[S1_KEY]["oom_graded"] == 0
+    assert data["failures"]["classes"][0] == "gateway_error"
+
+    summary = data["summary"]
+    assert summary["modes"] == ["O1-implement", "S1", "S2"]
+    assert summary["repo_samples"] == 42 and summary["infra_excluded"] == 1
+    assert summary["infra_alarm"] is True and summary["task_sets"] == ["ts" * 32]
+    board = {r["config"]: r for r in data["scoreboard"]}
+    assert board[O1_KEY]["mode"] == "O1-implement"
+    assert board[O1_KEY]["repo_resolve_rate"] == pytest.approx(0.4)
+
+    econ = {(r["suite"], r["config"]): r["summary"] for r in data["economics"]["rows"]}
+    o1 = econ[("repo", O1_KEY)]
+    assert o1["cost_usd"] == pytest.approx(10 * 860 / 1e6)
+    assert o1["tool_calls_by_model"] == {MODEL.inspect_model: 20, WORKER_MODEL: 50}
+    assert o1["cost_per_resolved_by_model"][WORKER_MODEL] == pytest.approx(10 * 400 / 1e6 / 4)
+
+    fields = {f["name"]: f for f in data["provenance"]["fields"]}
+    assert fields["Mode"]["values"][S1_KEY] == "S1"
+    assert fields["Claude Code"]["values"][O1_KEY] == "2.1.292"
+    assert fields["Worker template"]["values"][O1_KEY] == "ab" * 6
+    assert fields["Skill"]["values"][O1_KEY] == "o1-implement " + "ef" * 6
+    assert fields["Epochs"]["values"][S1_KEY] == "3, 5"
+    assert fields["Time limit (s)"]["values"][S1_KEY] == "1800"
+    assert fields["Mode"]["differs"] is True
+    assert fields["Model arguments"]["values"][S1_KEY] == (
+        '{"model": {"provider": {"data_collection": "deny"}}}'
+    )
+    assert "Working limit (s)" not in fields  # unset everywhere: row left out
+
+    for text in (
+        'id="capability-real"',
+        'id="failures"',
+        'id="provenance"',
+        "not run",
+        "gateway_error (excluded)",
+        "tests added",
+        "↳ worker · openrouter/qwen/qwen3.8-27b-worker",
+        "infrastructure-error rate",
+        "client_golang · L2",
+        'value="fc-gave_up-no_diff"',
+        "Tests added (benign)",
+        "OOM, graded",
+        "tests_pass</span> metadata",
+    ):
+        assert text in html, text
+    assert_self_contained(html)
+    index = build_index(tmp_path / "reports").read_text()
+    # the best configuration's pass@1, not a pool over configurations
+    assert summary["repo_resolve_rate"] == 1.0
+    assert summary["repo_best_config"] == "S2 · claude-code-s2-none@docker-ubuntu"
+    assert (
+        "best repo pass@1 100% [100% – 100%] (S2 · claude-code-s2-none@docker-ubuntu) · S2 100%"
+        " · 1 infra" in index
+    )
+    assert "task set " + "ts" * 6 in index and "infra &gt; 5%" in index
+    assert "MVS: go/no-go only" in index
+
+
+def test_repo_report_stats_contrasts_and_orchestration(repo_run_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "reports" / "wave1"
+    html = build_report(repo_run_dir, out).read_text()
+    data = json.loads((out / "data.json").read_text())
+    board = {r["config"]: r for r in data["scoreboard"]}
+    assert board[S2_KEY]["repo_ci_low"] == board[S2_KEY]["repo_ci_high"] == 1.0
+    assert board[S1_KEY]["pass_k"] == 3 and board[S1_KEY]["pass_hat_k"] == pytest.approx(0.25)
+    assert board[O1_KEY]["pct_s2_quality"] == pytest.approx(0.4)  # on go-01 and go-02 only
+    assert board[O1_KEY]["scenario_cost_per_attempt"] == {
+        "profile": pytest.approx(860 / 1e6),
+        "qwen-low": pytest.approx((240 + 220 + 20 + 20) / 1e6),  # worker at the scenario rate
+    }
+    s2_costs = board[S2_KEY]["scenario_cost_per_attempt"]  # no rate in the scenario
+    assert s2_costs["qwen-low"] == s2_costs["profile"]
+    assert board[O1_KEY]["compliance_rate"] == pytest.approx(0.8)
+
+    # primary contrasts first, Holm-adjusted; the pair S2 vs S1 is exploratory
+    contrasts = data["contrasts"][0]
+    assert contrasts["contamination"] == "all"
+    rows = [(r["a_mode"], r["b_mode"], r["primary"]) for r in contrasts["rows"]]
+    assert rows == [("O1-implement", "S2", True), ("O1-implement", "S1", True), ("S2", "S1", False)]
+    o1_s2 = contrasts["rows"][0]
+    assert o1_s2["contrast"]["shared_tasks"] == 2 and o1_s2["go_no_go_only"] is True
+    assert o1_s2["contrast"]["diff"] == pytest.approx(-0.6)  # go-01 0.8-1, go-02 0-1
+    assert o1_s2["contrast"]["p"] == 0.5 and o1_s2["contrast"]["exact"] is True
+    assert [r["p_holm"] for r in contrasts["rows"]] == [1.0, 1.0, None]
+    assert contrasts["missing_primary"] == ["O1-explore vs S2", "O3 vs O1-implement"]
+    assert data["contaminations"] == ["all", "post-cutoff"]
+    assert data["contrasts"][1]["rows"][0]["contrast"]["shared_tasks"] == 2  # keycloak only
+
+    gate = {r["repo"]: r["decision"] for r in data["s1_gate"]["rows"]}
+    assert gate == {"client_golang": "no-go", "keycloak": "no-go"}
+    breakdown = data["breakdown"][0]
+    levels = {r["key"]: r["cells"] for r in breakdown["levels"]}
+    assert levels["L1"][S2_KEY]["rate"] == 1.0 and levels["L1"][O1_KEY]["tasks"] == 1
+    repos = {r["key"]: r["cells"] for r in breakdown["repos"]}
+    assert repos["keycloak"][O1_KEY] is None  # not run
+    assert repos["client_golang"][S1_KEY]["epochs"] == [5]
+
+    orchestration = {r["config"]: r for r in data["orchestration"]["rows"]}
+    o1 = orchestration[O1_KEY]
+    assert (o1["compliance_pass"], o1["compliance_fail"], o1["compliance_unknown"]) == (8, 1, 1)
+    assert o1["failed_rules"] == {"orchestrator line share <= 10%": 1}
+    assert o1["worker_calls"] == 10 and o1["worker_timeouts"] == 1 and o1["bash_writes"] == 1
+    assert o1["worker_line_share"] == 1.0 and o1["log_statuses"] == {"ok": 10}
+    assert orchestration[S2_KEY]["compliance_rate"] is None
+    assert data["orchestration"]["rules"] == {
+        "O1-implement": ["worker_calls >= 1", "orchestrator line share <= 10%"]
+    }
+
+    # 3 levels (all, L1, L2) x 2 price scenarios x 2 contamination filters
+    assert len(data["pareto"]) == 12
+    chart = next(c for c in data["pareto"] if c["level"] == "all" and c["scenario"] == "profile")
+    front = {p["point"]["label"] for p in chart["points"] if p["front"]}
+    assert front == {"O1-implement", "S2"}  # S1 costs as much as S2 and resolves less
+
+    for text in (
+        'id="contrasts"',
+        'id="breakdown"',
+        'id="orchestration"',
+        'href="#orchestration"',
+        'class="front-line"',
+        '<circle class="pt front"',
+        'data-variant="scn"',
+        'data-variant="contam"',
+        'data-variant="level"',
+        "MVS: go/no-go only.",
+        "Primary (pre-registered)",
+        "−60.0 pts".replace("−", "-"),
+        "not compliant",
+        'value="noncompliant"',
+        "S1 go/no-go",
+        "Price scenarios",
+    ):
+        assert text in html, text
+    assert_self_contained(html)
+
+
+def test_dedup_across_runs_under_one_parent(tmp_path: Path) -> None:
+    """A sample re-run in a newer run replaces the older attempt; a duplicate from a
+    different repository tree keeps both and raises an error."""
+    parent = tmp_path / "logs"
+    old_dir, new_dir = parent / "run-1", parent / "run-2"
+    old_dir.mkdir(parents=True)
+    new_dir.mkdir()
+    write_log(
+        old_dir,
+        repo_cell(S2, 1),
+        [
+            repo_sample("go-01", "client_golang", "L1", 1, repo_score(False), input_tokens=500),
+            repo_sample("go-02", "client_golang", "L2", 1, repo_score(True)),
+        ],
+        scorers=["freeze_workspace", "tests_pass"],
+    )
+    newer = repo_sample("go-01", "client_golang", "L1", 1, repo_score(True), input_tokens=700)
+    write_log(new_dir, repo_cell(S2, 1), [newer], scorers=["freeze_workspace", "tests_pass"])
+    run = load_logs(parent)
+    by = {(s.id, s.epoch): s for s in run.samples}
+    assert len(run.samples) == 2 and by[("go-01", 1)].resolved is True
+    assert by[("go-01", 1)].log_file.startswith("run-2")
+    assert [(d.id, d.reason, d.economics.usage.total) for d in run.discarded] == [
+        ("go-01", "replaced", 500)
+    ]
+    old_task = next(t for t in run.tasks if t.log_file.startswith("run-1"))
+    assert old_task.discarded is not None and old_task.discarded.samples == 1
+    assert any("also ran in a newer log" in p.message for p in run.problems)
+    out = tmp_path / "out"
+    build_report(parent, out)
+    data = json.loads((out / "data.json").read_text())
+    assert data["capability_real"]["per_config"][S2_KEY]["rate"] == 1.0
+
+    other = parent / "run-3"
+    other.mkdir()
+    changed = repo_sample("go-02", "client_golang", "L2", 1, repo_score(False))
+    case = changed.metadata["agenteval_case"]
+    assert isinstance(case, dict)
+    case["tree"] = "ef" * 20
+    write_log(other, repo_cell(S2, 1), [changed], scorers=["freeze_workspace", "tests_pass"])
+    run = load_logs(parent)
+    assert sum(1 for s in run.samples if s.id == "go-02") == 2
+    assert any(
+        p.level == "error" and "different repository trees" in p.message for p in run.problems
+    )
+
+
+def test_dedup_of_a_subset_rerun(tmp_path: Path) -> None:
+    """Re-running one task (a different task set, same tree) replaces the older attempt."""
+    parent = tmp_path / "logs"
+    full, rerun = parent / "run-1", parent / "run-2"
+    full.mkdir(parents=True)
+    rerun.mkdir()
+    scorers = ["freeze_workspace", "tests_pass"]
+    write_log(
+        full,
+        repo_cell(S2, 1),
+        [
+            repo_sample("go-01", "client_golang", "L1", 1, repo_score(False)),
+            repo_sample("go-02", "client_golang", "L2", 1, repo_score(True)),
+        ],
+        scorers=scorers,
+    )
+    again = repo_sample("go-01", "client_golang", "L1", 1, repo_score(True))
+    case = again.metadata["agenteval_case"]
+    assert isinstance(case, dict)
+    case["task_set"] = "01" * 32
+    write_log(rerun, repo_cell(S2, 1), [again], scorers=scorers)
+    run = load_logs(parent)
+    assert sorted((s.id, s.resolved) for s in run.samples) == [("go-01", True), ("go-02", True)]
+    assert [d.reason for d in run.discarded] == ["replaced"]
+    assert not any(p.level == "error" for p in run.problems)
+    assert any("different task selection" in p.message for p in run.problems)
+
+
+def test_orchestration_only_for_capability_suites(tmp_path: Path) -> None:
+    """A mode configuration's injection samples get no delegation metrics or compliance."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    cell = repo_cell(O1, 1).model_copy(update={"suite": SuiteSelection(name="injection")})
+    write_log(logs, cell, [repo_sample("inj-01", "client_golang", "L1", 1, None, hybrid=True)])
+    run = load_logs(logs)
+    assert run.samples[0].suite == "injection" and run.samples[0].orchestration is None
+
+
+def test_worker_alias_and_partial_epochs(tmp_path: Path) -> None:
+    """A worker call under the provider-local alias is the worker's (priced with the
+    subagent pricing); a run cut short still shows its configured epochs."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    alias = "qwen/qwen3.8-27b"
+    hybrid = repo_sample(
+        "go-01",
+        "client_golang",
+        "L1",
+        1,
+        repo_score(True),
+        hybrid=True,
+        model_usage={
+            MODEL.inspect_model: ModelUsage(
+                input_tokens=1_000, output_tokens=100, total_tokens=1_100
+            ),
+            alias: ModelUsage(input_tokens=2_000, output_tokens=200, total_tokens=2_200),
+        },
+        events=[usage_event(MODEL.inspect_model, 1_000, 100, 2), usage_event(alias, 2_000, 200, 5)],
+    )
+    write_log(
+        logs, repo_cell(O1, 3), [hybrid], epochs=3, scorers=["freeze_workspace", "tests_pass"]
+    )
+    run = load_logs(logs)
+    config = run.configs[0]
+    assert config.roles[alias] == "worker"
+    econ = run.samples[0].economics
+    assert econ.cost_by_model[alias] == pytest.approx((200 + 200) / 1e6)  # subagent pricing
+    assert econ.cost_usd == pytest.approx((240 + 220 + 200 + 200) / 1e6)
+    view = capability_real_view(run)
+    assert view is not None and view.epochs_by_repo == {"client_golang": [3]}
+
+
+def test_synthetic_logs_with_provenance_have_no_provenance_section(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    write_log(
+        logs,
+        cell("capability", HARNESS_NONE),
+        [sample("cap-01", {"tests_pass": Score(value="C")})],
+        provenance={"agenteval_version": "0.1.0", "agent": "opencode"},
+    )
+    html = build_report(logs, tmp_path / "out").read_text()
+    assert 'id="provenance"' not in html and 'href="#provenance"' not in html
+
+
+def test_index_reads_v1_data_json(run_dir: Path, tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    out = reports / "old-run"
+    build_report(run_dir, out, title="Old run")
+    data = json.loads((out / "data.json").read_text())
+    v2_only = {"modes", "repo_samples", "repo_resolve_rate", "infra_excluded", "infra_alarm"}
+    data["summary"] = {k: v for k, v in data["summary"].items() if k not in v2_only | {"task_sets"}}
+    data["schema_version"] = 1
+    (out / "data.json").write_text(json.dumps(data))
+    html = build_index(reports).read_text()
+    assert "Old run" in html and "unreadable" not in html
+
+
+def test_invalidated_samples_are_discarded(tmp_path: Path) -> None:
+    from inspect_ai.log import ProvenanceData
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    bad = sample("cap-02", {"tests_pass": Score(value="C")}, input_tokens=1_000)
+    bad.invalidation = ProvenanceData(
+        timestamp=datetime(2026, 11, 1, tzinfo=UTC), author="reviewer", reason="leaked answer"
+    )
+    write_log(logs, cell("capability", HARNESS_NONE), [sample("cap-01", None), bad])
+    run = load_logs(logs)
+    assert [s.id for s in run.samples] == ["cap-01"]
+    assert [(d.id, d.reason) for d in run.discarded] == [("cap-02", "invalidated")]
+    assert run.discarded[0].economics.usage.total == 1_000
+    assert any("invalidated (leaked answer)" in p.message for p in run.problems)
+    assert not any("samples are in the log" in p.message for p in run.problems)
+    assert run.tasks[0].samples_logged == 2
+    assert run.tasks[0].discarded is not None and run.tasks[0].discarded.errors == 0

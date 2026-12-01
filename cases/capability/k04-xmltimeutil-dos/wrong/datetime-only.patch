@@ -1,0 +1,25 @@
+diff --git a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+index a03d10b..426d6b6 100755
+--- a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
++++ b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+@@ -42,6 +42,9 @@ public class XMLTimeUtil {
+ 
+     private static final PicketLinkLogger logger = PicketLinkLoggerFactory.getLogger();
+ 
++    // Parsing very long dateTime values (e.g. thousands of fractional-second digits) is expensive.
++    private static final int MAX_DATE_TIME_LENGTH = 100;
++
+     /**
+      * Add additional time in milliseconds
+      *
+@@ -209,6 +212,10 @@ public class XMLTimeUtil {
+             throw logger.nullArgumentError("timeString");
+         }
+ 
++        if (timeString.length() > MAX_DATE_TIME_LENGTH) {
++            throw new IllegalArgumentException("dateTime value is too long: " + timeString.length() + " characters");
++        }
++
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+         return factory.newXMLGregorianCalendar(timeString);
+     }

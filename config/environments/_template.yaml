@@ -39,6 +39,7 @@ docker:
   bwrap_security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
   cpus: null             # cores, fractions allowed (1.5); null = no limit
   memory: 4g             # size string (512m, 4g, ...), at least 512m; null = no limit
+  memory_swap: null      # memory + swap, at least memory; = memory turns swap off
   pids_limit: 4096       # at least 64; null = no limit
 
 # provider: tart. Defaults shown.

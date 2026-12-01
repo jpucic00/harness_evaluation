@@ -72,8 +72,17 @@ The Docker environment is the local validation path. It needs no VM tooling and 
 1. Install [Docker Desktop for Mac (Apple silicon)](https://docs.docker.com/desktop/setup/install/mac-install/)
    and start it.
 2. In Settings -> Resources, give it enough memory. `docker-ubuntu` runs up to 4 containers with
-   a 4 GB limit each. Give Docker at least 8 GB, or lower `max_concurrent` in
-   [config/environments/docker-ubuntu.yaml](../config/environments/docker-ubuntu.yaml).
+   a 4 GB limit each, so give Docker 16 GB, or lower `max_concurrent` in
+   [config/environments/docker-ubuntu.yaml](../config/environments/docker-ubuntu.yaml)
+   (8 GB fits 2). The repo suite's profiles: `docker-ubuntu-repo-go` runs 2 containers at
+   4 GB each, `docker-ubuntu-repo` (Keycloak, Maven) runs 1 at 6 GB. 8 GB fits one Keycloak
+   sample; 16 GB fits two, or the Go profile with `max_concurrent` raised to 3-4. The memory
+   limit is a cap, not a reservation: a run over the VM's memory still starts, but samples
+   can be OOM-killed (the report excludes those as infrastructure failures).
+   `uv run agenteval doctor` warns when the VM has less than `memory x max_concurrent` for
+   an environment (`--run <run>`: that run's environments). It checks the profile's
+   `docker.memory`; a repo's `resources.memory` in `repo.yaml` replaces that limit for its
+   tasks and is not checked.
 3. Check that the daemon and Compose v2 work (Inspect drives containers through `docker compose`):
 
    ```sh
@@ -166,6 +175,47 @@ Each environment needs an image, built once. Every sample then starts from a fre
 - Samples never pull this image from a registry. If it is missing, the run fails at once.
 - Each run records the image ID and the hash of the current `provision.sh` in the eval log
   metadata.
+
+### Repo images: `agenteval repo build`
+
+Repo tasks (`kind: repo`, the `repo` suite) run each sample in a prebuilt image of their own:
+the base image plus a Go or JVM toolchain, the repository at a pinned commit with its
+dependencies prefetched, the task's revert applied and compiled, sealed into one commit,
+plus root-owned pristine copies for grading and the `grader` user. Samples run with the
+network off, so everything a build or test needs must already be in the image.
+
+- `agenteval repo build <repo> [--task ID | --all-tasks] [--force] [--print-tree]` builds
+  them. Each task needs three images, each built FROM
+  the one before; tags that already exist are kept (`--force` rebuilds without the cache):
+
+  | Image | Tag | What it adds |
+  | --- | --- | --- |
+  | toolchain | `agenteval/toolchain-go:<ctx12>` | Go (sha256-checked) and `build-essential` on `agenteval/ubuntu-24.04`; Go defaults to offline (`GOPROXY=off`, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly`) |
+  | toolchain | `agenteval/toolchain-jvm:<ctx12>` | OpenJDK 21 (Ubuntu package) and Maven at `/opt/maven` (sha512-checked; grading runs it) on `agenteval/ubuntu-24.04`; `/etc/mavenrc` makes Maven offline by default |
+  | repo base | `agenteval/repo-<repo>-base:<ctx12>` | The repository at the shared commit of `cases/repos/<repo>/repo.yaml`, agent hooks, MCP and permission settings, subagents, commands and skills removed, `prefetch.sh` run with the network on, sealed; the `grader` user and the root-owned `pristine.git`, `pristine-ws` and module cache |
+  | task | `agenteval/repo-<repo>-task:<id>-<ctx12>` | The task's `base.patch`, caches cleared and `recompile.sh` run offline, sealed again. Two throwaway stages must pass: the reference solution and hidden tests pass every grade command offline as `grader`, and a leak scan finds no `leak_identifiers` (file names included; dependency-cache hits listed in `grade.leak_allow` are reported, not failures) |
+
+  `<ctx12>` is a hash of the build context (files from an allowlist, never `task.yaml`),
+  the build arguments and the parent's tag, so a changed script, patch or hidden test
+  gives a new tag and a run never reuses a stale image. `agenteval repo images` lists
+  every image the tasks need, with its ID or `missing`. A task image whose sealed tree
+  differs from `repo.tree` in `task.yaml` fails the build; when authoring, take the tree
+  from `--print-tree`. The toy image for `toy-01` is still built by hand:
+
+  ```sh
+  docker build --network none -t agenteval/repo-toy-task:test tests/data/repo-image
+  ```
+
+- `agenteval run --dry-run` lists each selected task's image and whether it is built (a
+  warning), and `agenteval doctor --run <run>` does the same; `agenteval run` refuses to start
+  while one is missing. Images are never pulled.
+- After a rebuild, re-admit the task (`agenteval cases verify <id> --write`): a run warns
+  when a task's `admission.json` does not match its image.
+- **Build security.** Prefetching runs the repository's own build code (Go modules, the Maven
+  reactor and its plugins) **with the network on**, inside Docker Desktop's VM on this
+  machine. Build contexts are assembled from an allowlist (never the repository root, so
+  never `.env`), and builds pass no `--secret` or `--ssh`. Build on a disposable host if
+  that risk is not acceptable.
 
 ### Docker Sandboxes: `uv run agenteval env build sbx-ubuntu`
 
@@ -296,10 +346,12 @@ the agent inside the environment only ever sees a placeholder.
 ```sh
 uv run agenteval doctor                  # everything; problems are warnings
 uv run agenteval doctor --env tart-ubuntu   # problems with this environment are failures (exit 1)
+uv run agenteval doctor --run wave1-pilot   # only this run's environments, keys and repo images
 ```
 
 It checks Python, uv, package versions, the Inspect entry point, that every profile and run
-file parses, the Docker daemon, Tart, built images, the SSH key and its permissions, the macOS
+file parses, the Docker daemon and its memory (against each Docker environment's `memory x
+max_concurrent`), Tart, built images, the SSH key and its permissions, the macOS
 DHCP lease time (Tart `nat` network), and whether each model's required variables are set (from
 the shell or `.env`). On a Linux Docker host it also warns when
 `kernel.apparmor_restrict_unprivileged_userns=1`, which makes bwrap cells fail (see
@@ -312,6 +364,21 @@ the shell or `.env`). On a Linux Docker host it also warns when
 | 3. Tart containment only | `uv run agenteval run opencode-qwen-tart --suite containment` | free (no model calls), but needs the key set |
 | 4. One sample per task | `uv run agenteval run opencode-qwen-tart --limit 1` | small; check the Economics section |
 | 5. Full run | `uv run agenteval run opencode-qwen-tart` | 6 tasks: 2 x (1 + 6 + 12) samples |
+
+The wave-1 repo runs follow the same order:
+
+| Step | Command | Cost |
+| --- | --- | --- |
+| 1. Five modes on the toy task | `uv run agenteval run wave1-smoke-repo` (needs the toy image) | free, offline |
+| 2. Pilot plan | `uv run agenteval run wave1-pilot --dry-run` (needs the task images: `uv run agenteval repo build client_golang --all-tasks`) | free |
+| 3. Pilot | `uv run agenteval run wave1-pilot --limit 1` | 5 samples, at most $5 each (`cost_limit`); needs both keys |
+| 4. S1 gate | `uv run agenteval run wave1-qwen-gate-go --limit 1`, then the full run | Qwen only, 2 epochs |
+| 5. MVS | `uv run agenteval run wave1-mvs-go --limit 1` (and `wave1-mvs-keycloak`), then the full runs; report: `uv run agenteval report build logs/wave1` | agree the budget after the pilot |
+
+Every real run starts with `--limit 1`: check its cost in the report before the full run.
+
+Narrow a run with `--mode S2` (repeatable), `--model`/`--harness` (in a run with `pairs` they
+keep only the matching pairs) and `--epochs N`.
 
 Open each result with `uv run agenteval report open` and `uv run agenteval view`.
 
@@ -364,6 +431,8 @@ What leaves the machine, where it goes and when:
 | Node.js, ripgrep | `nodejs.org`, GitHub (`BurntSushi/ripgrep`) | First use | Runtime dependencies of OpenCode, downloaded on the host and cached like the above. inspect_swe 0.2.71 does not verify their checksums. |
 | Inspect sandbox tools | `inspect-sandbox-tools.s3.us-east-2.amazonaws.com` | First use | Inspect's in-environment helper used by the model bridge. SHA-256 verified, cached in `~/Library/Caches/inspect_ai`. |
 | Base image `ubuntu:24.04` | Docker Hub | `env build docker-ubuntu` | |
+| Repository source, Go toolchain and modules | `github.com`, `dl.google.com` (the Go tarball; `go.dev/dl` links there), `proxy.golang.org`, `sum.golang.org`, Ubuntu mirrors (`build-essential`) | `repo build client_golang` | Public repositories only. Build time only (the toolchain and base images); task images build and graded samples run with no network. |
+| Repository source, JDK packages, Maven and dependencies | `github.com`, Ubuntu mirrors, `archive.apache.org`, Maven Central (`repo.maven.apache.org`) | `repo build keycloak` (M6) | As above. The build runs the project's Maven plugins with the network on (see [Repo images](#repo-images-agenteval-repo-build)). The prefetch mirrors every repository the poms name to Maven Central with strict checksums, skips model/infinispan's online `proto.lock` check (it would fetch from `raw.githubusercontent.com`), and gives `./mvnw` the sha512-checked `/opt/maven`, so the wrapper downloads nothing. |
 | Base VM `ghcr.io/cirruslabs/ubuntu:24.04` | GitHub Container Registry (Cirrus Labs) | First `env build tart-ubuntu` | |
 | Docker account sign-in, sbx telemetry and diagnostics | Docker (`login.docker.com`; telemetry `marlin-*.docker.com`; diagnostics S3 bucket) | `sbx login`; any `sbx` use | Docker Sandboxes requires the sign-in. agenteval sets `SBX_NO_TELEMETRY=1` on every `sbx` call; set it in your shell too when you run `sbx` yourself. What the diagnostics upload contains is not documented. |
 | Ubuntu packages | Ubuntu mirrors (arm64: `ports.ubuntu.com`) | Image builds only | Samples do not install packages. |

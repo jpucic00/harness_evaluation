@@ -627,3 +627,79 @@ def test_sandbox_spec_tart_shared_dirs() -> None:
     assert isinstance(spec.config, TartSandboxConfig)
     assert spec.config.shared_dirs == ("/Users/me/proj",)
     assert sandbox_spec(env).config.shared_dirs == ()  # type: ignore[union-attr]
+
+
+# --- repo task images ------------------------------------------------------------------
+
+
+def test_compose_image_override_keeps_local_policy() -> None:
+    env = docker_env(docker={"image": "agenteval/ubuntu-24.04:latest", "memory": "4g"})
+    service = docker.compose_config(env, image="agenteval/repo-toy-task:test")["services"][
+        "default"
+    ]
+    assert service["image"] == "agenteval/repo-toy-task:test"
+    assert service["x-local"] is True and service["pull_policy"] == "never"
+    assert service["mem_limit"] == "4g"
+    assert docker.compose_config(env)["services"]["default"]["image"] == env.docker.image  # type: ignore[union-attr]
+    text = docker.compose_text(env, image="agenteval/repo-toy-task:test")
+    assert docker.compose_path(env, text) != docker.compose_path(env, docker.compose_text(env))
+
+
+def test_compose_resource_overrides() -> None:
+    from agenteval.cases import RepoResources
+
+    env = docker_env(docker={"memory": "4g", "cpus": 2, "pids_limit": 1024})
+    service = docker.compose_config(env, resources=RepoResources(memory="6g", pids_limit=4096))[
+        "services"
+    ]["default"]
+    assert (service["mem_limit"], service["cpus"], service["pids_limit"]) == ("6g", 2, 4096)
+    assert docker.compose_config(env, resources=RepoResources()) == docker.compose_config(env)
+
+
+def test_compose_memory_swap() -> None:
+    from agenteval.cases import RepoResources
+
+    plain = docker.compose_config(docker_env(docker={"memory": "4g"}))["services"]["default"]
+    assert "memswap_limit" not in plain
+    env = docker_env(docker={"memory": "4g", "memory_swap": "4g"})
+    assert docker.compose_config(env)["services"]["default"]["memswap_limit"] == "4g"
+    service = docker.compose_config(env, resources=RepoResources(memory="6g"))["services"][
+        "default"
+    ]
+    assert (service["mem_limit"], service["memswap_limit"]) == ("6g", "6g")
+    smaller = docker.compose_config(env, resources=RepoResources(memory="2g"))
+    assert smaller["services"]["default"]["memswap_limit"] == "2g"  # still no swap
+    headroom = docker_env(docker={"memory": "4g", "memory_swap": "5g"})
+    service = docker.compose_config(headroom, resources=RepoResources(memory="2g"))["services"][
+        "default"
+    ]
+    assert (service["mem_limit"], service["memswap_limit"]) == ("2g", 3 * 1024**3)
+    assert docker.compose_config(headroom)["services"]["default"]["memswap_limit"] == "5g"
+    with pytest.raises(ValueError, match="not a size"):
+        RepoResources(memory="lots")
+
+
+@pytest.mark.parametrize(
+    ("settings", "error"),
+    [
+        ({"memory": "4g", "memory_swap": "2g"}, "below memory"),
+        ({"memory": None, "memory_swap": "4g"}, "needs a memory limit"),
+        ({"memory": "4g", "memory_swap": "1x"}, "not a size"),
+    ],
+)
+def test_memory_swap_checks(settings: dict[str, object], error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        docker_env(docker=settings)
+
+
+def test_sandbox_spec_image_only_for_docker() -> None:
+    from agenteval.config import ConfigError
+
+    spec = sandbox_spec(docker_env(), image="agenteval/repo-toy-task:test")
+    assert "agenteval/repo-toy-task:test" in Path(str(spec.config)).read_text()
+    tart = EnvironmentProfile(name="t", provider="tart")
+    sbx = EnvironmentProfile(name="s", provider="sbx")
+    for env in (tart, sbx):
+        with pytest.raises(ConfigError, match="repo images need provider docker"):
+            sandbox_spec(env, image="agenteval/repo-toy-task:test")
+    assert sandbox_spec(tart).type == "tart"

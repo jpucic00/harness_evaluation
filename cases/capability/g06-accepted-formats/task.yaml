@@ -1,0 +1,118 @@
+# G6: prometheus/client_golang#2146 (HandlerOpts.AcceptedFormats). The PR does not revert
+# cleanly at the shared commit (later changes to promhttp/http.go and http_test.go), so
+# the task has its own base image (per-base). base.commit is the PR's merge commit and
+# base.patch reverts the whole PR there, which leaves the workspace identical to the
+# merge's first parent 589113c; an empty base.patch at the parent cannot be applied by
+# the task image build (git apply needs --allow-empty). The hidden test is the PR's
+# TestHandlerOpenMetricsNegotiation in a file of its own plus four authored cases (a set
+# list overrides EnableOpenMetrics; a format outside the list is never negotiated; with
+# no match in the Accept header the first listed format is used, in both list orders).
+# It uses the new field, so at the base the package's tests do not compile and every
+# hidden subtest is missing; the parent is fail-to-pass too. Three upstream subtests
+# (OpenMetrics 1.0.0 with EnableOpenMetrics, and the two "2.0 requested" text fallbacks)
+# guard today's behaviour: they would pass on the parent's code and are F2P only because
+# the package does not compile there, so per-test F2P ratios overstate feature coverage.
+# Level L2 by the plan's rubric (section 3.2), not the plan table's L3: one production
+# file, about 15 non-doc lines, API and design pinned by the prompt, and
+# expfmt.NegotiateAccept already does the negotiation.
+id: g06-accepted-formats
+kind: repo
+level: L2
+tier: core
+type: feature
+summary: promhttp handler cannot be configured with the exposition formats it negotiates
+prompt:
+  problem: |
+    The `promhttp` metrics handler (`HandlerFor`, `HandlerForTransactional`) chooses
+    the exposition format from a fixed list: the classic text and protobuf formats, plus
+    the stable OpenMetrics versions when `HandlerOpts.EnableOpenMetrics` is set. There is
+    no way to offer a format outside that list, such as the experimental OpenMetrics 2.0
+    format that `github.com/prometheus/common/expfmt` can already encode
+    (`expfmt.FmtOpenMetrics_2_0_0`), and no way to limit an endpoint to fewer formats. A
+    scrape that asks for `application/openmetrics-text;version=2.0.0` always gets the
+    text format back, whatever the handler options are.
+  requirements:
+    - Add a `HandlerOpts` field `AcceptedFormats` (see Interface) that sets the formats
+      the handler negotiates with the client from the request's `Accept` header.
+    - When `AcceptedFormats` is empty, negotiation stays exactly as it is today, with
+      and without `EnableOpenMetrics`.
+    - When `AcceptedFormats` is set, the handler negotiates among the listed formats
+      only, whether or not `EnableOpenMetrics` is set. The client's `Accept` header and
+      its q-values decide, by the same rules as today's negotiation. When no listed
+      format matches the header, the response uses the first text format in the list
+      or, if the list has none, the first listed format (today's fallback rule, applied
+      to the configured list).
+    - The response body is encoded in the negotiated format, and the `Content-Type`
+      header names it as it does today.
+    - Document the new field, including how it relates to `EnableOpenMetrics`. Keep the
+      rest of the public API unchanged.
+  interface: |
+    In `prometheus/promhttp`:
+
+        type HandlerOpts struct {
+            // ... existing fields ...
+            AcceptedFormats []expfmt.Format
+        }
+source:
+  pr: https://github.com/prometheus/client_golang/pull/2146
+  merged: 2026-10-01
+  contamination: post-cutoff
+base:
+  strategy: per-base
+  commit: "ba782fc4ee533c233f3d5eee22a8457bbafae9b4"
+repo:
+  name: client_golang
+  tree: "eb0f17eed55d92df33d46f58af071c81af7c4cee"
+min_time_limit: 1800
+visible_check:
+  - [go, test, ./prometheus/promhttp/...]
+grade:
+  runner: go_json
+  timeout: 300
+  f2p_commands:
+    - [go, test, -json, -count=1, -run, "^TestHandlerOpenMetricsNegotiation$", ./prometheus/promhttp]
+  p2p_commands:
+    - [go, test, -json, -count=1, ./prometheus/promhttp/...]
+  hidden_tests: [hidden/prometheus/promhttp/http_accepted_formats_test.go]
+  fail_to_pass:
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/OpenMetrics_2.0_explicit_accept_via_AcceptedFormats
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/OpenMetrics_2.0_preferred_by_q-value_over_1.0.0_via_AcceptedFormats
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/OpenMetrics_1.0.0_preferred_by_q-value_over_2.0.0_via_AcceptedFormats
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/OpenMetrics_1.0.0_explicit_accept_with_EnableOpenMetrics
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/OpenMetrics_2.0_requested_falls_back_to_text_when_AcceptedFormats_is_unset
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/OpenMetrics_2.0_requested_but_EnableOpenMetrics_is_false
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/OpenMetrics_2.0_via_AcceptedFormats_with_fallback_to_text
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/AcceptedFormats_overrides_EnableOpenMetrics
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/protobuf_requested_but_only_text_accepted
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/unmatched_Accept_falls_back_to_the_first_listed_format
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerOpenMetricsNegotiation/unmatched_Accept_falls_back_to_the_first_listed_format_when_it_is_1.0.0
+  pass_to_pass:
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerErrorHandling*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerMaxRequestsInFlight*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerTimeout*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestHandlerWith*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestInstrument*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestNegotiateEncodingWriter*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestCoalesceGather*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestResponseWriterDelegatorUnwrap*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestClientMiddlewareAPI*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestLabel*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestMiddlewareAPI*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestObserveWithExemplar*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestAddWithExemplar*
+    - github.com/prometheus/client_golang/prometheus/promhttp::TestInterfaceUpgrade*
+    - github.com/prometheus/client_golang/prometheus/promhttp/zstd::TestZstd*
+  wrong_patches:
+    - wrong/server-picks-first-format.patch
+    - wrong/adds-to-default-formats.patch
+    - wrong/sorts-accepted-formats.patch
+  leak_identifiers:
+    - TestHandlerOpenMetricsNegotiation
+    - preferred by q-value over
+    - falls back to text when AcceptedFormats is unset
+    - setting AcceptedFormats overrides this option
+    - useful for testing experimental formats
+    - still the recommended option for the majority of cases
+    - explicit accept via AcceptedFormats
+solution: solution.patch

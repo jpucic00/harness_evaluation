@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# P1b: is Qwen alone (S1) good enough on the easy Keycloak bugfixes (K1, K3)? Needs the
+# M6 task images (`agenteval repo build keycloak --all-tasks`). The tasks are pinned by id:
+# K5 is an L2 bugfix too (relabelled in M6) but is not part of the gate.
+description: "P1b S1 gate: Qwen on Keycloak L1-L2 bugfixes (needs M6 images)"
+models: [qwen38-27b]
+harnesses: [opencode-s1-none]
+environments: [docker-ubuntu-repo]
+suites:
+  - name: repo
+    options:
+      repos: [keycloak]
+      ids: [k01-infinispan-node-name, k03-property-replacer-dollar]
+epochs: 2
+limits:
+  time_limit: 3600
+  token_limit: 2000000
+  cost_limit: 5.0

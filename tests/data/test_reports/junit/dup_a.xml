@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.example.DupTest" tests="2">
+  <testcase name="shared" classname="org.example.DupTest"/>
+  <testcase name="onlyA" classname="org.example.DupTest"/>
+</testsuite>

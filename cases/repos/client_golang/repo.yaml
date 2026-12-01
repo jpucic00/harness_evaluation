@@ -1,0 +1,20 @@
+# prometheus/client_golang: the Go repository of the wave-1 G tasks. Each task reverts
+# one upstream pull request: at the shared commit (base.strategy: revert-at-shared) or
+# at the PR's own merge commit (per-base, G5 and G6).
+# Guide: cases/capability/README.md#repo-tasks
+upstream: https://github.com/prometheus/client_golang.git
+# Merge of #2229 (2026-11-23), the last of the seven G-task PRs to merge. #2197, #2229,
+# #2179, #2202 and #2219 revert cleanly here; #2091 (CHANGELOG.md, testutil_test.go) and
+# #2146 (promhttp/http.go, http_test.go) conflict with later commits, at this and every
+# later commit. G5 and G6 are per-base at their merge commits (89c60c0, ba782fc) with
+# the whole PR reverted, so their trees equal the PRs' parents (3df9b67, 589113c); see
+# docs/plans/wave1-progress/M5.md.
+commit: "646f00f741df1543c64663066c6c7907e5da23b3"
+toolchain:
+  go: "1.26.11"     # go.mod: go 1.26.0; sha256 pinned in guest/images/build/go.sha256
+runner: go_json
+prefetch: prefetch.sh
+recompile: recompile.sh
+agent_files: keep   # AGENTS.md stays; hooks, MCP and permission settings are removed
+# The project's own module paths: a grade.leak_allow entry may never cover them.
+own_artifacts: [github.com/prometheus/client_golang]

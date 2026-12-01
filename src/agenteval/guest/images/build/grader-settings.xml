@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Maven settings for grading (scorers/repo_grade.py passes them with -s): offline, no
+     mirrors or servers. The local repository is the grade directory's m2, with the
+     image's root-owned seed as the read-only tail. -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <offline>true</offline>
+  <interactiveMode>false</interactiveMode>
+</settings>

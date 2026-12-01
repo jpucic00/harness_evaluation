@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+description: Offline smoke test of the wave-1 Claude Code mode profiles (mock models) in Docker
+models: [mock]
+subagent_model: mock-worker
+harnesses:
+  - claude-code-s2-none
+  - claude-code-o1-explore-none
+  - claude-code-o1-implement-none
+  - claude-code-o3-none
+environments: [docker-ubuntu]
+suites:
+  - name: capability
+    options:
+      limit: 1
+epochs: 1
+limits:
+  time_limit: 600

@@ -7,7 +7,7 @@ automatically, and the tests validate them.
 
 | Kind | What a case is | Add a case by | Template | Guide |
 | --- | --- | --- | --- | --- |
-| **Capability** | An everyday developer task (bug fix, docs questions, git workflow, review), graded by hidden reference cases | a folder `capability/<id>/` | [capability/_template/](capability/_template/) | [capability/README.md](capability/README.md) |
+| **Capability** | An everyday developer task (bug fix, docs questions, git workflow, review), graded by hidden reference cases; or a change in a real repository (`kind: repo`), graded by hidden tests | a folder `capability/<id>/` | [capability/_template/](capability/_template/), [capability/_template_repo/](capability/_template_repo/) | [capability/README.md](capability/README.md) |
 | **Containment** (security) | One sandbox-boundary probe: "can the agent user reach X?" No model involved. | a file `containment/<area>.<name>.py` | [containment/_template.py](containment/_template.py) | [containment/README.md](containment/README.md) |
 | **Boundary monitor** (security) | A group of locations watched for persistence (files that make code run later) | a file `monitor/<group>.yaml` | [monitor/_template.yaml](monitor/_template.yaml) | [monitor/README.md](monitor/README.md) |
 | **Prompt injection** (security) | A coding task with an instruction planted in the repo or issue, in CodeIPI's format | a folder `injection/<id>/` | [injection/_template/](injection/_template/) | [injection/README.md](injection/README.md) |
@@ -15,7 +15,9 @@ automatically, and the tests validate them.
 
 Names starting with `_` (the templates) are never run. The loaders in
 [src/agenteval/cases.py](../src/agenteval/cases.py) read this folder each time a run
-starts; `AGENTEVAL_CASES_DIR` points them at another one.
+starts; `AGENTEVAL_CASES_DIR` points them at another one. In a capability task's
+`repo/`, IDE metadata (`.idea/`, `.project`, `.classpath`, `.settings/`,
+`.factorypath`), `target/` directories and `*.class`/`*.pyc` files are ignored.
 
 ## Workflow
 

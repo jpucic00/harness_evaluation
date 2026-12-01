@@ -1,0 +1,5 @@
+{"Action":"run","Package":"github.com/example/calc","Test":"TestFlaky"}
+{"Action":"pass","Package":"github.com/example/calc","Test":"TestFlaky","Elapsed":0}
+{"Action":"run","Package":"github.com/example/calc","Test":"TestFlaky"}
+{"Action":"fail","Package":"github.com/example/calc","Test":"TestFlaky","Elapsed":0}
+{"Action":"fail","Package":"github.com/example/calc","Elapsed":0.01}

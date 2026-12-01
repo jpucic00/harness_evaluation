@@ -11,7 +11,13 @@ from typing import TYPE_CHECKING, Any
 
 from agenteval.config import ConfigError, MatrixCell, ModelProfile
 from agenteval.environments import environment_identity
-from agenteval.run.plan import DEFAULT_LOG_DIR, DEFAULT_REPORT_DIR, RunPlan, load_dotenv_file
+from agenteval.run.plan import (
+    DEFAULT_LOG_DIR,
+    DEFAULT_REPORT_DIR,
+    RunPlan,
+    load_dotenv_file,
+    missing_repo_images,
+)
 
 if TYPE_CHECKING:
     from inspect_ai import Task
@@ -178,6 +184,13 @@ def execute_run(plan: RunPlan, *, report: bool = True, echo: Echo = _echo) -> in
             "missing required environment variables: "
             + ", ".join(missing)
             + " (set them in the shell that runs agenteval or in a .env file)"
+        )
+
+    missing_images = missing_repo_images(plan.cells)
+    if missing_images:
+        raise ConfigError(
+            "repo task images are not built: "
+            + ", ".join(f"{image} ({task_id})" for task_id, image in missing_images)
         )
 
     from inspect_ai import eval_set

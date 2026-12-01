@@ -132,7 +132,7 @@ Run `agenteval dev` from the project you want to work on, in an interactive term
 and offline, so you can check the whole path (start, attach, exit, review) before you
 spend anything.
 
-There are eight harness profiles: four kinds, each with and without bubblewrap.
+The base harness profiles come in four kinds, each with and without bubblewrap.
 
 | Profiles | Agent CLI | Second model |
 | --- | --- | --- |
@@ -140,6 +140,12 @@ There are eight harness profiles: four kinds, each with and without bubblewrap.
 | `claude-code-none`, `claude-code-bwrap` | Claude Code 2.1.292 | no |
 | `claude-code-subagents-none`, `claude-code-subagents-bwrap` | Claude Code 2.1.292 with two subagents | yes, for the subagents |
 | `claude-code-opencode-none`, `claude-code-opencode-bwrap` | Claude Code 2.1.292 orchestrating OpenCode 1.19.3 workers | yes, for the workers |
+
+The wave-1 mode profiles (`opencode-s1-none`, `claude-code-s2-none`,
+`claude-code-o1-explore-none`, `claude-code-o1-implement-none`, `claude-code-o3-none`; see
+[extending.md](extending.md#claude-code-harnesses-and-subagents)) also start in dev
+sessions, but a dev session does not install their skill into your `~/.claude`, so the
+orchestrator gets no delegation instructions there.
 
 Both CLIs start in skip-permissions mode: Claude Code with
 `--dangerously-skip-permissions`, OpenCode with `--auto`. The agent does not ask before it

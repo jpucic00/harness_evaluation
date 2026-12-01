@@ -158,19 +158,28 @@ Run ids look like `20261018T095942Z-smoke-docker` (UTC timestamp + run name). Pa
 finished tasks are not repeated.
 
 Each report is a single self-contained `index.html` (no external resources) plus `data.json`.
-Its sections: Overview, Containment (checks x configurations, differences highlighted),
-Prompt injection (CodeIPI), Capability, Boundary monitor, Economics, Resources (host CPU and
-memory per environment, sampled during the run), and a per-sample drill-down. [docs/architecture.md](docs/architecture.md#reports-and-economics) defines every
+Its sections: Overview (with, for repo tasks, pass@1 with bootstrap intervals and a
+quality-vs-cost chart), Containment (checks x configurations, differences highlighted),
+Prompt injection (CodeIPI), Capability, Repo tasks (pass@1 per configuration, tasks grouped by
+repository and level), Paired contrasts (the pre-registered mode comparisons, Holm-corrected),
+Breakdown (per level and repository, the S1 go/no-go and price scenarios), Failure classes,
+Orchestration (worker calls, line shares and delegation compliance per mode), Boundary monitor,
+Economics, Resources (host CPU and memory per environment, sampled during the run), Provenance,
+and a per-sample drill-down. [docs/architecture.md](docs/architecture.md#reports-and-economics) defines every
 number in it.
 
 ## Command reference
 
 | Command | Purpose |
 | --- | --- |
-| `agenteval doctor [--env NAME]` | Checks Python, uv, package versions, Docker/Tart, images, SSH key, required env vars (from the shell or `.env`), the macOS DHCP lease time (Tart) and, on Linux Docker hosts, the user-namespace restriction that breaks bwrap. Variable values are never printed. Problems with `--env NAME` are failures; everything else is a warning. |
-| `agenteval profiles` | Lists model, harness, environment and run profiles. |
+| `agenteval doctor [--env NAME] [--run RUN]` | Checks Python, uv, package versions, Docker/Tart, images, Docker memory against `memory x max_concurrent`, SSH key, required env vars (from the shell or `.env`), the macOS DHCP lease time (Tart) and, on Linux Docker hosts, the user-namespace restriction that breaks bwrap. Variable values are never printed. `--run RUN` checks only that run's environments and env vars, plus whether its repo task images are built (a warning). Problems with `--env NAME` or `--run RUN` are failures; everything else is a warning. |
+| `agenteval profiles` | Lists model, harness, environment and run profiles (with each harness's mode and each run's pairs). |
 | `agenteval env build NAME [--force]` | Builds the Docker image or Tart VM image for an environment. `--force` rebuilds from scratch. |
 | `agenteval env cleanup` | Deletes leftover per-sample Tart VMs and agenteval Docker compose projects, including those still in use (a running run or `agenteval dev` session). |
+| `agenteval repo build NAME [--task ID \| --all-tasks] [--force] [--print-tree]` | Builds the toolchain, repo base and task images of repo tasks (`cases/repos/NAME/`, network on for the toolchain and base). Existing tags are kept; a task image whose sealed tree differs from `repo.tree` fails. |
+| `agenteval repo images [NAME]...` | Lists every image the repo tasks need: tag, image ID (or `missing`) and build context hash. |
+| `agenteval cases list [--kind K] [--repo R] [--level L] [--tier T]` | Lists the capability tasks in `cases/capability/` (synthetic and `kind: repo`) with level, tier, repo, image and admission status. |
+| `agenteval cases verify ID... [--env E] [--repeats N] [--no-leak-scan] [--write] [--keep-logs DIR]` | Admits repo tasks: runs the base, null, reference and wrong-patch variants in the task image (mock model, Docker, no network), checks the admission rules, scans the image for leak identifiers and with `--write` stores `admission.json`. Exits 1 unless every task is admitted. |
 | `agenteval run RUN_FILE [options]` | Runs a run file, given as a path or as a name under `config/runs/`. |
 | `agenteval dev --harness H --env E --model M [options]` | Starts one environment with a harness and model and attaches your terminal to the harness CLI, working on the repo you run it from; changes come back through a review. `dev apply ID` reviews a deferred session, `dev list` lists sessions. See [docs/dev.md](docs/dev.md). |
 | `agenteval report build LOG_DIR [--out DIR] [--title T]` | Builds a report from a log directory. |
@@ -178,8 +187,11 @@ number in it.
 | `agenteval view [RUN_ID] [--log-dir DIR]` | Starts `inspect view` for one run's logs. |
 
 `run` options: `--model`, `--harness`, `--env` and `--suite` replace the run file's list for
-that axis (repeat the option for several values); `--limit N` caps the samples per task;
-`--run-id ID`; `--no-report`; `--dry-run`. Example:
+that axis (repeat the option for several values; in a run with `pairs`, `--model` and
+`--harness` keep only the matching pairs); `--mode NAME` keeps the cells whose harness has
+that mode; `--epochs N`; `--limit N` caps the samples per task; `--run-id ID`;
+`--no-report`; `--dry-run` (for repo tasks it also lists each task's image and whether it is
+built). Example:
 
 ```sh
 uv run agenteval run opencode-qwen-tart --harness opencode-bwrap --suite containment

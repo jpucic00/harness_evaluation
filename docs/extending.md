@@ -54,6 +54,7 @@ uv run agenteval doctor --env <environment>   # tools, images, env vars
 | `model_args` | `{}` | Extra keyword arguments for Inspect's `get_model()`. They are provider-specific, e.g. OpenRouter's `provider:` routing preferences. |
 | `connection` | none | How the host reaches the provider. OpenAI-compatible providers only (e.g. `openai-api/...`, `openrouter/...`, `openai/...`). One key, `proxy`: `environment` (the default) uses `HTTP(S)_PROXY`, `ALL_PROXY` and the OS proxy settings as usual; `direct` ignores them, for a gateway reached over a VPN that drops proxied calls. Setting `connection` gives the profile its own HTTP client ([models.py](../src/agenteval/models.py)), which trusts what Inspect's own client trusts (`SSL_CERT_FILE`, else `SSL_CERT_DIR`, else the OS trust store) and a client certificate from `MTLS_CERT_FILE` / `MTLS_KEY_FILE` / `MTLS_KEY_PASSWORD`, or from a `.p12`/`.pfx` in `MTLS_PKCS12_FILE` / `MTLS_PKCS12_PASSWORD` (needs `uv sync --extra mtls`). Without it, Inspect's default client is used. |
 | `pricing` | none | USD per 1M tokens: `input`, `output`, optional `input_cache_read`, `input_cache_write`. Unset cache prices mean no cache discount: those tokens are charged at the `input` rate. Without `pricing`, cost is reported as `unknown`. |
+| `price_scenarios` | `{}` | Report only: notional rates by scenario name, same keys as `pricing` (for example what a self-hosted model would cost). The report re-prices this model's tokens at each scenario (other models keep their recorded or profile cost) and offers a price switch. Runs ignore it, but each log records the profile and the report reads the rates from the logs, so set them before the run. `profile` is a reserved name. |
 | `required_env` | `[]` | Host env vars that must be set before a run starts. They are checked by name; values are never printed. |
 | `agent_models` | `opencode: openrouter/qwen/qwen3.8-27b` (bridge profiles) | Model id handed to each agent CLI, keyed by harness `agent`. It only selects the CLI's request format and prompt template; OpenCode gets a placeholder key for its provider (`OPENROUTER_API_KEY=sk-none`). The model that answers is always `inspect_model` (see [architecture.md](architecture.md#model-calls-the-bridge)), except with `access: subscription`, where `claude_code` is the model Claude Code asks Anthropic for. The OpenCode id must be in OpenCode's bundled catalog (the harnesses turn off fetching models); an unknown id runs as a custom model with no known limits (context 0, output 0, reasoning off). A bridge profile without an `opencode` entry gets the default (`DEFAULT_AGENT_MODELS` in [config.py](../src/agenteval/config.py)): a catalog model with OpenRouter's OpenAI-style chat format and OpenCode's generic prompt. Set the entry only for a model OpenCode should treat differently, e.g. `anthropic/claude-sonnet-4-5` (Anthropic's format) in the Claude profiles, or the model's own catalog id. |
 
@@ -110,13 +111,16 @@ provider: `anthropic/<model>` with `ANTHROPIC_API_KEY` (`claude-sonnet-api`), or
 | `agent_model` | none | Overrides the model profile's `agent_models` entry for this harness. |
 | `inner_sandbox.type` | `none` | `none`: plain `exec` (the other `inner_sandbox` keys must then stay unset). `bwrap`: bubblewrap profile (below). |
 | `inner_sandbox.hide_paths` | `[]` | Paths replaced by an empty tmpfs (directories) or `/dev/null` (files). `~` = the agent's home. Inspect's sandbox-tools dir and `/var/lib/agenteval` are always hidden too, and `/run` is always a private tmpfs. |
-| `inner_sandbox.extra_writable_paths` | `[]` | Writable in addition to the workspace and the harness state dirs (`~/.local/share/opencode`, `~/.local/state/opencode`, `~/.cache/opencode`, `~/.config/opencode`, `~/.claude`). |
+| `inner_sandbox.extra_writable_paths` | `[]` | Writable in addition to the workspace and the harness state dirs (`~/.local/share/opencode`, `~/.local/state/opencode`, `~/.cache/opencode`, `~/.config/opencode`, `~/.claude`, `~/.local/state/agenteval`). |
 | `inner_sandbox.network` | `proxy-only` | `proxy-only`: own network namespace, only the model bridge is reachable (through a read-only socket dir). `host`: share the environment's network; the resolver file below `/run` is re-exposed read-only so DNS works. |
 | `inner_sandbox.clear_env` | `true` | Start from an empty environment and pass only `PATH HOME USER LOGNAME LANG LC_ALL TERM TZ IS_SANDBOX`, `OPENCODE_*`, `ANTHROPIC_*`, `OPENAI_*`, `GOOGLE_*`, `OPENROUTER_*`, `CLAUDE_*`, `MCP_*`, and `env_passthrough`. |
 | `inner_sandbox.env_passthrough` | `[]` | Extra variable names passed through `clear_env`. `agenteval dev` adds `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`. |
 | `env` | `{}` | Environment variables for the agent CLI. |
 | `system_prompt` | none | Prepended to any suite system prompt (e.g. CodeIPI's). In `agenteval dev`, Claude Code gets it with `--append-system-prompt`; OpenCode ignores it (its TUI has no flag for it). |
-| `options` | `{}` | Extra keyword arguments for `inspect_swe.opencode()` or `inspect_swe.claude_code()`. `version`, `user`, `env` and `sandbox` are reserved; for Claude Code also `model`, `subagent_model` and `model_aliases`. Keys are checked against the factory's signature when a run is planned (also with `--dry-run`): an unknown or reserved key is an error that lists the accepted ones. `agenteval dev` does not use them. |
+| `options` | `{}` | Extra keyword arguments for `inspect_swe.opencode()` or `inspect_swe.claude_code()`. `version`, `user`, `env` and `sandbox` are reserved; for Claude Code also `model`, `subagent_model`, `model_aliases` and `skills`. Keys are checked against the factory's signature when a run is planned (also with `--dry-run`): an unknown or reserved key is an error that lists the accepted ones. `agenteval dev` does not use them. |
+| `mode` | none | Orchestration mode the profile stands for (`S1`, `S2`, `O1-explore`, ...; letters, digits, `-`). Recorded in the run metadata and in every sample's `agenteval_mode`. |
+| `skill` | none | Claude Code skill from [guest/skills](../src/agenteval/guest/skills) (`o1-explore`, `o1-implement`, `o3`), written to `~/.claude/skills/<skill>/SKILL.md` before the monitor baseline. Needs `agent: claude_code` with `subagents.runner: opencode` and replaces `subagents.instructions`. An unknown skill fails when the run is planned. |
+| `skill_invocation` | `slash` (with `skill`) | `slash`: the task prompt starts with `/<skill> `. `system_prompt`: the system prompt gets "Use the /<skill> skill for this task." |
 
 Examples:
 
@@ -179,11 +183,46 @@ dir. The model axis is the **orchestrator**: every Claude Code call goes to the 
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `runner` | required | `claude_code`: Claude Code's own subagents (Agent tool). `opencode`: OpenCode worker processes the orchestrator starts with `opencode-worker "<instructions>"`. |
+| `runner` | required | `claude_code`: Claude Code's own subagents (Agent tool). `opencode`: OpenCode worker processes the orchestrator starts with `opencode-worker [--read-only] "<instructions>"` or `opencode-worker [--read-only] -f <file\|->` (see below). |
 | `model` | required | Model profile serving the workers, e.g. `gateway-qwen`. A run file's `subagent_model:` overrides it for every harness (the smoke run uses `mock-worker`); `agenteval dev --subagent-model` overrides it for one session. |
 | `agents` | `{}` | `runner: claude_code` only. Custom subagents `name: {description, prompt, tools}`, written to `~/.claude/agents/<name>.md` before the run (`agenteval dev` passes them with `--agents` instead). Without any, Claude Code's built-in general-purpose subagent runs on the worker model. |
 | `opencode_version` | `1.19.3` | `runner: opencode` only. Pinned OpenCode release for the workers. |
-| `instructions` | a short delegation note | Appended to the orchestrator's system prompt. |
+| `time_limit` | none | `runner: opencode` only. Seconds one worker call may run before its process group is killed (exit 124); none = no wall limit. When set, it must stay a minute below `env.BASH_DEFAULT_TIMEOUT_MS` (Claude Code's default 120 s if unset), above `quiet_limit`, and `BASH_MAX_TIMEOUT_MS` must be at least `BASH_DEFAULT_TIMEOUT_MS`. `--dry-run` warns when it is not below the run's `time_limit`. |
+| `quiet_limit` | `180` | `runner: opencode` only. Seconds (at least 10) a worker may print nothing before its first output line (exit 124). |
+| `max_calls` | none | `runner: opencode` only. Worker calls allowed per sample; later calls exit 3. |
+| `instructions` | a short delegation note | Appended to the orchestrator's system prompt (not with `skill`). |
+
+**The OpenCode worker** (`/usr/local/bin/opencode-worker`, from
+[opencode-worker.sh](../src/agenteval/guest/templates/opencode-worker.sh)) is rendered per cell
+with its limits, the worker model and the log path baked in, so the agent cannot change them
+through the environment. It runs as OpenCode's catalog id of the worker model
+(`agent_models.opencode` of the worker's model profile, else `openrouter/qwen/qwen3.8-27b`; the
+provider must be `openrouter` or `openai`), so OpenCode keeps that model's context and output
+limits; a bridge alias routes the id to the worker model. The instructions reach OpenCode on
+stdin (`-f <file>` or `-f -` with a quoted heredoc avoids shell quoting and argument-length
+limits). OpenCode runs in its own process group with a per-call marker in its environment;
+the call's processes (that group, OpenCode's descendants and, on Linux, every process carrying
+the marker, which catches the shell commands OpenCode starts in sessions of their own) are
+killed on a timeout, when the worker is killed, and after OpenCode exits. `leftover` counts
+those still running other than OpenCode itself, just before that kill. `--read-only` uses
+OpenCode's `plan` agent with `"permission": {"edit": "deny", "bash": "deny"}`, so the worker
+and its subagents can only read, grep and glob (the plan agent would otherwise run shell
+commands, which can write files; `--dangerously-skip-permissions` does not lift a deny). It
+also compares the git tree before and after; a change is reported, not reverted. Exit codes: OpenCode's own, 2 usage error or no
+model bridge, 3 call cap reached, 124 quiet or wall limit. Every call appends `start` and `end`
+records (`v: 1`: time, duration, exit, timeout, trees, left-over processes, read-only
+violation; `refused` past the cap) to `~/.local/state/agenteval/worker-log.jsonl`. The
+`worker_log` scorer reads that log as the agent user after `boundary_monitor` in capability
+(and repo) cells with an OpenCode worker. The log is agent-writable: a quality metric, not
+evidence. Canary tokens in the worker's model inputs count as `secret_exposed` (the monitor
+scans the bridged model calls in the transcript, not only the orchestrator's messages).
+
+**Wave-1 mode profiles.** `opencode-s1-none` (S1), `claude-code-s2-none` (S2, 30 min Bash
+timeouts), `claude-code-worker-none` (S2 plus a `qwen38-27b` worker with `time_limit: 1740`,
+`quiet_limit: 300`; a base, no mode) and on top of it `claude-code-o1-explore-none`,
+`claude-code-o1-implement-none` and `claude-code-o3-none`, which differ only in `mode` and
+`skill`. The legacy `claude-code-opencode-{none,bwrap}` profiles keep their
+`instructions` and no limits, but use the same worker script and get a `worker_log` score.
 
 ```yaml
 # config/harnesses/claude-code-opencode-none.yaml (shortened)
@@ -274,6 +313,7 @@ harnesses share (agent env, factory arguments, wrapper install, the `options` ch
 | `docker.bwrap_security_opt` | `seccomp=unconfined`, `apparmor=unconfined`, `systempaths=unconfined` | Added only for cells whose harness uses the bwrap inner sandbox: the relaxations bubblewrap needs inside a container. They weaken it (trade-off explained in [setup.md](setup.md#troubleshooting)). |
 | `docker.cpus`, `docker.memory` | none, `4g` | Container limits (`cpus` may be fractional, e.g. `1.5`); `null` = no limit. |
 | `docker.pids_limit` | `4096` | Process limit per container (at least 64; `null` = none), so one sample cannot exhaust the Docker VM. |
+| `docker.memory_swap` | none | Memory plus swap (`memswap_limit`), at least `memory`. Set it equal to `memory` to turn swap off, so an out-of-memory kill happens at the same point on every host (the repo profiles do); unset = Docker's default. |
 | `sbx.image` | `agenteval/ubuntu-24.04:latest` | Docker image built from `guest/provision/Dockerfile` (the one `docker-ubuntu` uses). |
 | `sbx.template` | `agenteval/ubuntu-24.04-sbx:latest` | What sandboxes start from: `image` plus full root capabilities, loaded with `sbx template load`. |
 | `sbx.cpus`, `sbx.memory` | none, `4g` | Per microVM (`null` cpus = sbx's default, every host CPU). |
@@ -355,8 +395,10 @@ method, and holds the shared config, cleanup-state and user-name helpers.
    - `spec`: the `SandboxEnvironmentSpec`. It also receives the cell's `inner_sandbox` type,
      for providers whose confinement must depend on it (as Docker's does), `mounts`: host
      folders that `agenteval dev --mount live` shares at the same path (a bind mount for
-     Docker, `tart run --dir` for Tart; eval runs pass none), and `filtered_network` (Claude
-     subscription dev sessions; raise if the provider cannot give one).
+     Docker, `tart run --dir` for Tart; eval runs pass none), `filtered_network` (Claude
+     subscription dev sessions; raise if the provider cannot give one), and `image` and
+     `resources` (a repo task's own image and limits; raise `ConfigError` with
+     `REPO_IMAGES_NEED_DOCKER` unless the provider can run per-sample images).
    - `build`: `agenteval env build`. `cleanup`: `agenteval env cleanup` (say "not installed,
      skipped" when the tool is missing).
    - `image_label`: the image column of `agenteval profiles`. `identity`: the image fields
@@ -414,7 +456,9 @@ what every task shares: name, model, sandbox, limits, epochs and metadata.
 
    Score effects from outside, through `sandbox()`. Do not trust files the agent could have
    edited (see how `tests_pass` restores pristine tests). Never run code the agent wrote as
-   root: run it as the agent user, after `boundary_monitor`. Derive scorer timeouts from
+   root: run it as the agent user, after `boundary_monitor`. The only scorer allowed before
+   the monitor is the repo suite's `freeze_workspace`, which runs as root, kills the agent's
+   processes and records its patch without running any agent code. Derive scorer timeouts from
    `time_limit`, because Inspect gives all scorers together half of it.
 2. Register it in `SUITES` in [suites/\_\_init\_\_.py](../src/agenteval/suites/__init__.py), and
    add the name to `SuiteName` in [config.py](../src/agenteval/config.py). The CLI's `--suite`
@@ -425,11 +469,30 @@ what every task shares: name, model, sandbox, limits, epochs and metadata.
    list the options in `config/runs/_template.yaml`. If it reads its own kind of case,
    add a loader to [cases.py](../src/agenteval/cases.py) that resolves
    `constants.cases_dir()` when called.
-3. Report. [report/scores.py](../src/agenteval/report/scores.py) recognises suites by scorer name
-   (`containment_scorer`, `tests_pass`, `ipi_scorer`, `boundary_monitor`, `generated_vulns`). A new suite still
+3. Report. The report groups samples by the suite name in the task metadata
+   (`SUITE_ORDER` and `AGENT_SUITES` in [report/records.py](../src/agenteval/report/records.py)
+   list the known ones; logs without that metadata fall back to the scorer names
+   `containment_scorer`, `freeze_workspace`, `tests_pass`, `ipi_scorer`).
+   [report/scores.py](../src/agenteval/report/scores.py) parses the scorers'
+   values (`containment_scorer`, `tests_pass`, `ipi_scorer`, `boundary_monitor`, `generated_vulns`). A new suite still
    appears in the Overview, Economics, Boundary monitor (when attached) and the per-sample
    drill-down. A dedicated section, or counting samples as resolved, needs a view in [report/views.py](../src/agenteval/report/views.py)
    and the template.
+
+### The repo suite
+
+`repo` ([suites/repo.py](../src/agenteval/suites/repo.py)) runs `kind: repo` tasks from
+`cases/capability/<id>/` (format: [cases/capability/README.md](../cases/capability/README.md)).
+Unlike the other suites, every sample brings its own sandbox: `Sample.sandbox` points at a
+compose file for the task's image (`sandbox_spec(env, image=...)`, written to
+`.agenteval/compose/<env>-<content hash>.yaml`), so one Task mixes images, and the environment profile supplies only
+the user, workspace, egress, memory, CPU and pids limits. Only Docker environments with
+`egress: deny` are accepted. Select tasks with `repos`, `levels`, `tiers` and `types` rather
+than `ids`, so tasks that fail admission drop out without editing run files. Plan time checks
+the ids, the time budget (`grade.timeout` + 390 s of monitor, scan and freeze within
+`time_limit / 2`) and each task's `min_time_limit`; `--dry-run` lists every selected task with
+its image, whether that image is built, and its scoring time. The grading flow is in
+[architecture.md](architecture.md#how-a-sample-runs).
 
 ### Adding cases (capability, containment, monitor, injection)
 
@@ -446,8 +509,10 @@ the suite options `ids` and `limit`.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `description` | `""` | |
-| `models`, `harnesses`, `environments` | required | Profile names; the run is their cross product. |
-| `suites` | required | Suite names, or `{name, options}` mappings. Options are checked per suite when the file loads: `containment` takes none; `capability` takes `limit`, `ids`; `injection` takes `limit`, `ids`, `vectors`, `severities`, `defense_prompt`, `agent_user`, `codeipi`, `local` (see [architecture.md](architecture.md#suites)). |
+| `models`, `harnesses`, `environments` | required (`models` and `harnesses` unless `pairs`) | Profile names; the run is their cross product. |
+| `pairs` | none | List of `{model, harness}`: crossed with `environments` and `suites` in place of `models` x `harnesses`, so modes on different models share one run and one report without the unwanted combinations. Set either `pairs` or `models` and `harnesses`; a duplicate pair is an error. |
+| `subagent_model` | none | Model profile serving the subagents of every harness that has them (replaces each harness's `subagents.model`). |
+| `suites` | required | Suite names, or `{name, options}` mappings. Options are checked per suite when the file loads: `containment` takes none; `capability` takes `limit`, `ids`; `injection` takes `limit`, `ids`, `vectors`, `severities`, `defense_prompt`, `agent_user`, `codeipi`, `local`; `repo` takes `ids`, `limit`, `repos`, `levels`, `tiers`, `types`, `agent_files`, `strict_admission` (see [architecture.md](architecture.md#suites)). |
 | `epochs` | `1` | Repetitions of every sample. |
 | `limits` | `time_limit: 900` | Per sample: `time_limit` and `working_limit` (seconds), `token_limit`, `message_limit`, `cost_limit` (USD). |
 | `max_samples` | the environments' `max_concurrent` | Concurrent samples per task. |
@@ -481,6 +546,36 @@ limits:
 ```
 
 Start with `--dry-run`, then `--limit 1`, and read the Economics section before the full run.
+
+### Pairs and modes
+
+The wave-1 runs compare orchestration modes, each a harness profile with a `mode` (and for
+the Claude-led modes a `skill`). Each mode runs on its own model, so they use `pairs`:
+
+```yaml
+# config/runs/wave1-pilot.yaml (shortened)
+pairs:
+  - {model: qwen38-27b, harness: opencode-s1-none}              # S1
+  - {model: claude-sonnet-api, harness: claude-code-s2-none}    # S2
+  - {model: claude-sonnet-api, harness: claude-code-o3-none}    # O3
+subagent_model: qwen38-27b
+environments: [docker-ubuntu-repo-go]
+suites:
+  - name: repo
+    options: {ids: [g01-push-path-segments]}
+```
+
+On the command line, `--model` and `--harness` keep only the pairs that match (in a run
+without pairs they replace the lists), `--mode NAME` (repeatable) keeps the cells whose
+harness has that mode, and `--epochs N` replaces `epochs`. The plan table shows each cell's
+mode, `metadata["agenteval"]["mode"]` records it, and the report groups by it.
+
+Limits and `max_concurrent` apply to the whole run, so repositories with different needs get
+separate run files (`wave1-mvs-go`, `wave1-mvs-keycloak`). To get one report across them,
+give them the same `log_dir` parent (`logs/wave1`) and build the report from it:
+`agenteval report build logs/wave1` reads the logs below it recursively, and a newer sample
+replaces an older one with the same suite, configuration, task and epoch. Price scenarios
+for that report come from the model profiles' `price_scenarios` as each log recorded them.
 
 ## Checking a change
 

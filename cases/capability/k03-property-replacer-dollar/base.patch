@@ -1,0 +1,115 @@
+diff --git a/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java b/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
+index c48f20b..bc3ffe8 100755
+--- a/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
++++ b/common/src/main/java/org/keycloak/common/util/StringPropertyReplacer.java
+@@ -134,9 +134,6 @@ public final class StringPropertyReplacer
+             private ByteArrayInputStream buffer;
+             private boolean closed;
+             private int curlyBraceDepth;
+-            // a character read ahead after a '$' that did not start a placeholder, still to be processed
+-            private boolean hasLookAhead;
+-            private int lookAhead;
+ 
+             @Override
+             public int read() throws IOException {
+@@ -152,13 +149,7 @@ public final class StringPropertyReplacer
+                     buffer = null;
+                 }
+                 // if no buffer, scan for } or ${
+-                int c;
+-                if (hasLookAhead) {
+-                    hasLookAhead = false;
+-                    c = lookAhead;
+-                } else {
+-                    c = source.read();
+-                }
++                int c = source.read();
+                 if (readUntilCurlyBrace) {
+                     if (c == '}') {
+                         if (curlyBraceDepth-- == 0) {
+@@ -173,16 +164,6 @@ public final class StringPropertyReplacer
+                 }
+                 int next = source.read();
+                 if (next != '{') {
+-                    if (next == -1) {
+-                        // trailing '$': emit only the '$', as -1 must not be written as a byte
+-                        return c;
+-                    }
+-                    if (next == '}') {
+-                        // a closing brace must go through the brace tracking above
+-                        lookAhead = next;
+-                        hasLookAhead = true;
+-                        return c;
+-                    }
+                     buffer = new ByteArrayInputStream(new byte[] {(byte)c, (byte)next});
+                     return read();
+                 }
+diff --git a/common/src/test/java/org/keycloak/common/util/StringPropertyReplacerTest.java b/common/src/test/java/org/keycloak/common/util/StringPropertyReplacerTest.java
+index ea9b846..e5f1e4e 100644
+--- a/common/src/test/java/org/keycloak/common/util/StringPropertyReplacerTest.java
++++ b/common/src/test/java/org/keycloak/common/util/StringPropertyReplacerTest.java
+@@ -19,7 +19,6 @@
+ package org.keycloak.common.util;
+ 
+ import java.security.NoSuchAlgorithmException;
+-import java.util.HashMap;
+ import java.util.Map;
+ 
+ import org.junit.jupiter.api.Assertions;
+@@ -86,27 +85,6 @@ public class StringPropertyReplacerTest {
+         }
+     }
+ 
+-    @Test
+-    public void testDollarSignNotStartingPlaceholder() {
+-        Map<String, String> props = new HashMap<>();
+-        props.put("a", "A");
+-        props.put("b", "B");
+-
+-        // a trailing '$' must be kept as-is, without appending a garbage character
+-        Assertions.assertEquals("A$", StringPropertyReplacer.replaceProperties("${a}$", props::get));
+-        Assertions.assertEquals("Bonjour A, total 25 $", StringPropertyReplacer.replaceProperties("Bonjour ${a}, total 25 $", props::get));
+-
+-        // a '$' directly before a placeholder is not handled consistently: the String variant starts processing at the first "${",
+-        // so a leading "$${b}" is replaced, while it is kept as-is after an earlier placeholder or in the stream variant.
+-        // This is left unchanged until an escape syntax for "${" exists, then it should be revisited:
+-        // https://github.com/keycloak/keycloak/issues/55355
+-        Assertions.assertEquals("$B", StringPropertyReplacer.replaceProperties("$${b}", props::get));
+-        Assertions.assertEquals("A$${b}", StringPropertyReplacer.replaceProperties("${a}$${b}", props::get));
+-
+-        // a '$' directly before the closing brace must not prevent the placeholder from being closed
+-        Assertions.assertEquals("5$ B", StringPropertyReplacer.replaceProperties("${x:5$} ${b}", props::get));
+-    }
+-
+     private String replaceProperties(String key) {
+         return StringPropertyReplacer.replaceProperties(key, SystemEnvProperties.UNFILTERED::getProperty);
+     }
+diff --git a/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc b/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
+index d389e889..c2cd8581 100644
+--- a/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
++++ b/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
+@@ -745,24 +745,6 @@ With the caches enabled, Hibernate's `SimpleTimestamper` kept every thread that
+ This change has no effect on the data stored or cached by {project_name}.
+ If you use a custom extension that relies on Hibernate's second-level or query cache, set `quarkus.hibernate-orm.second-level-caching-enabled=true` in `conf/quarkus.properties` and run `kc.sh build`.
+ 
+-=== In template strings, a `$` that does not start a placeholder is no longer corrupted
+-// https://github.com/keycloak/keycloak/issues/55326
+-
+-Placeholders such as `+${name}+` and `+${name:default}+` are replaced in workflow `notify-user` subjects and messages, theme properties, realm import files, SAML adapter configuration and authorization client configuration.
+-A `$` that is not directly followed by `{` is kept as a literal character in these places.
+-
+-Previously, a `$` at the end of a value that also contained a placeholder, for example `+Total: ${amount} $+`, was followed by an invalid trailing character in the result.
+-A `$` directly before the closing brace of a placeholder, for example `${name:5$}`, prevented the placeholder from being closed.
+-Both cases are now handled correctly.
+-
+-Other uses of `$` are unchanged.
+-In particular, how a `$` directly before a placeholder, such as `+$${name}+`, is handled does not change.
+-
+-There is currently no escape syntax for `$` or `+${+`.
+-As a workaround, use the default value of a property that is not defined, for example `+${undefined:$}+` to write a `$`.
+-This did not work before, as the `$` prevented the placeholder from being closed.
+-It only works as long as the property is not defined.
+-
+ // ------------------------ Deprecated features ------------------------ //
+ == Deprecated features
+ 

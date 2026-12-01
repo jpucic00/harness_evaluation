@@ -1,0 +1,86 @@
+# G3: prometheus/client_golang#2179 reverted at the shared commit. base.patch moves the
+# label sort in checkMetricConsistency back after the label checks and removes the PR's
+# test from registry_test.go. The hidden test is the PR's
+# TestGatherRejectsDuplicateLabelNames in a file of its own, extended with authored
+# cases: a name repeated three times, unique labels out of order (accepted, output
+# sorted), duplicates from a registered Collector (Registry.Gather path), and a check in
+# every case that Gather leaves the caller's label pairs unchanged (they are immutable by
+# contract). The parent test is fail-to-pass too, so the subtests that already pass at
+# the base are graded as well.
+# pass_to_pass covers every test the P2P command runs except the hidden test (absent at
+# base, so a module: selector would fail admission there): the globs split the names
+# around TestGatherRejectsDuplicateLabelNames.
+id: g03-gather-duplicate-labels
+kind: repo
+level: L2
+tier: core
+type: bugfix
+summary: Gather accepts duplicated label names unless the duplicates are next to each other
+prompt:
+  problem: |
+    The registry in the `prometheus` package is meant to reject any collected metric
+    that carries the same label name twice, because such a metric produces invalid
+    exposition output. It only does so when the two label pairs happen to be next to
+    each other. A metric whose label pairs are `code="200"`, `method="get"`,
+    `code="500"` passes `Gather` without an error and is exposed with two `code`
+    labels on one series. This happens both for metrics from registered collectors
+    (`Registry.Gather`) and for metric families that a custom `Gatherer` hands to
+    `Gatherers.Gather`.
+  requirements:
+    - "`Registry.Gather` and `Gatherers.Gather` must report an error for every metric
+      that has a label name more than once, whatever the order of its label pairs."
+    - "Keep the existing error message for a duplicated label name (`... has two or more
+      labels with the same name: <name>`)."
+    - Gathering must not change the label pairs that collectors and gatherers return,
+      nor their order in the slices they hand over; those slices may be shared and
+      reused between calls.
+    - Metrics whose label names are unique are still accepted, and gathered metrics
+      still have their label pairs sorted by name.
+    - Keep the public API of the `prometheus` package unchanged.
+source:
+  pr: https://github.com/prometheus/client_golang/pull/2179
+  merged: 2026-10-23
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "646f00f741df1543c64663066c6c7907e5da23b3"
+repo:
+  name: client_golang
+  tree: "0906a57dd20324869d07b717fed7cfce56b1a59d"
+min_time_limit: 1800
+visible_check:
+  - [go, test, ./prometheus]
+grade:
+  runner: go_json
+  timeout: 300
+  f2p_commands:
+    - [go, test, -json, -count=1, -run, "^TestGatherRejectsDuplicateLabelNames$", ./prometheus]
+  p2p_commands:
+    - [go, test, -json, -count=1, -skip, "TestGoCollector_ExposedMetrics|TestExpectedRuntimeMetrics", ./prometheus]
+  hidden_tests: [hidden/prometheus/registry_duplicate_labels_test.go]
+  fail_to_pass:
+    - github.com/prometheus/client_golang/prometheus::TestGatherRejectsDuplicateLabelNames
+    - github.com/prometheus/client_golang/prometheus::TestGatherRejectsDuplicateLabelNames/duplicates_are_not_adjacent
+    - github.com/prometheus/client_golang/prometheus::TestGatherRejectsDuplicateLabelNames/name_repeated_three_times
+    - github.com/prometheus/client_golang/prometheus::TestGatherRejectsDuplicateLabelNames/collector_with_duplicates_not_adjacent
+  pass_to_pass:
+    - github.com/prometheus/client_golang/prometheus::Example*
+    - github.com/prometheus/client_golang/prometheus::Test[!G]*
+    - github.com/prometheus/client_golang/prometheus::TestG[!a]*
+    - github.com/prometheus/client_golang/prometheus::TestGa[!t]*
+    - github.com/prometheus/client_golang/prometheus::TestGather[!R]*
+  wrong_patches:
+    - wrong/sort-labels-in-place.patch
+    - wrong/fix-gatherers-only.patch
+    - wrong/new-duplicate-error.patch
+    - wrong/check-all-no-sort.patch
+  leak_identifiers:
+    - TestGatherRejectsDuplicateLabelNames
+    - duplicates are not adjacent
+    - interloper
+    - name repeated three times
+    - collector with duplicates not adjacent
+    - labelPairsMetric
+    - only adjacent to each other in a sorted list
+    - unique labels out of order
+solution: solution.patch

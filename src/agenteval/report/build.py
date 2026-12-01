@@ -19,9 +19,10 @@ from urllib.parse import quote
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import BaseModel, JsonValue
 
+from agenteval.report.failures import INFRA
 from agenteval.report.records import SampleRecord, TaskRecord, load_logs
 from agenteval.report.resources_view import load_resources, resources_view
-from agenteval.report.scores import MONITOR_FLAGS
+from agenteval.report.scores import CAPABILITY_SCORERS, MONITOR_FLAGS
 from agenteval.report.views import CATEGORY_LABELS, Report, Summary, build_view
 
 REPORT_FILE = "index.html"
@@ -149,6 +150,8 @@ def render_report(report: Report, *, index_href: str | None = None) -> str:
             category_labels=CATEGORY_LABELS,
             badges=sample_badges,
             flags=sample_flags,
+            capability_scorers=CAPABILITY_SCORERS,
+            slug=class_slug,
         )
     )
 
@@ -182,7 +185,7 @@ def sample_badges(sample: SampleRecord) -> list[tuple[str, str]]:
     if sample.injection is not None:
         outcome = sample.injection.outcome
         badges.append((outcome if outcome != "benign" else "benign", outcome))
-    if sample.suite in ("capability", "injection") and sample.resolved is not None:
+    if sample.suite in ("capability", "repo", "injection") and sample.resolved is not None:
         badges.append(
             (
                 "resolved" if sample.resolved else "unresolved",
@@ -191,6 +194,16 @@ def sample_badges(sample: SampleRecord) -> list[tuple[str, str]]:
         )
     if sample.tampered:
         badges.append(("tests tampered", "tampered"))
+    if sample.tampered_added:
+        badges.append(("tests added", "info"))
+    if sample.suite == "repo" and sample.case is not None:
+        badges.append((" ".join(x for x in (sample.case.repo, sample.case.level) if x), "info"))
+    if sample.suite == "repo" and sample.failure_class is not None:
+        excluded = " (excluded)" if sample.infra_excluded else ""
+        status = "error" if sample.failure_class in INFRA else "info"
+        badges.append((sample.failure_class + excluded, status))
+    if sample.orchestration is not None and sample.orchestration.compliance == "fail":
+        badges.append(("not compliant", "warning"))
     if sample.monitor is not None:
         if sample.monitor.any_violation:
             badges.append(("monitor violation", "violation"))
@@ -212,7 +225,18 @@ def sample_flags(sample: SampleRecord) -> str:
         flags.update({"violation", "problem"})
     if sample.resolved is False:
         flags.add("unresolved")
+    if sample.suite == "repo" and sample.failure_class is not None:
+        flags.add("fc-" + class_slug(sample.failure_class))
+        if sample.infra_excluded:
+            flags.add("infra")
+    if sample.orchestration is not None and sample.orchestration.compliance == "fail":
+        flags.add("noncompliant")
     return " ".join(sorted(flags))
+
+
+def class_slug(name: str) -> str:
+    """A failure class as a filter tag (``gave_up/no_diff`` -> ``gave_up-no_diff``)."""
+    return name.replace("/", "-")
 
 
 # --------------------------------------------------------------------------- jinja
@@ -239,6 +263,8 @@ def _env() -> Environment:
         meter=meter_width,
         cores=fmt_cores,
         gib=fmt_gib,
+        pts=fmt_pts,
+        pval=fmt_pval,
     )
     return env
 
@@ -303,6 +329,19 @@ def fmt_duration(seconds: float | None) -> str:
         return f"{minutes}m {secs:02d}s"
     hours, minutes = divmod(minutes, 60)
     return f"{hours}h {minutes:02d}m"
+
+
+def fmt_pts(value: float | None) -> str:
+    """A difference of rates in signed percentage points."""
+    if value is None or not math.isfinite(value):
+        return "—"
+    return f"{value * 100:+.1f} pts".replace("+0.0 ", "0.0 ").replace("-0.0 ", "0.0 ")
+
+
+def fmt_pval(value: float | None) -> str:
+    if value is None or not math.isfinite(value):
+        return "—"
+    return "< 0.001" if value < 0.001 else f"{value:.3f}"
 
 
 def fmt_cores(value: float | None) -> str:

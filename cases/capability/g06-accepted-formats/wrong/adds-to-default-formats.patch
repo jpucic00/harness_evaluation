@@ -1,0 +1,32 @@
+diff --git a/prometheus/promhttp/http.go b/prometheus/promhttp/http.go
+index c16ac0b..a5c008e 100644
+--- a/prometheus/promhttp/http.go
++++ b/prometheus/promhttp/http.go
+@@ -319,12 +319,13 @@ func HandlerForTransactional(reg prometheus.TransactionalGatherer, opts HandlerO
+ 			}
+ 		}
+ 
+-		var contentType expfmt.Format
++		acceptedFormats := standardAcceptedFormats
+ 		if opts.EnableOpenMetrics {
+-			contentType = expfmt.NegotiateAccept(req.Header, openMetricsAcceptedFormats...)
+-		} else {
+-			contentType = expfmt.NegotiateAccept(req.Header, standardAcceptedFormats...)
++			acceptedFormats = openMetricsAcceptedFormats
+ 		}
++		// Extra formats the user asked for are negotiated after the defaults.
++		acceptedFormats = append(acceptedFormats[:len(acceptedFormats):len(acceptedFormats)], opts.AcceptedFormats...)
++		contentType := expfmt.NegotiateAccept(req.Header, acceptedFormats...)
+ 		rsp.Header().Set(contentTypeHeader, string(contentType))
+ 
+ 		w, encodingHeader, closeWriter, err := negotiateEncodingWriter(req, rsp, compressions)
+@@ -626,6 +627,9 @@ type HandlerOpts struct {
+ 	// NOTE: This feature is experimental and not covered by OpenMetrics or Prometheus
+ 	// exposition format.
+ 	ProcessStartTime time.Time
++	// AcceptedFormats lists the exposition formats the handler negotiates with
++	// the client. If empty, the defaults are used.
++	AcceptedFormats []expfmt.Format
+ }
+ 
+ // httpError removes any content-encoding header and then calls http.Error with

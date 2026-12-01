@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.example.CalcTest" tests="4" failures="1" errors="1" skipped="1">
+  <testcase name="adds" classname="org.example.CalcTest" time="0.01"/>
+  <testcase name="subtracts" classname="org.example.CalcTest" time="0.01">
+    <failure message="expected 2 but was 3" type="org.opentest4j.AssertionFailedError">stack</failure>
+  </testcase>
+  <testcase name="divides" classname="org.example.CalcTest" time="0.01">
+    <error message="boom" type="java.lang.ArithmeticException">stack</error>
+  </testcase>
+  <testcase name="multiplies" classname="org.example.CalcTest" time="0">
+    <skipped message="disabled"/>
+  </testcase>
+</testsuite>

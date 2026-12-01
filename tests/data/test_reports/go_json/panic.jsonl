@@ -1,0 +1,8 @@
+{"Action":"start","Package":"github.com/example/calc"}
+{"Action":"run","Package":"github.com/example/calc","Test":"TestFirst"}
+{"Action":"pass","Package":"github.com/example/calc","Test":"TestFirst","Elapsed":0}
+{"Action":"run","Package":"github.com/example/calc","Test":"TestPanics"}
+{"Action":"run","Package":"github.com/example/calc","Test":"TestPanics/inner"}
+{"Action":"output","Package":"github.com/example/calc","Test":"TestPanics/inner","Output":"panic: runtime error: index out of range [3] with length 3\n"}
+{"Action":"output","Package":"github.com/example/calc","Output":"FAIL\tgithub.com/example/calc\t0.012s\n"}
+{"Action":"fail","Package":"github.com/example/calc","Elapsed":0.012}

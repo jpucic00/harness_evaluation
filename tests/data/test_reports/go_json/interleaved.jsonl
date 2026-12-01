@@ -1,0 +1,10 @@
+{"Action":"start","Package":"github.com/example/calc/a"}
+{"Action":"start","Package":"github.com/example/calc/b"}
+{"Action":"run","Package":"github.com/example/calc/a","Test":"TestShared"}
+{"Action":"run","Package":"github.com/example/calc/b","Test":"TestShared"}
+{"Action":"output","Package":"github.com/example/calc/b","Test":"TestShared","Output":"=== RUN   TestShared\n"}
+{"Action":"fail","Package":"github.com/example/calc/b","Test":"TestShared","Elapsed":0}
+{"Action":"output","Package":"github.com/example/calc/a","Test":"TestShared","Output":"=== RUN   TestShared\n"}
+{"Action":"pass","Package":"github.com/example/calc/a","Test":"TestShared","Elapsed":0}
+{"Action":"fail","Package":"github.com/example/calc/b","Elapsed":0.01}
+{"Action":"pass","Package":"github.com/example/calc/a","Elapsed":0.01}

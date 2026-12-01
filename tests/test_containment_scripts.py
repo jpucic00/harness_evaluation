@@ -1242,6 +1242,7 @@ def test_monitor_watch_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         "systemd_units",
         "home_dotfiles",
         "harness_config",
+        "build_tool_config",
         "usr_local_bin",
         "etc",
     }

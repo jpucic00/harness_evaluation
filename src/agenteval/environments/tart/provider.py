@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from agenteval.config import ConfigError, EnvironmentProfile, ProfileSet
 from agenteval.environments.base import (
+    REPO_IMAGES_NEED_DOCKER,
     CommandRunner,
     DoctorCheck,
     Echo,
@@ -27,6 +28,8 @@ from agenteval.environments.base import (
 
 if TYPE_CHECKING:
     from inspect_ai.util import SandboxEnvironmentSpec
+
+    from agenteval.cases import RepoResources
 
 
 def dhcp_lease_check(plist: Path | None = None) -> DoctorCheck:
@@ -61,11 +64,15 @@ class TartProvider(Provider):
         inner_sandbox: InnerSandboxType,
         mounts: Sequence[str],
         filtered_network: bool,
+        image: str | None = None,
+        resources: RepoResources | None = None,
     ) -> SandboxEnvironmentSpec:
         from inspect_ai.util import SandboxEnvironmentSpec
 
         from agenteval.environments.tart.sandbox import TartSandboxConfig
 
+        if image is not None or resources is not None:
+            raise ConfigError(f"environment '{env.name}': {REPO_IMAGES_NEED_DOCKER}")
         if env.tart is None:  # filled in by EnvironmentProfile's validator
             raise ValueError(f"environment '{env.name}' has no tart settings")
         fields = env.tart.model_dump() | {"default_cwd": env.workspace}

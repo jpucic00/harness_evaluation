@@ -1,0 +1,4 @@
+# github.com/example/calc [github.com/example/calc.test]
+./calc_test.go:9:2: undefined: Mul
+{"Action":"output","Package":"github.com/example/calc","Output":"FAIL\tgithub.com/example/calc [build failed]\n"}
+{"Action":"fail","Package":"github.com/example/calc","Elapsed":0}

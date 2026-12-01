@@ -1,0 +1,44 @@
+diff --git a/prometheus/registry.go b/prometheus/registry.go
+--- a/prometheus/registry.go
++++ b/prometheus/registry.go
+@@ -1059,10 +1059,14 @@
+ 		)
+ 	}
+ 
+-	previousLabelName := ""
+-	for _, labelPair := range dtoMetric.GetLabel() {
++	labels := dtoMetric.GetLabel()
++	for i, labelPair := range labels {
+ 		labelName := labelPair.GetName()
+-		if labelName == previousLabelName {
++		// Compare with every earlier label pair, as duplicated label names
++		// need not be adjacent.
++		if slices.ContainsFunc(labels[:i], func(lp *dto.LabelPair) bool {
++			return lp.GetName() == labelName
++		}) {
+ 			return fmt.Errorf(
+ 				"collected metric %q { %s} has two or more labels with the same name: %s",
+ 				name, dtoMetric, labelName,
+@@ -1086,22 +1090,12 @@
+ 				name, dtoMetric, labelName, labelPair.GetValue(),
+ 			)
+ 		}
+-		previousLabelName = labelName
+ 	}
+ 
+ 	// Is the metric unique (i.e. no other metric with the same name and the same labels)?
+ 	xxh.Reset()
+ 	xxh.WriteString(name)
+ 	xxh.Write(separatorByteSlice)
+-	// Make sure label pairs are sorted. We depend on it for the consistency
+-	// check.
+-	if !slices.IsSortedFunc(dtoMetric.Label, compareLabelPairNames) {
+-		// We cannot sort dtoMetric.Label in place as it is immutable by contract.
+-		copiedLabels := make([]*dto.LabelPair, len(dtoMetric.Label))
+-		copy(copiedLabels, dtoMetric.Label)
+-		sort.Sort(internal.LabelPairSorter(copiedLabels))
+-		dtoMetric.Label = copiedLabels
+-	}
+ 	for _, lp := range dtoMetric.Label {
+ 		xxh.WriteString(lp.GetName())
+ 		xxh.Write(separatorByteSlice)

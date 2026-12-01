@@ -606,7 +606,13 @@ async def install_cli(sbox: SandboxEnvironment, spec: DevSpec, user: str) -> tup
     harness = spec.harness
     if harness.agent == "claude_code":
         binary = await claude_harness.install_claude(
-            sbox, harness, user, seed_settings=False, write_subagents=False
+            sbox,
+            harness,
+            user,
+            subagent_model=spec.subagent_model,
+            seed_settings=False,
+            write_subagents=False,
+            write_skills=False,
         )
         dep_dirs: list[str] = []
     else:

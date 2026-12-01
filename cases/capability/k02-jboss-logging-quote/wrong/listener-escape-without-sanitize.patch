@@ -1,0 +1,35 @@
+diff --git a/server-spi/src/main/java/org/keycloak/utils/StringUtil.java b/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
+index 448911e..88f5223 100644
+--- a/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
++++ b/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
+@@ -100,7 +100,7 @@ public class StringUtil {
+      *
+      * @param str The string to normalize
+      * @param quotes The quotes to escape (for example " or '). It can be null.
+-     * @return The string without weird whitespaces and quotes escaped
++     * @return The string without weird whitespaces and with quotes and backslashes escaped
+      */
+     public static String sanitizeSpacesAndQuotes(String str, Character quotes) {
+         // idea taken from commons-lang StringUtils.normalizeSpace
+@@ -115,7 +115,7 @@ public class StringUtil {
+                     sb = new StringBuilder(str.length() + 10).append(str.substring(0, i));
+                 }
+                 sb.append(' ');
+-            } else if (quotes != null && actualChar == quotes) {
++            } else if (quotes != null && (actualChar == quotes || actualChar == '\\')) {
+                 if (sb == null) {
+                     sb = new StringBuilder(str.length() + 10).append(str.substring(0, i));
+                 }
+diff --git a/services/src/main/java/org/keycloak/events/log/JBossLoggingEventListenerProvider.java b/services/src/main/java/org/keycloak/events/log/JBossLoggingEventListenerProvider.java
+index cd0b2b4..9e7bcd9 100755
+--- a/services/src/main/java/org/keycloak/events/log/JBossLoggingEventListenerProvider.java
++++ b/services/src/main/java/org/keycloak/events/log/JBossLoggingEventListenerProvider.java
+@@ -79,6 +79,8 @@ public class JBossLoggingEventListenerProvider implements EventListenerProvider
+         }
+         if (sanitize) {
+             str = StringUtil.sanitizeSpacesAndQuotes(str, quotes);
++        } else if (quotes != null && str != null) {
++            str = str.replace("\\", "\\\\");
+         }
+         sb.append(str);
+         if (quotes != null) {

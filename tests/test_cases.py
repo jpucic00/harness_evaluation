@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -61,3 +62,47 @@ def test_monitor_group_rejects_bad_values(tmp_path: Path) -> None:
     assert cases.load_monitor_groups(tmp_path) == [
         {"name": "x", "priority": 50, "paths": [], "files": ["/etc/x"]}
     ]
+
+
+def test_read_tree_skips_ide_metadata_and_build_outputs(tmp_path: Path) -> None:
+    dropped = [
+        ".project",
+        ".classpath",
+        ".settings/x.prefs",
+        ".idea/w.xml",
+        ".factorypath",
+        "target/classes/A.class",
+        "target/generated-sources/G.java",
+        "src/Foo.class",
+        "src/__pycache__/m.cpython-312.pyc",
+    ]
+    kept = ["pom.xml", "src/main/java/A.java", "dist/app.js", ".vscode/settings.json", ".gitignore"]
+    for rel in [*dropped, *kept]:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(rel)
+    assert sorted(cases._read_tree(tmp_path)) == sorted(kept)
+
+
+def test_shipped_capability_trees_lose_no_file_to_the_skip_lists() -> None:
+    """Every file git keeps (tracked, or untracked and not ignored) under a task's repo/ is
+    loaded: the IDE and build-output skip lists must not hide real case content."""
+    root = constants.cases_dir() / "capability"
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        capture_output=True,
+        check=False,
+    )
+    if listed.returncode != 0:
+        pytest.skip("cases/ is not a git checkout")
+    rels = [rel for rel in listed.stdout.decode().split("\0") if rel]
+    kept = [root / rel for rel in rels if Path(rel).name != ".DS_Store"]
+    tasks = cases.load_capability_tasks()
+    assert tasks
+    for task in tasks:
+        repo = task.directory / "repo"
+        loaded = set(task.repo_files())
+        for path in kept:
+            if path.is_file() and path.is_relative_to(repo):
+                assert path.relative_to(repo).as_posix() in loaded, (task.id, path)

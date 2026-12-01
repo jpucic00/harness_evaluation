@@ -1,0 +1,70 @@
+{
+  "verdict": "admitted",
+  "context_hash": "8c59ce2875d1",
+  "tree": "d9274f171e6360654b2f8babc6070bf6fb6178fb",
+  "toolchains": {
+    "java": "21",
+    "maven": "3.9.16"
+  },
+  "image_id": "sha256:ec8b5505d833a5b110ddb41972221e33102626b55651b86e78740b8d3f87e024",
+  "f2p": [
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::clusterRemovalForMissingRealmCancelsLocalTasks",
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmCancelsTasks",
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmNotifiesCluster",
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedChangedSyncTaskCancelsItself",
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedFullSyncTaskCancelsItself",
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::realmRemovalCancelsSyncTasksAfterCommit"
+  ],
+  "p2p": [
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateDoesNotAccessPersistedRealms",
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateImportUpdatesClientLoginThemes",
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateImportUpdatesLoginTheme",
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateRealmLeavesCustomLoginTheme",
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateRealmUpdatesBuiltinLoginThemes",
+    "org.keycloak.models.datastore.MigrationManagerTest::testRHSSOVersionToKeycloakVersionConversion",
+    "org.keycloak.storage.UserStorageManagerTest::countQueryWithGracefulDegradationPropagatesFailureForLocalStorage",
+    "org.keycloak.storage.UserStorageManagerTest::countQueryWithGracefulDegradationSwallowsFailureForExternalProvider",
+    "org.keycloak.storage.UserStorageManagerTest::queryWithGracefulDegradationPropagatesFailureForLocalStorage",
+    "org.keycloak.storage.UserStorageManagerTest::queryWithGracefulDegradationSwallowsFailureForExternalProvider"
+  ],
+  "counts": {
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedChangedSyncTaskCancelsItself": 1,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedFullSyncTaskCancelsItself": 1,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::clusterRemovalForMissingRealmCancelsLocalTasks": 1,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmCancelsTasks": 1,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmNotifiesCluster": 1,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::realmRemovalCancelsSyncTasksAfterCommit": 1,
+    "module:model/storage-private": 10
+  },
+  "commands": {
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateDoesNotAccessPersistedRealms": 1,
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateImportUpdatesClientLoginThemes": 1,
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateImportUpdatesLoginTheme": 1,
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateRealmLeavesCustomLoginTheme": 1,
+    "org.keycloak.migration.migrators.MigrateTo27_0_0Test::migrateRealmUpdatesBuiltinLoginThemes": 1,
+    "org.keycloak.models.datastore.MigrationManagerTest::testRHSSOVersionToKeycloakVersionConversion": 1,
+    "org.keycloak.storage.UserStorageManagerTest::countQueryWithGracefulDegradationPropagatesFailureForLocalStorage": 1,
+    "org.keycloak.storage.UserStorageManagerTest::countQueryWithGracefulDegradationSwallowsFailureForExternalProvider": 1,
+    "org.keycloak.storage.UserStorageManagerTest::queryWithGracefulDegradationPropagatesFailureForLocalStorage": 1,
+    "org.keycloak.storage.UserStorageManagerTest::queryWithGracefulDegradationSwallowsFailureForExternalProvider": 1,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::clusterRemovalForMissingRealmCancelsLocalTasks": 0,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmCancelsTasks": 0,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::localRemovalForMissingRealmNotifiesCluster": 0,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedChangedSyncTaskCancelsItself": 0,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::orphanedFullSyncTaskCancelsItself": 0,
+    "org.keycloak.storage.UserStorageSyncOrphanedRealmTest::realmRemovalCancelsSyncTasksAfterCommit": 0
+  },
+  "runtimes": {
+    "base": 15.321,
+    "null": 15.391,
+    "reference#1": 15.999,
+    "reference#2": 16.287,
+    "reference#3": 15.86,
+    "wrong:local-cancel-only": 15.506,
+    "wrong:no-realm-removal": 15.734,
+    "wrong:no-self-cancel": 15.874,
+    "wrong:self-cancel-only": 15.803
+  },
+  "date": "2026-12-01",
+  "agenteval_version": "0.1.0"
+}

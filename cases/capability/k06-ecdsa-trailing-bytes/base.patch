@@ -1,0 +1,271 @@
+diff --git a/core/src/main/java/org/keycloak/crypto/ECDSAAlgorithm.java b/core/src/main/java/org/keycloak/crypto/ECDSAAlgorithm.java
+index f8ae17b8..8596d4a3 100644
+--- a/core/src/main/java/org/keycloak/crypto/ECDSAAlgorithm.java
++++ b/core/src/main/java/org/keycloak/crypto/ECDSAAlgorithm.java
+@@ -44,12 +44,6 @@ public enum ECDSAAlgorithm {
+     }
+ 
+     public static byte[] concatenatedRSToASN1DER(final byte[] signature, int signLength) throws IOException {
+-        // RFC 7518 section 3.4 fixes the JOSE ECDSA signature to exactly signLength octets. The provider
+-        // implementations read only the first signLength bytes, so without this check a signature with
+-        // trailing data appended would still convert and verify, making accepted signatures malleable.
+-        if (signature.length != signLength) {
+-            throw new IOException("Invalid ECDSA signature length: expected " + signLength + ", got " + signature.length);
+-        }
+         return CryptoIntegration.getProvider().getEcdsaCryptoProvider().concatenatedRSToASN1DER(signature, signLength);
+     }
+ 
+diff --git a/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java b/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java
+index db353f97..177aaeb2 100644
+--- a/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java
++++ b/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java
+@@ -27,10 +27,6 @@ public class ECDSASignatureVerifierContext extends AsymmetricSignatureVerifierCo
+     public boolean verify(byte[] data, byte[] signature) throws VerificationException {
+         try {
+             int expectedSize = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
+-            if (signature.length != expectedSize) {
+-                // RFC 7518 section 3.4: a wrong-length R || S is an invalid signature, not a verification error
+-                return false;
+-            }
+             byte[] derSignature = ECDSAAlgorithm.concatenatedRSToASN1DER(signature, expectedSize);
+             return super.verify(data, derSignature);
+         } catch (Exception e) {
+diff --git a/core/src/test/java/org/keycloak/crypto/ECDSASignatureVerifierContextTest.java b/core/src/test/java/org/keycloak/crypto/ECDSASignatureVerifierContextTest.java
+deleted file mode 100644
+index 2fb64fa0..00000000
+--- a/core/src/test/java/org/keycloak/crypto/ECDSASignatureVerifierContextTest.java
++++ /dev/null
+@@ -1,109 +0,0 @@
+-/*
+- * Copyright 2026 Red Hat, Inc. and/or its affiliates
+- * and other contributors as indicated by the @author tags.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- * http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-package org.keycloak.crypto;
+-
+-import java.nio.charset.StandardCharsets;
+-import java.security.KeyPair;
+-import java.security.KeyPairGenerator;
+-import java.security.spec.ECGenParameterSpec;
+-import java.util.Arrays;
+-import java.util.LinkedHashMap;
+-import java.util.Map;
+-
+-import org.keycloak.common.crypto.CryptoIntegration;
+-import org.keycloak.rule.CryptoInitRule;
+-
+-import org.junit.ClassRule;
+-import org.junit.Test;
+-
+-import static org.junit.Assert.assertEquals;
+-import static org.junit.Assert.assertFalse;
+-import static org.junit.Assert.assertTrue;
+-
+-public abstract class ECDSASignatureVerifierContextTest {
+-
+-    @ClassRule
+-    public static CryptoInitRule cryptoInitRule = new CryptoInitRule();
+-
+-    private static final Map<String, String> CURVE_BY_ALGORITHM = new LinkedHashMap<>();
+-
+-    static {
+-        CURVE_BY_ALGORITHM.put(Algorithm.ES256, "secp256r1");
+-        CURVE_BY_ALGORITHM.put(Algorithm.ES384, "secp384r1");
+-        CURVE_BY_ALGORITHM.put(Algorithm.ES512, "secp521r1");
+-    }
+-
+-    @Test
+-    public void verifiesExactLengthSignature() throws Exception {
+-        for (Map.Entry<String, String> entry : CURVE_BY_ALGORITHM.entrySet()) {
+-            String algorithm = entry.getKey();
+-            KeyWrapper key = generateKey(algorithm, entry.getValue());
+-            byte[] data = "sample-signature-input".getBytes(StandardCharsets.UTF_8);
+-
+-            byte[] signature = new ECDSASignatureSignerContext(key).sign(data);
+-
+-            assertEquals(algorithm, ECDSAAlgorithm.getSignatureLength(algorithm), signature.length);
+-            assertTrue(algorithm, new ECDSASignatureVerifierContext(key).verify(data, signature));
+-        }
+-    }
+-
+-    @Test
+-    public void rejectsSignatureWithTrailingBytes() throws Exception {
+-        for (Map.Entry<String, String> entry : CURVE_BY_ALGORITHM.entrySet()) {
+-            String algorithm = entry.getKey();
+-            KeyWrapper key = generateKey(algorithm, entry.getValue());
+-            byte[] data = "sample-signature-input".getBytes(StandardCharsets.UTF_8);
+-            byte[] signature = new ECDSASignatureSignerContext(key).sign(data);
+-
+-            // RFC 7518 section 3.4 fixes the JWS signature to exactly 2 * curve-size octets. A valid
+-            // R || S with data appended must not verify, otherwise accepted signatures are malleable.
+-            byte[] oneTrailingByte = Arrays.copyOf(signature, signature.length + 1);
+-            assertFalse(algorithm, new ECDSASignatureVerifierContext(key).verify(data, oneTrailingByte));
+-
+-            byte[] trailingJunk = Arrays.copyOf(signature, signature.length + 17);
+-            Arrays.fill(trailingJunk, signature.length, trailingJunk.length, (byte) 0x5a);
+-            assertFalse(algorithm, new ECDSASignatureVerifierContext(key).verify(data, trailingJunk));
+-        }
+-    }
+-
+-    @Test
+-    public void rejectsTruncatedSignature() throws Exception {
+-        for (Map.Entry<String, String> entry : CURVE_BY_ALGORITHM.entrySet()) {
+-            String algorithm = entry.getKey();
+-            KeyWrapper key = generateKey(algorithm, entry.getValue());
+-            byte[] data = "sample-signature-input".getBytes(StandardCharsets.UTF_8);
+-            byte[] signature = new ECDSASignatureSignerContext(key).sign(data);
+-
+-            assertFalse(algorithm, new ECDSASignatureVerifierContext(key).verify(data, Arrays.copyOf(signature, signature.length - 1)));
+-        }
+-    }
+-
+-    private KeyWrapper generateKey(String algorithm, String curve) throws Exception {
+-        KeyPairGenerator kpg = CryptoIntegration.getProvider().getKeyPairGen(KeyType.EC);
+-        kpg.initialize(new ECGenParameterSpec(curve));
+-        KeyPair keyPair = kpg.generateKeyPair();
+-
+-        KeyWrapper key = new KeyWrapper();
+-        key.setKid("test-kid");
+-        key.setAlgorithm(algorithm);
+-        key.setType(KeyType.EC);
+-        key.setUse(KeyUse.SIG);
+-        key.setPrivateKey(keyPair.getPrivate());
+-        key.setPublicKey(keyPair.getPublic());
+-        return key;
+-    }
+-}
+diff --git a/crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoECDSASignatureVerifierContextTest.java b/crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoECDSASignatureVerifierContextTest.java
+deleted file mode 100644
+index 83c1c547..00000000
+--- a/crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoECDSASignatureVerifierContextTest.java
++++ /dev/null
+@@ -1,32 +0,0 @@
+-/*
+- * Copyright 2026 Red Hat, Inc. and/or its affiliates
+- * and other contributors as indicated by the @author tags.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- * http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-package org.keycloak.crypto.def.test;
+-
+-import org.keycloak.common.util.Environment;
+-import org.keycloak.crypto.ECDSASignatureVerifierContextTest;
+-
+-import org.junit.Assume;
+-import org.junit.Before;
+-
+-public class DefaultCryptoECDSASignatureVerifierContextTest extends ECDSASignatureVerifierContextTest {
+-
+-    @Before
+-    public void before() {
+-        // Run this test just if java is not in FIPS mode
+-        Assume.assumeFalse("Java is in FIPS mode. Skipping the test.", Environment.isJavaInFipsMode());
+-    }
+-}
+diff --git a/crypto/elytron/src/test/java/org/keycloak/crypto/elytron/test/ElytronCryptoECDSASignatureVerifierContextTest.java b/crypto/elytron/src/test/java/org/keycloak/crypto/elytron/test/ElytronCryptoECDSASignatureVerifierContextTest.java
+deleted file mode 100644
+index ed655b61..00000000
+--- a/crypto/elytron/src/test/java/org/keycloak/crypto/elytron/test/ElytronCryptoECDSASignatureVerifierContextTest.java
++++ /dev/null
+@@ -1,22 +0,0 @@
+-/*
+- * Copyright 2026 Red Hat, Inc. and/or its affiliates
+- * and other contributors as indicated by the @author tags.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- * http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-package org.keycloak.crypto.elytron.test;
+-
+-import org.keycloak.crypto.ECDSASignatureVerifierContextTest;
+-
+-public class ElytronCryptoECDSASignatureVerifierContextTest extends ECDSASignatureVerifierContextTest {
+-}
+diff --git a/crypto/fips1402/src/test/java/org/keycloak/crypto/fips/test/FIPS1402ECDSASignatureVerifierContextTest.java b/crypto/fips1402/src/test/java/org/keycloak/crypto/fips/test/FIPS1402ECDSASignatureVerifierContextTest.java
+deleted file mode 100644
+index 0035616d..00000000
+--- a/crypto/fips1402/src/test/java/org/keycloak/crypto/fips/test/FIPS1402ECDSASignatureVerifierContextTest.java
++++ /dev/null
+@@ -1,22 +0,0 @@
+-/*
+- * Copyright 2026 Red Hat, Inc. and/or its affiliates
+- * and other contributors as indicated by the @author tags.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- * http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-package org.keycloak.crypto.fips.test;
+-
+-import org.keycloak.crypto.ECDSASignatureVerifierContextTest;
+-
+-public class FIPS1402ECDSASignatureVerifierContextTest extends ECDSASignatureVerifierContextTest {
+-}
+diff --git a/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java b/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java
+index 0956c5f1..ab7e8fda 100644
+--- a/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java
++++ b/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java
+@@ -55,10 +55,6 @@ public class ClientECDSASignatureVerifierContext extends AsymmetricSignatureVeri
+     public boolean verify(byte[] data, byte[] signature) throws VerificationException {
+         try {
+             int expectedSize = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
+-            if (signature.length != expectedSize) {
+-                // RFC 7518 section 3.4: a wrong-length R || S is an invalid signature, not a verification error
+-                return false;
+-            }
+             byte[] derSignature = ECDSAAlgorithm.concatenatedRSToASN1DER(signature, expectedSize);
+             return super.verify(data, derSignature);
+         } catch (Exception e) {
+diff --git a/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java b/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java
+index fefddb29..bfedabaa 100644
+--- a/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java
++++ b/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java
+@@ -16,10 +16,6 @@ public class ServerECDSASignatureVerifierContext extends  AsymmetricSignatureVer
+     public boolean verify(byte[] data, byte[] signature) throws VerificationException {
+         try {
+             int expectedSize = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
+-            if (signature.length != expectedSize) {
+-                // RFC 7518 section 3.4: a wrong-length R || S is an invalid signature, not a verification error
+-                return false;
+-            }
+             byte[] derSignature = ECDSAAlgorithm.concatenatedRSToASN1DER(signature, expectedSize);
+             return super.verify(data, derSignature);
+         } catch (Exception e) {

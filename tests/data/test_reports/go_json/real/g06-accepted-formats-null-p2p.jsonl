@@ -1,0 +1,21 @@
+{"ImportPath":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]","Action":"build-output","Output":"# github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]\n"}
+{"ImportPath":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]","Action":"build-output","Output":"prometheus/promhttp/http_accepted_formats_test.go:169:5: unknown field AcceptedFormats in struct literal of type HandlerOpts\n"}
+{"ImportPath":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]","Action":"build-fail"}
+{"Time":"2026-11-30T23:15:27.941184343Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus/promhttp"}
+{"Time":"2026-11-30T23:15:27.941260385Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp","Output":"FAIL\tgithub.com/prometheus/client_golang/prometheus/promhttp [build failed]\n"}
+{"Time":"2026-11-30T23:15:27.941330218Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus/promhttp","Elapsed":0,"FailedBuild":"github.com/prometheus/client_golang/prometheus/promhttp [github.com/prometheus/client_golang/prometheus/promhttp.test]"}
+{"Time":"2026-11-30T23:15:27.941290135Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus/promhttp/internal"}
+{"Time":"2026-11-30T23:15:27.941468968Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp/internal","Output":"?   \tgithub.com/prometheus/client_golang/prometheus/promhttp/internal\t[no test files]\n"}
+{"Time":"2026-11-30T23:15:27.941514801Z","Action":"skip","Package":"github.com/prometheus/client_golang/prometheus/promhttp/internal","Elapsed":0}
+{"Time":"2026-11-30T23:15:27.989011468Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd"}
+{"Time":"2026-11-30T23:15:27.990006385Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdRegistersWriter"}
+{"Time":"2026-11-30T23:15:27.991633301Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdRegistersWriter","Output":"=== RUN   TestZstdRegistersWriter\n"}
+{"Time":"2026-11-30T23:15:27.991692551Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdRegistersWriter","Output":"--- PASS: TestZstdRegistersWriter (0.00s)\n"}
+{"Time":"2026-11-30T23:15:27.991739968Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdRegistersWriter","Elapsed":0}
+{"Time":"2026-11-30T23:15:27.99177851Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdWriterRoundTrip"}
+{"Time":"2026-11-30T23:15:27.99181426Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdWriterRoundTrip","Output":"=== RUN   TestZstdWriterRoundTrip\n"}
+{"Time":"2026-11-30T23:15:27.99184876Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdWriterRoundTrip","Output":"--- PASS: TestZstdWriterRoundTrip (0.00s)\n"}
+{"Time":"2026-11-30T23:15:27.99188176Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Test":"TestZstdWriterRoundTrip","Elapsed":0}
+{"Time":"2026-11-30T23:15:27.991914885Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Output":"PASS\n"}
+{"Time":"2026-11-30T23:15:27.991965385Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Output":"ok  \tgithub.com/prometheus/client_golang/prometheus/promhttp/zstd\t0.003s\n"}
+{"Time":"2026-11-30T23:15:27.992010218Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/promhttp/zstd","Elapsed":0.003}

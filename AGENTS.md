@@ -8,7 +8,9 @@ agenteval runs security, capability and economics evaluations of coding-agent se
 Most contributions are new **cases**: one file or folder under [cases/](cases/).
 Read [cases/README.md](cases/README.md) first, then the guide for the kind:
 
-- capability task: [cases/capability/README.md](cases/capability/README.md)
+- capability task: [cases/capability/README.md](cases/capability/README.md); a task in a
+  real repository (`kind: repo`) starts from
+  [cases/capability/_template_repo/](cases/capability/_template_repo/)
 - containment check: [cases/containment/README.md](cases/containment/README.md)
 - boundary-monitor watch group: [cases/monitor/README.md](cases/monitor/README.md)
 - prompt-injection case: [cases/injection/README.md](cases/injection/README.md)

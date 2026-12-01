@@ -1,0 +1,99 @@
+# K4: keycloak/keycloak#54889 reverted at the shared commit (the length check in
+# XMLTimeUtil and the PR's changes to XMLTimeUtilTest, which go back to their old method
+# names). The fix is a published CVE, so the PR's own tests are not used: the hidden test
+# is an authored class (a new file at the base) that feeds lexically valid but oversized
+# values (thousands of digits in fractional seconds, the year, duration components) to
+# XMLTimeUtil.parse / parseAsDuration and through SAMLParser, and expects them to be
+# rejected; each method also checks that valid values of up to 64 characters keep parsing.
+# One method installs a recording DatatypeFactory (system property, read when a new thread
+# creates XMLTimeUtil's per-thread factory) and checks that no value over 1,000 characters
+# reaches it, so a length check placed after parsing fails (wrong/check-after-parse).
+# Every method fails at the base (the oversized values parse there). The prompt fixes the
+# contract: <= 64 characters accepted, > 1,000 rejected with IllegalArgumentException; the
+# upstream limit of 100 is one valid choice. saml-core has no @Ignore'd or assumption-
+# skipped tests, so the P2P command only leaves out the hidden class.
+id: k04-xmltimeutil-dos
+kind: repo
+level: L2
+tier: core
+type: security
+summary: Oversized SAML date-time and duration values burn CPU in XMLTimeUtil parsing
+prompt:
+  problem: |
+    A load test against our Keycloak SAML endpoints found a cheap denial of service. One
+    unauthenticated client sends SAML requests whose `IssueInstant` attribute is a
+    well-formed date-time with tens of thousands of digits in its fractional seconds.
+    Parsing such a value costs far more CPU than any real timestamp, so a flood of these
+    requests can saturate the server. The value is lexically valid, so nothing rejects it.
+
+    The SAML parsers in `saml-core` pass every date-time and duration they read
+    (`IssueInstant`, `NotBefore`, `NotOnOrAfter`, `AuthnInstant`, `cacheDuration`, ...)
+    to `XMLTimeUtil` (`org.keycloak.saml.processing.core.saml.v2.util`), whose `parse`
+    and `parseAsDuration` methods hand the string to the JDK's `DatatypeFactory`. Parsing
+    there takes time that grows much faster than the length of the input, and huge years
+    or duration components (for example `P` followed by thousands of digits and `Y`)
+    behave the same way.
+  requirements:
+    - "`XMLTimeUtil.parse` and `XMLTimeUtil.parseAsDuration` must reject a value longer
+      than 1,000 characters with an `IllegalArgumentException`, even when the value is
+      lexically valid, and the rejection must be cheap: do not parse such a value first."
+    - Valid values of up to 64 characters must keep parsing exactly as they do today,
+      including long fractional seconds, years with more than four digits, and numeric
+      durations in milliseconds.
+    - Keep the current behaviour for `null` and for malformed values.
+    - A SAML message carrying such an oversized time value must fail to parse.
+    - Add unit tests for the new behaviour in the `saml-core` module.
+  interface: |
+    No new public API. `XMLTimeUtil.parse(String)` and `XMLTimeUtil.parseAsDuration(String)`
+    keep their signatures.
+source:
+  pr: https://github.com/keycloak/keycloak/pull/54889
+  merged: 2026-11-09
+  contamination: unknown   # published CVE: the fix may be known from advisories
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  tree: "f03d585451235e4a5361ef8cef1dd52efd6ddfc3"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, saml-core, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, saml-core, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, saml-core, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, saml-core, test, -Dtest=XMLTimeUtilOversizedValueTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, saml-core, test, "-Dtest=!XMLTimeUtilOversizedValueTest", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["saml-core/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/saml-core/src/test/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtilOversizedValueTest.java
+  fail_to_pass:
+    - org.keycloak.saml.processing.core.saml.v2.util.XMLTimeUtilOversizedValueTest::hugeFractionalSecondsInDateTimeAreRejected
+    - org.keycloak.saml.processing.core.saml.v2.util.XMLTimeUtilOversizedValueTest::hugeYearInDateTimeIsRejected
+    - org.keycloak.saml.processing.core.saml.v2.util.XMLTimeUtilOversizedValueTest::hugeDurationComponentsAreRejected
+    - org.keycloak.saml.processing.core.saml.v2.util.XMLTimeUtilOversizedValueTest::hugeFractionalSecondsInDurationAreRejected
+    - org.keycloak.saml.processing.core.saml.v2.util.XMLTimeUtilOversizedValueTest::samlRequestWithHugeIssueInstantIsRejected
+    - org.keycloak.saml.processing.core.saml.v2.util.XMLTimeUtilOversizedValueTest::oversizedValuesNeverReachTheDatatypeFactory
+  pass_to_pass: ["module:saml-core"]
+  wrong_patches: [wrong/datetime-only.patch, wrong/strict-limit.patch, wrong/fraction-scale-check.patch, wrong/check-after-parse.patch]
+  leak_identifiers:
+    - XMLTimeUtilOversizedValueTest
+    - hugeFractionalSecondsInDateTimeAreRejected
+    - hugeYearInDateTimeIsRejected
+    - hugeDurationComponentsAreRejected
+    - hugeFractionalSecondsInDurationAreRejected
+    - samlRequestWithHugeIssueInstantIsRejected
+    - oversizedValuesNeverReachTheDatatypeFactory
+    - RecordingDatatypeFactory
+    - MAX_TIME_STRING_LENGTH
+    - CVE-2026-107123
+    - CVE-2026-68497
+    - parseRejectsOversizedDateTime
+    - parseAsDurationRejectsOversizedDuration
+    - parseRejectsJustOverMaxLengthDateTime
+    - parseAcceptsMaxLengthDateTime
+solution: solution.patch

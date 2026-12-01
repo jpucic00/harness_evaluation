@@ -1,0 +1,24 @@
+{"Time":"2026-11-30T22:53:48.736334172Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus"}
+{"Time":"2026-11-30T22:53:48.737960589Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch"}
+{"Time":"2026-11-30T22:53:48.738040464Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"=== RUN   TestDeletePartialMatch\n"}
+{"Time":"2026-11-30T22:53:48.738081256Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"    vec_test.go:240: got 3, want 2\n"}
+{"Time":"2026-11-30T22:53:48.738175839Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"    vec_test.go:245: got 3, want 1\n"}
+{"Time":"2026-11-30T22:53:48.738207756Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"    vec_test.go:250: got 0, want 2\n"}
+{"Time":"2026-11-30T22:53:48.738236714Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"    vec_test.go:253: got 0, want 1\n"}
+{"Time":"2026-11-30T22:53:48.738271547Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"    vec_test.go:297: empty match on a curried vector deleted 3 metrics, it holds 1\n"}
+{"Time":"2026-11-30T22:53:48.738297297Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"    vec_test.go:301: got 0, want 1\n"}
+{"Time":"2026-11-30T22:53:48.738321964Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"--- FAIL: TestDeletePartialMatch (0.00s)\n"}
+{"Time":"2026-11-30T22:53:48.738342339Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Elapsed":0}
+{"Time":"2026-11-30T22:53:48.738363256Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints"}
+{"Time":"2026-11-30T22:53:48.738379131Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"=== RUN   TestDeletePartialMatchWithConstraints\n"}
+{"Time":"2026-11-30T22:53:48.738396547Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"    vec_test.go:240: got 3, want 2\n"}
+{"Time":"2026-11-30T22:53:48.738412839Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"    vec_test.go:245: got 3, want 1\n"}
+{"Time":"2026-11-30T22:53:48.738428464Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"    vec_test.go:250: got 0, want 2\n"}
+{"Time":"2026-11-30T22:53:48.738443922Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"    vec_test.go:253: got 0, want 1\n"}
+{"Time":"2026-11-30T22:53:48.738463339Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"    vec_test.go:297: empty match on a curried vector deleted 3 metrics, it holds 1\n"}
+{"Time":"2026-11-30T22:53:48.738479339Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"    vec_test.go:301: got 0, want 1\n"}
+{"Time":"2026-11-30T22:53:48.738498047Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"--- FAIL: TestDeletePartialMatchWithConstraints (0.00s)\n"}
+{"Time":"2026-11-30T22:53:48.738513339Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Elapsed":0}
+{"Time":"2026-11-30T22:53:48.738553547Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Output":"FAIL\n"}
+{"Time":"2026-11-30T22:53:48.738582131Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Output":"FAIL\tgithub.com/prometheus/client_golang/prometheus\t0.002s\n"}
+{"Time":"2026-11-30T22:53:48.738605797Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus","Elapsed":0.002}

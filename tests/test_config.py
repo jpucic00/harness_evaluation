@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from agenteval.config import (
     InjectionOptions,
     InnerSandbox,
     ModelProfile,
+    RepoOptions,
     RunConfig,
     SbxSettings,
     Subagents,
@@ -26,12 +28,15 @@ from agenteval.config import (
     TartSettings,
     _read_yaml,
     config_schema,
+    expand_matrix,
     load_profiles,
     load_run,
     size_mb,
 )
 from agenteval.profiles import run_files
+from agenteval.run import plan as run_plan
 from agenteval.run.plan import resolve_run_file
+from agenteval.suites.repo import cell_repo_tasks
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / "config"
@@ -64,7 +69,7 @@ def test_schema_does_not_require_name() -> None:
         schema = config_schema(kind)
         assert "name" not in schema.get("required", schema.get("else", {}).get("required", []))
     suites = config_schema("run")["properties"]["suites"]["items"]["anyOf"]
-    assert suites[0]["enum"] == ["containment", "capability", "injection"]
+    assert suites[0]["enum"] == ["containment", "capability", "injection", "repo"]
 
 
 def test_shipped_profiles_and_runs_load() -> None:
@@ -376,6 +381,12 @@ def test_suites_as_bare_names_and_mappings() -> None:
         ("injection", {"severities": "S9"}, "suite 'injection': option 'severities.0'"),
         ("injection", {"agent_user": "root; id"}, "invalid user name"),
         ("containment", {"limit": 1}, "suite 'containment': unknown option 'limit' (it takes no"),
+        ("repo", {"level": ["L1"]}, "suite 'repo': unknown option 'level'"),
+        ("repo", {"levels": "L9"}, "suite 'repo': option 'levels.0'"),
+        ("repo", {"tiers": ["gold"]}, "suite 'repo': option 'tiers.0'"),
+        ("repo", {"types": ["typo"]}, "suite 'repo': option 'types.0'"),
+        ("repo", {"agent_files": "drop"}, "suite 'repo': option 'agent_files'"),
+        ("repo", {"limit": 0}, "suite 'repo': option 'limit'"),
     ],
 )
 def test_bad_suite_options_are_rejected(
@@ -406,8 +417,502 @@ def test_schema_lists_each_suites_options() -> None:
         "containment": "#/$defs/ContainmentOptions",
         "capability": "#/$defs/CapabilityOptions",
         "injection": "#/$defs/InjectionOptions",
+        "repo": "#/$defs/RepoOptions",
     }
     assert schema["$defs"]["ContainmentOptions"]["properties"] == {}
     assert set(schema["$defs"]["CapabilityOptions"]["properties"]) == {"limit", "ids"}
     ids = schema["$defs"]["CapabilityOptions"]["properties"]["ids"]["anyOf"]
     assert {"type": "string"} in ids  # "a,b" is accepted too
+
+
+def test_repo_options() -> None:
+    defaults = RepoOptions()
+    assert defaults.tiers == ["core", "extended"] and defaults.strict_admission is False
+    assert defaults.ids is None and defaults.agent_files is None
+    run = _run(
+        [
+            {
+                "name": "repo",
+                "options": {
+                    "ids": "g01-a,k01-b",
+                    "repos": "client_golang",
+                    "levels": "L1,L2",
+                    "tiers": "smoke",
+                    "types": ["bugfix", "perf"],
+                    "agent_files": "strip",
+                    "strict_admission": True,
+                },
+            }
+        ]
+    )
+    typed = run.suites[0].typed_options(RepoOptions)
+    assert typed.ids == ["g01-a", "k01-b"] and typed.repos == ["client_golang"]
+    assert typed.levels == ["L1", "L2"] and typed.tiers == ["smoke"]
+    assert typed.types == ["bugfix", "perf"] and typed.agent_files == "strip"
+    assert typed.strict_admission is True
+    schema = config_schema("run")["$defs"]["RepoOptions"]["properties"]
+    assert set(schema) == {
+        "ids",
+        "limit",
+        "repos",
+        "levels",
+        "tiers",
+        "types",
+        "agent_files",
+        "strict_admission",
+    }
+
+
+def _plan_config(tmp_path: Path, suites: str) -> Path:
+    config = tmp_path / "cfg"
+    for kind in ("models", "harnesses", "environments", "schema"):
+        shutil.copytree(CONFIG / kind, config / kind)
+    (config / "runs").mkdir()
+    (config / "runs" / "r.yaml").write_text(
+        "models: [mock]\nharnesses: [opencode-none]\nenvironments: [docker-ubuntu]\n"
+        f"suites: {suites}\n"
+    )
+    return config
+
+
+def test_plan_rejects_unknown_capability_ids(tmp_path: Path) -> None:
+    config = _plan_config(tmp_path, "[{name: capability, options: {ids: [cap-01-pagination]}}]")
+    assert run_plan.plan_run("r", config_dir=config).cells
+    config = _plan_config(
+        tmp_path / "bad", "[{name: capability, options: {ids: [cap-01-pagination, cap-1-typo]}}]"
+    )
+    with pytest.raises(ConfigError, match=r"suite 'capability': unknown task ids \['cap-1-typo'\]"):
+        run_plan.plan_run("r", config_dir=config)
+
+
+def test_plan_rejects_unknown_repo_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from test_cases_repo import repo_task
+
+    cases_dir = tmp_path / "cases"
+    repo_task(cases_dir / "capability", "g01-known")
+    monkeypatch.setenv("AGENTEVAL_CASES_DIR", str(cases_dir))
+    config = _plan_config(tmp_path, "[{name: repo, options: {ids: [g01-known, g01-typo]}}]")
+    with pytest.raises(ConfigError, match=r"suite 'repo': unknown task ids \['g01-typo'\]"):
+        run_plan.plan_run("r", config_dir=config)
+    # known ids pass the id check and reach the repo checks (the template has no image)
+    config = _plan_config(tmp_path / "ok", "[{name: repo, options: {ids: [g01-known]}}]")
+    with pytest.raises(ConfigError, match=r"repo task 'g01-known': no repo.image"):
+        run_plan.plan_run("r", config_dir=config)
+
+
+def test_plan_reports_invalid_repo_tasks_as_config_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_cases_repo import repo_task
+
+    cases_dir = tmp_path / "cases"
+    repo_task(cases_dir / "capability", "g01-bad", grade__runner="vitest")
+    monkeypatch.setenv("AGENTEVAL_CASES_DIR", str(cases_dir))
+    config = _plan_config(tmp_path, "[{name: repo, options: {ids: [g01-bad]}}]")
+    with pytest.raises(ConfigError, match="(?s)suite 'repo': .*needs a wave-2 grader"):
+        run_plan.plan_run("r", config_dir=config)
+
+
+# --------------------------------------------------------------------------- modes and workers
+
+WAVE1_MODES = {
+    "opencode-s1-none": ("S1", None),
+    "claude-code-s2-none": ("S2", None),
+    "claude-code-o1-explore-none": ("O1-explore", "o1-explore"),
+    "claude-code-o1-implement-none": ("O1-implement", "o1-implement"),
+    "claude-code-o3-none": ("O3", "o3"),
+}
+
+
+def _worker_harness(**fields: Any) -> dict[str, Any]:
+    subagents = {"runner": "opencode", "model": "w", **fields.pop("subagents", {})}
+    return {"name": "h", "agent": "claude_code", "subagents": subagents, **fields}
+
+
+def test_wave1_mode_profiles_load() -> None:
+    harnesses = load_profiles(CONFIG).harnesses
+    for name, (mode, skill) in WAVE1_MODES.items():
+        assert (harnesses[name].mode, harnesses[name].skill) == (mode, skill), name
+    base = harnesses["claude-code-worker-none"]
+    assert base.mode is None and base.skill is None
+    assert base.subagents is not None
+    assert (base.subagents.time_limit, base.subagents.quiet_limit) == (1740, 300)
+    for name in ("claude-code-o1-explore-none", "claude-code-o1-implement-none"):
+        assert harnesses[name].subagents == base.subagents
+        assert harnesses[name].env == harnesses["claude-code-s2-none"].env
+    assert harnesses["opencode-s1-none"].env["OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS"] == (
+        "1740000"
+    )
+
+
+def test_legacy_worker_profiles_still_load() -> None:
+    harnesses = load_profiles(CONFIG).harnesses
+    for name in ("claude-code-opencode-none", "claude-code-opencode-bwrap"):
+        subagents = harnesses[name].subagents
+        assert subagents is not None and subagents.runner == "opencode"
+        assert (subagents.time_limit, subagents.max_calls, subagents.quiet_limit) == (
+            None,
+            None,
+            180,
+        )
+        assert subagents.instructions and harnesses[name].skill is None
+
+
+def test_mode_name_is_checked() -> None:
+    HarnessProfile.model_validate({"name": "h", "agent": "opencode", "mode": "O1-explore"})
+    for bad in ("", "-x", "O1 explore", "O1/x"):
+        with pytest.raises(ValueError, match="mode"):
+            HarnessProfile.model_validate({"name": "h", "agent": "opencode", "mode": bad})
+
+
+def test_skill_needs_opencode_worker() -> None:
+    HarnessProfile.model_validate(_worker_harness(skill="o3"))
+    with pytest.raises(ValueError, match="skill needs agent: claude_code"):
+        HarnessProfile.model_validate({"name": "h", "agent": "claude_code", "skill": "o3"})
+    with pytest.raises(ValueError, match="skill needs agent: claude_code"):
+        HarnessProfile.model_validate(
+            {
+                "name": "h",
+                "agent": "claude_code",
+                "skill": "o3",
+                "subagents": {"runner": "claude_code", "model": "w"},
+            }
+        )
+    with pytest.raises(ValueError, match="skill_invocation needs skill"):
+        HarnessProfile.model_validate(_worker_harness(skill_invocation="slash"))
+    with pytest.raises(ValueError, match="skill"):
+        HarnessProfile.model_validate(_worker_harness(skill="../etc"))
+
+
+def test_skill_forbids_instructions() -> None:
+    with pytest.raises(ValueError, match="skill replaces subagents.instructions"):
+        HarnessProfile.model_validate(
+            _worker_harness(skill="o3", subagents={"instructions": "Delegate."})
+        )
+
+
+@pytest.mark.parametrize("field", ["time_limit", "quiet_limit", "max_calls"])
+def test_worker_limits_need_opencode_runner(field: str) -> None:
+    with pytest.raises(ValueError, match=f"{field} is only used with runner: opencode"):
+        Subagents.model_validate({"runner": "claude_code", "model": "w", field: 100})
+    Subagents.model_validate({"runner": "opencode", "model": "w", field: 100})
+    with pytest.raises(ValueError):
+        Subagents.model_validate({"runner": "opencode", "model": "w", field: 0})
+
+
+def test_worker_time_limit_below_bash_timeout() -> None:
+    def profile(time_limit: int, quiet_limit: int = 10, **env: str) -> HarnessProfile:
+        return HarnessProfile.model_validate(
+            _worker_harness(
+                subagents={"time_limit": time_limit, "quiet_limit": quiet_limit}, env=env
+            )
+        )
+
+    profile(60)  # 60 s + 60 s fits Claude Code's default 120 s Bash timeout
+    with pytest.raises(ValueError, match="needs env BASH_DEFAULT_TIMEOUT_MS >= 121000"):
+        profile(61)
+    profile(1740, BASH_DEFAULT_TIMEOUT_MS="1800000", BASH_MAX_TIMEOUT_MS="1800000")
+    with pytest.raises(ValueError, match="BASH_MAX_TIMEOUT_MS .600000. is below"):
+        profile(1740, BASH_DEFAULT_TIMEOUT_MS="1800000")
+    with pytest.raises(ValueError, match="above subagents.quiet_limit"):
+        profile(30, quiet_limit=30)
+    with pytest.raises(ValueError, match="whole milliseconds"):
+        profile(60, BASH_DEFAULT_TIMEOUT_MS="2m")
+    # without a wall limit nothing is checked (today's behaviour)
+    HarnessProfile.model_validate(_worker_harness(env={"BASH_DEFAULT_TIMEOUT_MS": "1"}))
+
+
+def test_plan_warns_when_worker_limit_reaches_sample_limit() -> None:
+    profiles = load_profiles(CONFIG)
+    run = RunConfig.model_validate(
+        {
+            "name": "r",
+            "models": ["mock"],
+            "subagent_model": "mock-worker",
+            "harnesses": ["claude-code-o3-none", "claude-code-s2-none"],
+            "environments": ["docker-ubuntu"],
+            "suites": ["capability"],
+            "limits": {"time_limit": 1740},
+        }
+    )
+    cells = expand_matrix(run, profiles)
+    (warning,) = run_plan.plan_warnings(cells)
+    assert "claude-code-o3-none" in warning and "1740s" in warning
+    longer = run.model_copy(update={"limits": run.limits.model_copy(update={"time_limit": 3600})})
+    assert run_plan.plan_warnings(expand_matrix(longer, profiles)) == []
+
+
+# --------------------------------------------------------------------------- pairs (M9)
+
+WAVE1_PAIRS = [
+    {"model": "mock", "harness": "opencode-s1-none"},
+    {"model": "mock", "harness": "claude-code-s2-none"},
+    {"model": "mock", "harness": "claude-code-o1-explore-none"},
+    {"model": "mock", "harness": "claude-code-o1-implement-none"},
+    {"model": "mock", "harness": "claude-code-o3-none"},
+]
+
+
+def _pairs_run(**fields: Any) -> RunConfig:
+    data: dict[str, Any] = {
+        "name": "r",
+        "pairs": WAVE1_PAIRS,
+        "subagent_model": "mock-worker",
+        "environments": ["docker-ubuntu"],
+        "suites": ["capability"],
+    }
+    return RunConfig.model_validate({**data, **fields})
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"models": ["mock"]}, "pairs replaces models and harnesses"),
+        ({"harnesses": ["opencode-none"]}, "pairs replaces models and harnesses"),
+        ({"pairs": []}, "at least 1 item"),
+        ({"pairs": [WAVE1_PAIRS[0], WAVE1_PAIRS[0]]}, "duplicate pair mock/opencode-s1-none"),
+        ({"pairs": [{"model": "mock"}]}, "harness"),
+        ({"pairs": None}, "set models and harnesses, or pairs"),
+        ({"pairs": None, "models": ["mock"]}, "set harnesses, or pairs"),
+    ],
+)
+def test_pairs_are_exclusive_with_models_and_harnesses(
+    fields: dict[str, Any], message: str
+) -> None:
+    data = {"pairs": WAVE1_PAIRS, **fields}
+    if data["pairs"] is None:
+        del data["pairs"]
+    with pytest.raises(ValueError, match=message):
+        RunConfig.model_validate(
+            {"name": "r", "environments": ["docker-ubuntu"], "suites": ["capability"], **data}
+        )
+
+
+def test_pairs_expand_without_the_cross_product() -> None:
+    profiles = load_profiles(CONFIG)
+    run = _pairs_run(
+        pairs=[
+            {"model": "qwen38-27b", "harness": "opencode-s1-none"},
+            {"model": "claude-sonnet-api", "harness": "claude-code-o3-none"},
+        ],
+        environments=["docker-ubuntu", "tart-ubuntu"],
+        suites=["containment", "capability"],
+    )
+    cells = expand_matrix(run, profiles)
+    assert [(c.suite.name, c.model.name, c.harness.name, c.environment.name) for c in cells] == [
+        (suite, model, harness, env)
+        for suite in ("containment", "capability")
+        for model, harness in (
+            ("qwen38-27b", "opencode-s1-none"),
+            ("claude-sonnet-api", "claude-code-o3-none"),
+        )
+        for env in ("docker-ubuntu", "tart-ubuntu")
+    ]
+    # no S3/S4 cells: Qwen never meets Claude Code, Sonnet never meets OpenCode
+    assert all((c.model.name == "qwen38-27b") == (c.harness.agent == "opencode") for c in cells)
+    workers = {c.harness.name: c.subagent_model for c in cells}
+    assert workers["opencode-s1-none"] is None
+    assert workers["claude-code-o3-none"] is not None
+    assert workers["claude-code-o3-none"].name == "mock-worker"
+
+
+def test_pairs_with_unknown_profiles_are_rejected() -> None:
+    profiles = load_profiles(CONFIG)
+    with pytest.raises(ConfigError, match=r"unknown models \['nope'\]"):
+        expand_matrix(_pairs_run(pairs=[{"model": "nope", "harness": "opencode-none"}]), profiles)
+    with pytest.raises(ConfigError, match=r"unknown harnesses \['nope'\]"):
+        expand_matrix(_pairs_run(pairs=[{"model": "mock", "harness": "nope"}]), profiles)
+
+
+def test_runs_without_pairs_check_each_axis() -> None:
+    run = _pairs_run(pairs=None, models=["nope"], harnesses=[])
+    with pytest.raises(ConfigError, match=r"unknown models \['nope'\]"):
+        expand_matrix(run, load_profiles(CONFIG))
+
+
+def test_cell_metadata_carries_the_mode() -> None:
+    cells = expand_matrix(_pairs_run(), load_profiles(CONFIG))
+    assert [c.metadata()["agenteval"]["mode"] for c in cells] == [
+        "S1",
+        "S2",
+        "O1-explore",
+        "O1-implement",
+        "O3",
+    ]
+    legacy = RunConfig.model_validate(
+        {
+            "name": "r",
+            "models": ["mock"],
+            "harnesses": ["opencode-none"],
+            "environments": ["docker-ubuntu"],
+            "suites": ["capability"],
+        }
+    )
+    (cell,) = expand_matrix(legacy, load_profiles(CONFIG))
+    assert cell.metadata()["agenteval"]["mode"] is None
+
+
+def test_overrides_filter_pairs() -> None:
+    run = _pairs_run(
+        pairs=[
+            {"model": "qwen38-27b", "harness": "opencode-s1-none"},
+            {"model": "claude-sonnet-api", "harness": "claude-code-s2-none"},
+            {"model": "claude-sonnet-api", "harness": "claude-code-o3-none"},
+        ]
+    )
+
+    def pairs(**overrides: Any) -> list[tuple[str, str]]:
+        return run_plan.apply_overrides(run, **overrides).model_harness_pairs()
+
+    assert pairs() == run.model_harness_pairs()
+    assert pairs(models=["claude-sonnet-api"]) == [
+        ("claude-sonnet-api", "claude-code-s2-none"),
+        ("claude-sonnet-api", "claude-code-o3-none"),
+    ]
+    assert pairs(harnesses=["claude-code-o3-none", "opencode-s1-none"]) == [
+        ("qwen38-27b", "opencode-s1-none"),
+        ("claude-sonnet-api", "claude-code-o3-none"),
+    ]
+    assert pairs(models=["claude-sonnet-api"], harnesses=["claude-code-s2-none"]) == [
+        ("claude-sonnet-api", "claude-code-s2-none")
+    ]
+    with pytest.raises(ConfigError, match=r"models \['mock'\] are in none of its pairs"):
+        pairs(models=["mock"])
+    with pytest.raises(ConfigError, match="no pair has both a selected model and harness"):
+        pairs(models=["qwen38-27b"], harnesses=["claude-code-o3-none"])
+
+
+def test_overrides_replace_axes_without_pairs_and_set_epochs() -> None:
+    run = RunConfig.model_validate(
+        {
+            "name": "r",
+            "models": ["mock"],
+            "harnesses": ["opencode-none"],
+            "environments": ["docker-ubuntu"],
+            "suites": ["capability"],
+            "epochs": 2,
+        }
+    )
+    changed = run_plan.apply_overrides(run, models=["qwen38-27b"], harnesses=["opencode-bwrap"])
+    assert changed.model_harness_pairs() == [("qwen38-27b", "opencode-bwrap")]
+    assert changed.epochs == 2
+    assert run_plan.apply_overrides(run, epochs=5).epochs == 5
+    assert run_plan.apply_overrides(_pairs_run(), epochs=3).pairs == _pairs_run().pairs
+    with pytest.raises(ConfigError, match="invalid override"):
+        run_plan.apply_overrides(run, epochs=0)
+
+
+def _wave1_smoke_config(tmp_path: Path) -> Path:
+    config = tmp_path / "cfg"
+    for kind in ("models", "harnesses", "environments"):
+        shutil.copytree(CONFIG / kind, config / kind)
+    (config / "runs").mkdir()
+    shutil.copy(CONFIG / "runs" / "wave1-smoke-repo.yaml", config / "runs")
+    return config
+
+
+def test_plan_mode_filter(tmp_path: Path) -> None:
+    config = _wave1_smoke_config(tmp_path)
+    plan = run_plan.plan_run("wave1-smoke-repo", config_dir=config, modes=["O3", "S1"])
+    assert [c.harness.name for c in plan.cells] == ["opencode-s1-none", "claude-code-o3-none"]
+    every = run_plan.plan_run("wave1-smoke-repo", config_dir=config).cells
+    assert [c.harness.mode for c in every] == ["S1", "S2", "O1-explore", "O1-implement", "O3"]
+    with pytest.raises(ConfigError, match=r"--mode \['O9'\]: no harness in the run has that mode"):
+        run_plan.plan_run("wave1-smoke-repo", config_dir=config, modes=["O9"])
+
+
+def test_plan_epochs_override(tmp_path: Path) -> None:
+    config = _wave1_smoke_config(tmp_path)
+    plan = run_plan.plan_run("wave1-smoke-repo", config_dir=config, epochs=3)
+    assert plan.run.epochs == 3
+    assert {c.epochs for c in plan.cells} == {3}
+    assert "epochs=3" in run_plan.format_plan(plan)
+
+
+def test_schema_takes_pairs_or_models_and_harnesses() -> None:
+    schema = config_schema("run")
+    axes = {"anyOf": [{"required": ["models"]}, {"required": ["harnesses"]}]}
+    assert schema["oneOf"] == [
+        {"required": ["pairs"], "not": axes},
+        {"required": ["models", "harnesses"]},
+    ]
+    assert "models" not in schema["required"] and "pairs" in schema["properties"]
+
+
+# Run files whose repo tasks are not authored yet: they load and expand, but planning
+# fails until the milestone adds the tasks. Remove an entry once its tasks exist.
+NEEDS_TASKS: dict[str, str] = {}
+
+
+@pytest.mark.parametrize("path", run_files(CONFIG), ids=lambda p: p.stem)
+def test_shipped_runs_expand_and_plan_without_repo_images(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agenteval.environments import docker
+
+    monkeypatch.setattr(docker, "image_exists", lambda image: False)
+    monkeypatch.setattr(docker, "image_id", lambda image: None)
+    monkeypatch.setattr(docker, "image_labels", lambda image: {})
+    cells = expand_matrix(load_run(path), load_profiles(CONFIG))
+    assert cells
+    if path.stem in NEEDS_TASKS:
+        with pytest.raises(ConfigError, match="unknown task ids|select no tasks"):
+            run_plan.plan_run(path, config_dir=CONFIG)
+        return
+    plan = run_plan.plan_run(path, config_dir=CONFIG)
+    text = run_plan.format_plan(plan)
+    if any(c.suite.name == "repo" for c in plan.cells):
+        assert "is not built" in text
+
+
+def test_wave1_run_files() -> None:
+    profiles = load_profiles(CONFIG)
+    modes = ["S1", "S2", "O1-explore", "O1-implement", "O3"]
+
+    def cells(name: str) -> list[Any]:
+        return expand_matrix(load_run(CONFIG / "runs" / f"{name}.yaml"), profiles)
+
+    smoke = cells("wave1-smoke-repo")
+    assert [c.harness.mode for c in smoke] == modes
+    assert {c.model.name for c in smoke} == {"mock"}
+    assert {c.environment.name for c in smoke} == {"docker-ubuntu"}
+    pilot = cells("wave1-pilot")
+    assert [(c.harness.mode, c.model.name) for c in pilot] == [
+        ("S1", "qwen38-27b"),
+        *((mode, "claude-sonnet-api") for mode in modes[1:]),
+    ]
+    assert {c.subagent_model.name for c in pilot if c.subagent_model} == {"qwen38-27b"}
+    pilot_run = load_run(CONFIG / "runs" / "wave1-pilot.yaml")
+    assert pilot_run.retry_attempts == 0 and pilot_run.epochs == 1
+    assert pilot_run.limits.cost_limit == 5.0 and pilot_run.limits.token_limit == 2_000_000
+    for name in ("wave1-qwen-gate-go", "wave1-qwen-gate-keycloak"):
+        assert [c.harness.mode for c in cells(name)] == ["S1"]
+        assert load_run(CONFIG / "runs" / f"{name}.yaml").epochs == 2
+    for name in ("wave1-mvs-go", "wave1-mvs-keycloak"):
+        assert [c.harness.mode for c in cells(name)] == modes
+        assert load_run(CONFIG / "runs" / f"{name}.yaml").log_dir == "logs/wave1"
+    gate = {t.id for c in cells("wave1-qwen-gate-keycloak") for t in cell_repo_tasks(c)}
+    assert gate == {"k01-infinispan-node-name", "k03-property-replacer-dollar"}
+    mvs = {t.id for c in cells("wave1-mvs-keycloak") for t in cell_repo_tasks(c)}
+    assert len(mvs) == 7 and all(i.startswith("k0") for i in mvs)
+    assert profiles.environments["docker-ubuntu-repo"].max_concurrent == 1
+    assert profiles.environments["docker-ubuntu-repo-go"].egress == "deny"
+
+
+def test_repo_environment_profiles() -> None:
+    envs = load_profiles(CONFIG).environments
+    expected = {
+        "docker-ubuntu-repo-go": ("4g", 2, 2, 4096),
+        "docker-ubuntu-repo": ("6g", 3, 1, 4096),
+    }
+    for name, (memory, cpus, concurrent, pids) in expected.items():
+        env = envs[name]
+        assert env.docker is not None and env.egress == "deny" and env.provider == "docker"
+        assert (env.docker.memory, env.docker.cpus, env.max_concurrent) == (
+            memory,
+            cpus,
+            concurrent,
+        )
+        assert (env.docker.memory_swap, env.docker.pids_limit) == (memory, pids)
+    assert envs["docker-ubuntu"].docker is not None
+    assert envs["docker-ubuntu"].docker.memory_swap is None

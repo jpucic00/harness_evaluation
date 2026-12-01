@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../schema/harness.schema.json
+# Wave-1 mode S1: OpenCode alone on the run's model (Qwen), no inner sandbox.
+extends: opencode-none
+description: "S1: OpenCode alone, no inner sandbox"
+mode: S1
+env:
+  # OpenCode's Bash tool waits up to 29 min, so repo builds and test runs can finish.
+  OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: "1740000"

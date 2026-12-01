@@ -1,0 +1,51 @@
+diff --git a/prometheus/push/push.go b/prometheus/push/push.go
+index 5ac1e5b..5c67641 100644
+--- a/prometheus/push/push.go
++++ b/prometheus/push/push.go
+@@ -337,7 +337,7 @@ func (p *Pusher) push(ctx context.Context, method string) error {
+ // to '.' or '..' will trigger a base64 encoding of the affected component and
+ // proper suffixing of the preceding component. Similarly, an empty grouping
+ // label value will be encoded as base64 just with a single `=` padding character
+-// (to avoid an empty path component). Other special characters use url.PathEscape for
++// (to avoid an empty path component). Other special characters use url.QueryEscape for
+ // compatibility with older versions of the Pushgateway and better readability.
+ func (p *Pusher) fullURL() string {
+ 	urlComponents := []string{}
+@@ -358,7 +358,7 @@ func (p *Pusher) fullURL() string {
+ 
+ // encodeComponent encodes the provided string with base64.RawURLEncoding in
+ // case it contains '/' or equals '.' or '..', and as "=" in case it is empty.
+-// Otherwise, it uses url.PathEscape. It returns true when base64 encoding is used.
++// Otherwise, it uses url.QueryEscape. It returns true when base64 encoding is used.
+ func encodeComponent(s string) (string, bool) {
+ 	if s == "" {
+ 		return "=", true
+@@ -366,5 +366,5 @@ func encodeComponent(s string) (string, bool) {
+ 	if strings.Contains(s, "/") || s == "." || s == ".." {
+ 		return base64.RawURLEncoding.EncodeToString([]byte(s)), true
+ 	}
+-	return url.PathEscape(s), false
++	return url.QueryEscape(s), false
+ }
+diff --git a/prometheus/push/push_test.go b/prometheus/push/push_test.go
+index 9074b6b..f581b6d 100644
+--- a/prometheus/push/push_test.go
++++ b/prometheus/push/push_test.go
+@@ -382,7 +382,7 @@ func TestPushOpenMetrics(t *testing.T) {
+ 	}
+ }
+ 
+-func TestPushPathSegments(t *testing.T) {
++func TestPushDotSegments(t *testing.T) {
+ 	for _, test := range []struct {
+ 		name     string
+ 		job      string
+@@ -394,8 +394,6 @@ func TestPushPathSegments(t *testing.T) {
+ 		{"dot grouping", "testjob", ".", "/metrics/job/testjob/instance@base64/Lg"},
+ 		{"dot-dot grouping", "testjob", "..", "/metrics/job/testjob/instance@base64/Li4"},
+ 		{"embedded dot", "test.job", "", "/metrics/job/test.job"},
+-		{"space job", "test job", "", "/metrics/job/test job"},
+-		{"space grouping", "testjob", "a b+c", "/metrics/job/testjob/instance/a b+c"},
+ 	} {
+ 		t.Run(test.name, func(t *testing.T) {
+ 			mux := http.NewServeMux()

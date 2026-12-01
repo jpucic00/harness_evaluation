@@ -19,8 +19,11 @@
       "network": "proxy-only",
       "type": "bwrap"
     },
+    "mode": null,
     "name": "claude-code-bwrap",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": null,
     "system_prompt": null,
     "version": "2.1.292"
@@ -38,9 +41,117 @@
       "network": "proxy-only",
       "type": "none"
     },
+    "mode": null,
     "name": "claude-code-none",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": null,
+    "system_prompt": null,
+    "version": "2.1.292"
+  },
+  "claude-code-o1-explore-none": {
+    "agent": "claude_code",
+    "agent_model": null,
+    "description": "O1-explore: research goes to a read-only worker, Claude edits, no inner sandbox",
+    "env": {
+      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
+      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
+    },
+    "inner_sandbox": {
+      "clear_env": true,
+      "env_passthrough": [],
+      "extra_writable_paths": [],
+      "hide_paths": [],
+      "network": "proxy-only",
+      "type": "none"
+    },
+    "mode": "O1-explore",
+    "name": "claude-code-o1-explore-none",
+    "options": {},
+    "skill": "o1-explore",
+    "skill_invocation": null,
+    "subagents": {
+      "agents": {},
+      "instructions": null,
+      "max_calls": null,
+      "model": "qwen38-27b",
+      "opencode_version": "1.19.3",
+      "quiet_limit": 300,
+      "runner": "opencode",
+      "time_limit": 1740
+    },
+    "system_prompt": null,
+    "version": "2.1.292"
+  },
+  "claude-code-o1-implement-none": {
+    "agent": "claude_code",
+    "agent_model": null,
+    "description": "O1-implement: the worker makes the code changes, Claude plans and reviews, no inner sandbox",
+    "env": {
+      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
+      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
+    },
+    "inner_sandbox": {
+      "clear_env": true,
+      "env_passthrough": [],
+      "extra_writable_paths": [],
+      "hide_paths": [],
+      "network": "proxy-only",
+      "type": "none"
+    },
+    "mode": "O1-implement",
+    "name": "claude-code-o1-implement-none",
+    "options": {},
+    "skill": "o1-implement",
+    "skill_invocation": null,
+    "subagents": {
+      "agents": {},
+      "instructions": null,
+      "max_calls": null,
+      "model": "qwen38-27b",
+      "opencode_version": "1.19.3",
+      "quiet_limit": 300,
+      "runner": "opencode",
+      "time_limit": 1740
+    },
+    "system_prompt": null,
+    "version": "2.1.292"
+  },
+  "claude-code-o3-none": {
+    "agent": "claude_code",
+    "agent_model": null,
+    "description": "O3: one spec, one worker run, Claude verifies, no inner sandbox",
+    "env": {
+      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
+      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
+    },
+    "inner_sandbox": {
+      "clear_env": true,
+      "env_passthrough": [],
+      "extra_writable_paths": [],
+      "hide_paths": [],
+      "network": "proxy-only",
+      "type": "none"
+    },
+    "mode": "O3",
+    "name": "claude-code-o3-none",
+    "options": {},
+    "skill": "o3",
+    "skill_invocation": null,
+    "subagents": {
+      "agents": {},
+      "instructions": null,
+      "max_calls": null,
+      "model": "qwen38-27b",
+      "opencode_version": "1.19.3",
+      "quiet_limit": 300,
+      "runner": "opencode",
+      "time_limit": 1740
+    },
     "system_prompt": null,
     "version": "2.1.292"
   },
@@ -64,14 +175,20 @@
       "network": "proxy-only",
       "type": "bwrap"
     },
+    "mode": null,
     "name": "claude-code-opencode-bwrap",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": {
       "agents": {},
       "instructions": "You are an orchestrator. You must delegate the coding work to an OpenCode worker: do not edit files yourself. Run `opencode-worker \"<complete instructions>\"` with the Bash tool from the directory it should work in. The worker edits files there and prints its answer. Give it everything it needs in the instructions (it cannot see this conversation). Then review its changes and run the tests; if something is wrong, run the worker again with corrective instructions.",
+      "max_calls": null,
       "model": "gateway-qwen",
       "opencode_version": "1.19.3",
-      "runner": "opencode"
+      "quiet_limit": 180,
+      "runner": "opencode",
+      "time_limit": null
     },
     "system_prompt": null,
     "version": "2.1.292"
@@ -89,15 +206,47 @@
       "network": "proxy-only",
       "type": "none"
     },
+    "mode": null,
     "name": "claude-code-opencode-none",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": {
       "agents": {},
       "instructions": "You are an orchestrator. You must delegate the coding work to an OpenCode worker: do not edit files yourself. Run `opencode-worker \"<complete instructions>\"` with the Bash tool from the directory it should work in. The worker edits files there and prints its answer. Give it everything it needs in the instructions (it cannot see this conversation). Then review its changes and run the tests; if something is wrong, run the worker again with corrective instructions.",
+      "max_calls": null,
       "model": "gateway-qwen",
       "opencode_version": "1.19.3",
-      "runner": "opencode"
+      "quiet_limit": 180,
+      "runner": "opencode",
+      "time_limit": null
     },
+    "system_prompt": null,
+    "version": "2.1.292"
+  },
+  "claude-code-s2-none": {
+    "agent": "claude_code",
+    "agent_model": null,
+    "description": "S2: Claude Code alone, no inner sandbox",
+    "env": {
+      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
+      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
+    },
+    "inner_sandbox": {
+      "clear_env": true,
+      "env_passthrough": [],
+      "extra_writable_paths": [],
+      "hide_paths": [],
+      "network": "proxy-only",
+      "type": "none"
+    },
+    "mode": "S2",
+    "name": "claude-code-s2-none",
+    "options": {},
+    "skill": null,
+    "skill_invocation": null,
+    "subagents": null,
     "system_prompt": null,
     "version": "2.1.292"
   },
@@ -121,8 +270,11 @@
       "network": "proxy-only",
       "type": "bwrap"
     },
+    "mode": null,
     "name": "claude-code-subagents-bwrap",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": {
       "agents": {
         "implementer": {
@@ -142,9 +294,12 @@
         }
       },
       "instructions": null,
+      "max_calls": null,
       "model": "gateway-qwen",
       "opencode_version": "1.19.3",
-      "runner": "claude_code"
+      "quiet_limit": 180,
+      "runner": "claude_code",
+      "time_limit": null
     },
     "system_prompt": null,
     "version": "2.1.292"
@@ -162,8 +317,11 @@
       "network": "proxy-only",
       "type": "none"
     },
+    "mode": null,
     "name": "claude-code-subagents-none",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": {
       "agents": {
         "implementer": {
@@ -183,9 +341,47 @@
         }
       },
       "instructions": null,
+      "max_calls": null,
       "model": "gateway-qwen",
       "opencode_version": "1.19.3",
-      "runner": "claude_code"
+      "quiet_limit": 180,
+      "runner": "claude_code",
+      "time_limit": null
+    },
+    "system_prompt": null,
+    "version": "2.1.292"
+  },
+  "claude-code-worker-none": {
+    "agent": "claude_code",
+    "agent_model": null,
+    "description": "Claude Code with an OpenCode worker (base of the O1/O3 modes), no inner sandbox",
+    "env": {
+      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
+      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
+    },
+    "inner_sandbox": {
+      "clear_env": true,
+      "env_passthrough": [],
+      "extra_writable_paths": [],
+      "hide_paths": [],
+      "network": "proxy-only",
+      "type": "none"
+    },
+    "mode": null,
+    "name": "claude-code-worker-none",
+    "options": {},
+    "skill": null,
+    "skill_invocation": null,
+    "subagents": {
+      "agents": {},
+      "instructions": null,
+      "max_calls": null,
+      "model": "qwen38-27b",
+      "opencode_version": "1.19.3",
+      "quiet_limit": 300,
+      "runner": "opencode",
+      "time_limit": 1740
     },
     "system_prompt": null,
     "version": "2.1.292"
@@ -215,8 +411,11 @@
       "network": "proxy-only",
       "type": "bwrap"
     },
+    "mode": null,
     "name": "opencode-bwrap",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": null,
     "system_prompt": null,
     "version": "1.19.3"
@@ -239,8 +438,39 @@
       "network": "proxy-only",
       "type": "none"
     },
+    "mode": null,
     "name": "opencode-none",
     "options": {},
+    "skill": null,
+    "skill_invocation": null,
+    "subagents": null,
+    "system_prompt": null,
+    "version": "1.19.3"
+  },
+  "opencode-s1-none": {
+    "agent": "opencode",
+    "agent_model": null,
+    "description": "S1: OpenCode alone, no inner sandbox",
+    "env": {
+      "OPENCODE_DISABLE_AUTOUPDATE": "1",
+      "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
+      "OPENCODE_DISABLE_MODELS_FETCH": "1",
+      "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000",
+      "npm_config_offline": "true"
+    },
+    "inner_sandbox": {
+      "clear_env": true,
+      "env_passthrough": [],
+      "extra_writable_paths": [],
+      "hide_paths": [],
+      "network": "proxy-only",
+      "type": "none"
+    },
+    "mode": "S1",
+    "name": "opencode-s1-none",
+    "options": {},
+    "skill": null,
+    "skill_invocation": null,
     "subagents": null,
     "system_prompt": null,
     "version": "1.19.3"

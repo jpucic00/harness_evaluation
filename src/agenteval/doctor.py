@@ -16,6 +16,8 @@ from pathlib import Path
 from agenteval.config import (
     ConfigError,
     EnvironmentProfile,
+    MatrixCell,
+    ModelProfile,
     ProfileSet,
     expand_matrix,
     load_profiles,
@@ -31,7 +33,7 @@ from agenteval.environments.base import (
     run_command,
 )
 from agenteval.profiles import run_files, table
-from agenteval.run.plan import load_dotenv_file
+from agenteval.run.plan import load_dotenv_file, resolve_run_file
 
 __all__ = ["DoctorCheck", "Status", "doctor", "format_checks"]
 
@@ -111,7 +113,7 @@ def _environment_checks(
     return checks
 
 
-def _env_var_checks(profiles: ProfileSet) -> list[DoctorCheck]:
+def _env_var_checks(models: Sequence[ModelProfile], problem: Status) -> list[DoctorCheck]:
     """``.env`` and each model's required variables, by name only."""
     checks: list[DoctorCheck] = []
     dotenv = load_dotenv_file()
@@ -119,23 +121,70 @@ def _env_var_checks(profiles: ProfileSet) -> list[DoctorCheck]:
         checks.append(
             DoctorCheck(".env", "ok", f"loaded {dotenv} (shell variables take precedence)")
         )
-    for model in profiles.models.values():
+    for model in models:
         for var in model.required_env:
             unset = var in missing_env([model])
             checks.append(
                 DoctorCheck(
                     f"env var {var}",
-                    "warn" if unset else "ok",
+                    problem if unset else "ok",
                     f"{'not set' if unset else 'set'} (model {model.name})",
                 )
             )
     return checks
 
 
+def _run_models(cells: Sequence[MatrixCell]) -> list[ModelProfile]:
+    """The cells' models and subagent models, each once."""
+    models: dict[str, ModelProfile] = {}
+    for cell in cells:
+        for model in (cell.model, cell.subagent_model):
+            if model is not None:
+                models.setdefault(model.name, model)
+    return list(models.values())
+
+
+def _repo_image_checks(cells: Sequence[MatrixCell], runner: CommandRunner) -> list[DoctorCheck]:
+    """Whether each selected repo task's image is built (a warning: ``run`` refuses to
+    start without it, ``--dry-run`` only warns)."""
+    if not any(cell.suite.name == "repo" for cell in cells):
+        return []
+    from agenteval.suites.repo import cell_repo_tasks, task_image  # loads inspect_ai
+
+    images: dict[str, str] = {}
+    try:
+        for cell in cells:
+            if cell.suite.name == "repo":
+                tasks = cell_repo_tasks(cell)
+                if not tasks:
+                    raise ConfigError(f"{cell.task_name}: the repo suite options select no tasks")
+                for task in tasks:
+                    images.setdefault(task.id, task_image(task))
+    except ValueError as ex:  # ConfigError, or a malformed task.yaml
+        return [DoctorCheck("repo tasks", "fail", str(ex))]
+    checks: list[DoctorCheck] = []
+    for task_id, image in images.items():
+        rc, _ = runner(["docker", "image", "inspect", "--format", "{{.Id}}", image], 20)
+        checks.append(
+            DoctorCheck(
+                f"repo image {task_id}",
+                "ok" if rc == 0 else "warn",
+                f"{image} " + ("present" if rc == 0 else "not built"),
+            )
+        )
+    return checks
+
+
 def doctor(
-    config_dir: Path, env_name: str | None = None, *, runner: CommandRunner = run_command
+    config_dir: Path,
+    env_name: str | None = None,
+    *,
+    run_file: str | None = None,
+    runner: CommandRunner = run_command,
 ) -> list[DoctorCheck]:
-    """Check the host. Problems with the selected ``--env`` are failures, others warnings.
+    """Check the host. Problems with the selected ``--env`` or ``--run`` are failures,
+    others warnings. ``run_file`` narrows the environment and env var checks to that
+    run's and adds its repo task images.
 
     Required env vars are reported by name only; their values are never read out.
     """
@@ -154,6 +203,13 @@ def doctor(
         )
     )
     checks += _run_checks(config_dir, profiles)
+    cells: list[MatrixCell] | None = None
+    if run_file is not None:
+        try:
+            cells = expand_matrix(load_run(resolve_run_file(run_file, config_dir)), profiles)
+        except ConfigError as ex:
+            checks.append(DoctorCheck(f"run {run_file}", "fail", str(ex)))
+            return checks
 
     if env_name is not None:
         if env_name not in profiles.environments:
@@ -166,11 +222,17 @@ def doctor(
             )
             return checks
         environments = [profiles.environments[env_name]]
+    elif cells is not None:
+        environments = list({c.environment.name: c.environment for c in cells}.values())
     else:
         environments = list(profiles.environments.values())
-    problem: Status = "fail" if env_name is not None else "warn"
+    problem: Status = "fail" if env_name is not None or cells is not None else "warn"
     checks += _environment_checks(environments, profiles, runner, problem)
-    checks += _env_var_checks(profiles)
+    if cells is None:
+        checks += _env_var_checks(list(profiles.models.values()), "warn")
+    else:
+        checks += _env_var_checks(_run_models(cells), "fail")
+        checks += _repo_image_checks(cells, runner)
     return checks
 
 

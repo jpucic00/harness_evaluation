@@ -39,6 +39,12 @@ inspect_model: mockllm/model
 #   input_cache_read: 0.05
 #   input_cache_write: 0.30
 
+# Report only: notional rates by scenario name, for the report's price switch (e.g. what
+# a self-hosted model would cost). Same keys as pricing. Default: {}.
+# price_scenarios:
+#   qwen-low: {input: 0.10, output: 0.40}
+#   qwen-high: {input: 0.50, output: 2.00}
+
 # Host env vars that must be set before a run starts (checked by name only). Default: [].
 # required_env: [OPENROUTER_API_KEY]
 

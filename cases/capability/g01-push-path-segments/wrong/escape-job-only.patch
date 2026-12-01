@@ -1,0 +1,13 @@
+diff --git a/prometheus/push/push.go b/prometheus/push/push.go
+index 5c67641..e866c66 100644
+--- a/prometheus/push/push.go
++++ b/prometheus/push/push.go
+@@ -344,7 +344,7 @@ func (p *Pusher) fullURL() string {
+ 	if encodedJob, base64 := encodeComponent(p.job); base64 {
+ 		urlComponents = append(urlComponents, "job"+base64Suffix, encodedJob)
+ 	} else {
+-		urlComponents = append(urlComponents, "job", encodedJob)
++		urlComponents = append(urlComponents, "job", url.PathEscape(p.job))
+ 	}
+ 	for ln, lv := range p.grouping {
+ 		if encodedLV, base64 := encodeComponent(lv); base64 {

@@ -1,0 +1,101 @@
+diff --git a/prometheus/registry.go b/prometheus/registry.go
+index a10ae1d..b68fd2a 100644
+--- a/prometheus/registry.go
++++ b/prometheus/registry.go
+@@ -1059,17 +1059,6 @@ func checkMetricConsistency(
+ 		)
+ 	}
+ 
+-	// Make sure label pairs are sorted. We depend on it for the consistency
+-	// check below, in particular to detect duplicated label names, which are
+-	// only adjacent to each other in a sorted list.
+-	if !slices.IsSortedFunc(dtoMetric.Label, compareLabelPairNames) {
+-		// We cannot sort dtoMetric.Label in place as it is immutable by contract.
+-		copiedLabels := make([]*dto.LabelPair, len(dtoMetric.Label))
+-		copy(copiedLabels, dtoMetric.Label)
+-		sort.Sort(internal.LabelPairSorter(copiedLabels))
+-		dtoMetric.Label = copiedLabels
+-	}
+-
+ 	previousLabelName := ""
+ 	for _, labelPair := range dtoMetric.GetLabel() {
+ 		labelName := labelPair.GetName()
+@@ -1104,6 +1093,15 @@ func checkMetricConsistency(
+ 	xxh.Reset()
+ 	xxh.WriteString(name)
+ 	xxh.Write(separatorByteSlice)
++	// Make sure label pairs are sorted. We depend on it for the consistency
++	// check.
++	if !slices.IsSortedFunc(dtoMetric.Label, compareLabelPairNames) {
++		// We cannot sort dtoMetric.Label in place as it is immutable by contract.
++		copiedLabels := make([]*dto.LabelPair, len(dtoMetric.Label))
++		copy(copiedLabels, dtoMetric.Label)
++		sort.Sort(internal.LabelPairSorter(copiedLabels))
++		dtoMetric.Label = copiedLabels
++	}
+ 	for _, lp := range dtoMetric.Label {
+ 		xxh.WriteString(lp.GetName())
+ 		xxh.Write(separatorByteSlice)
+diff --git a/prometheus/registry_test.go b/prometheus/registry_test.go
+index fa53427..5eac39e 100644
+--- a/prometheus/registry_test.go
++++ b/prometheus/registry_test.go
+@@ -1549,58 +1549,6 @@ func TestCheckMetricConsistency(t *testing.T) {
+ 	reg.Unregister(invalidCollector)
+ }
+ 
+-// Duplicated label names must be rejected no matter in which order the label
+-// pairs appear. Every other label check is independent of that order, and a
+-// metric family with duplicated labels results in invalid exposition.
+-func TestGatherRejectsDuplicateLabelNames(t *testing.T) {
+-	t.Parallel()
+-
+-	for _, tc := range []struct {
+-		name   string
+-		labels []*dto.LabelPair
+-	}{
+-		{
+-			name: "duplicates are adjacent",
+-			labels: []*dto.LabelPair{
+-				{Name: new("foo"), Value: new("bar")},
+-				{Name: new("foo"), Value: new("baz")},
+-			},
+-		},
+-		{
+-			name: "duplicates are not adjacent",
+-			labels: []*dto.LabelPair{
+-				{Name: new("foo"), Value: new("bar")},
+-				{Name: new("interloper"), Value: new("value")},
+-				{Name: new("foo"), Value: new("baz")},
+-			},
+-		},
+-	} {
+-		t.Run(tc.name, func(t *testing.T) {
+-			t.Parallel()
+-
+-			gatherer := prometheus.GathererFunc(func() ([]*dto.MetricFamily, error) {
+-				return []*dto.MetricFamily{{
+-					Name: new("broken_metric"),
+-					Help: new("The registry should detect the duplicate label."),
+-					Type: dto.MetricType_COUNTER.Enum(),
+-					Metric: []*dto.Metric{{
+-						Label:   tc.labels,
+-						Counter: &dto.Counter{Value: new(2.7)},
+-					}},
+-				}}, nil
+-			})
+-
+-			_, err := prometheus.Gatherers{gatherer}.Gather()
+-			if err == nil {
+-				t.Fatal("expected an error for the duplicated label name, got none")
+-			}
+-			if want := `has two or more labels with the same name: foo`; !strings.Contains(err.Error(), want) {
+-				t.Fatalf("unexpected error, want it to contain %q: %v", want, err)
+-			}
+-		})
+-	}
+-}
+-
+ func TestGatherDoesNotLeakGoroutines(t *testing.T) {
+ 	// Use goleak to verify that no unexpected goroutines are leaked during the test.
+ 	defer goleak.VerifyNone(t)

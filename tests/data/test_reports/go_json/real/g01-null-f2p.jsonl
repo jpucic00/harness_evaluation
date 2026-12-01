@@ -1,0 +1,47 @@
+{"Time":"2026-11-30T21:12:06.189491583Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus/push"}
+{"Time":"2026-11-30T21:12:06.191172625Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments"}
+{"Time":"2026-11-30T21:12:06.191236292Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments","Output":"=== RUN   TestPushPathSegments\n"}
+{"Time":"2026-11-30T21:12:06.191277625Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_job"}
+{"Time":"2026-11-30T21:12:06.191301Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_job","Output":"=== RUN   TestPushPathSegments/dot_job\n"}
+{"Time":"2026-11-30T21:12:06.192530167Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_job","Output":"--- PASS: TestPushPathSegments/dot_job (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.1925715Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_job","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.19259675Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_job"}
+{"Time":"2026-11-30T21:12:06.192628208Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_job","Output":"=== RUN   TestPushPathSegments/dot-dot_job\n"}
+{"Time":"2026-11-30T21:12:06.192667833Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_job","Output":"--- PASS: TestPushPathSegments/dot-dot_job (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.192692333Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_job","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.19272Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_grouping"}
+{"Time":"2026-11-30T21:12:06.19274175Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_grouping","Output":"=== RUN   TestPushPathSegments/dot_grouping\n"}
+{"Time":"2026-11-30T21:12:06.192809125Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_grouping","Output":"--- PASS: TestPushPathSegments/dot_grouping (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.19283975Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot_grouping","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.19286175Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_grouping"}
+{"Time":"2026-11-30T21:12:06.192885917Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_grouping","Output":"=== RUN   TestPushPathSegments/dot-dot_grouping\n"}
+{"Time":"2026-11-30T21:12:06.192912458Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_grouping","Output":"--- PASS: TestPushPathSegments/dot-dot_grouping (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.192942042Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/dot-dot_grouping","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.192976292Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/embedded_dot"}
+{"Time":"2026-11-30T21:12:06.192996458Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/embedded_dot","Output":"=== RUN   TestPushPathSegments/embedded_dot\n"}
+{"Time":"2026-11-30T21:12:06.193018958Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/embedded_dot","Output":"--- PASS: TestPushPathSegments/embedded_dot (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.19306425Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/embedded_dot","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.193080667Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_job"}
+{"Time":"2026-11-30T21:12:06.19309825Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_job","Output":"=== RUN   TestPushPathSegments/space_job\n"}
+{"Time":"2026-11-30T21:12:06.193114792Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_job","Output":"    push_path_segments_test.go:50: Path = \"/metrics/job/test+job\", want \"/metrics/job/test job\"\n"}
+{"Time":"2026-11-30T21:12:06.193132792Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_job","Output":"--- FAIL: TestPushPathSegments/space_job (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.193148958Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_job","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.193165667Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_grouping"}
+{"Time":"2026-11-30T21:12:06.193181667Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_grouping","Output":"=== RUN   TestPushPathSegments/space_grouping\n"}
+{"Time":"2026-11-30T21:12:06.193199375Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_grouping","Output":"    push_path_segments_test.go:50: Path = \"/metrics/job/testjob/instance/a+b+c\", want \"/metrics/job/testjob/instance/a b+c\"\n"}
+{"Time":"2026-11-30T21:12:06.193221417Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_grouping","Output":"--- FAIL: TestPushPathSegments/space_grouping (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.193252333Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_grouping","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.193280417Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/plus_and_percent_job"}
+{"Time":"2026-11-30T21:12:06.193305917Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/plus_and_percent_job","Output":"=== RUN   TestPushPathSegments/plus_and_percent_job\n"}
+{"Time":"2026-11-30T21:12:06.193324667Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/plus_and_percent_job","Output":"--- PASS: TestPushPathSegments/plus_and_percent_job (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.193341458Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/plus_and_percent_job","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.193367583Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_and_percent_grouping"}
+{"Time":"2026-11-30T21:12:06.193391458Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_and_percent_grouping","Output":"=== RUN   TestPushPathSegments/space_and_percent_grouping\n"}
+{"Time":"2026-11-30T21:12:06.193412083Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_and_percent_grouping","Output":"    push_path_segments_test.go:50: Path = \"/metrics/job/testjob/instance/50%+done\", want \"/metrics/job/testjob/instance/50% done\"\n"}
+{"Time":"2026-11-30T21:12:06.19345575Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_and_percent_grouping","Output":"--- FAIL: TestPushPathSegments/space_and_percent_grouping (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.193474875Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments/space_and_percent_grouping","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.193490917Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments","Output":"--- FAIL: TestPushPathSegments (0.00s)\n"}
+{"Time":"2026-11-30T21:12:06.193508708Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus/push","Test":"TestPushPathSegments","Elapsed":0}
+{"Time":"2026-11-30T21:12:06.193524417Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Output":"FAIL\n"}
+{"Time":"2026-11-30T21:12:06.193556583Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus/push","Output":"FAIL\tgithub.com/prometheus/client_golang/prometheus/push\t0.004s\n"}
+{"Time":"2026-11-30T21:12:06.193577708Z","Action":"fail","Package":"github.com/prometheus/client_golang/prometheus/push","Elapsed":0.004}

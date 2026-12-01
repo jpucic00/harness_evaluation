@@ -1,0 +1,8 @@
+{"Action":"start","Package":"github.com/example/calc"}
+{"Action":"run","Package":"github.com/example/calc","Test":"TestTable"}
+{"Action":"run","Package":"github.com/example/calc","Test":"TestTable/zero"}
+{"Action":"run","Package":"github.com/example/calc","Test":"TestTable/negative_values"}
+{"Action":"pass","Package":"github.com/example/calc","Test":"TestTable/zero","Elapsed":0}
+{"Action":"fail","Package":"github.com/example/calc","Test":"TestTable/negative_values","Elapsed":0}
+{"Action":"fail","Package":"github.com/example/calc","Test":"TestTable","Elapsed":0}
+{"Action":"fail","Package":"github.com/example/calc","Elapsed":0.01}

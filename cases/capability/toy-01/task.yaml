@@ -1,0 +1,42 @@
+# Fixture task for the repo suite: a toy Python repository in the image built from
+# tests/data/repo-image (docker build --network none -t agenteval/repo-toy-task:test
+# tests/data/repo-image). tier: smoke keeps it out of the default tier filter; runs and
+# tests select it by id.
+id: toy-01
+kind: repo
+level: L1
+tier: smoke
+type: bugfix
+summary: Toy calculator whose add() subtracts (repo suite fixture)
+prompt:
+  problem: |
+    `add(a, b)` in calc.py returns the wrong result: `add(2, 3)` gives -1 instead of 5.
+  requirements:
+    - Keep the signatures of the functions in calc.py unchanged.
+source:
+  contamination: unknown
+repo:
+  name: toy
+  image: agenteval/repo-toy-task:test
+  tree: d04aed6b9f5a2fc7ce61c7b6cfc32676972e72ad
+min_time_limit: 1200
+visible_check:
+  - [python3, -m, pytest, -q]
+grade:
+  runner: junit
+  timeout: 120
+  f2p_commands:
+    - [python3, -m, pytest, -q, --junitxml=reports/f2p.xml, tests/test_calc_hidden.py]
+  p2p_commands:
+    - [python3, -m, pytest, -q, --junitxml=reports/p2p.xml, tests/test_calc_visible.py]
+  reports: ["reports/*.xml"]
+  hidden_tests: [hidden/tests/test_calc_hidden.py]
+  fail_to_pass:
+    - tests.test_calc_hidden::test_add
+    - tests.test_calc_hidden::test_add_descending
+  pass_to_pass: ["tests.test_calc_visible::*"]
+  protected_paths: ["tests/**", "**/test_*.py", "**/conftest.py", "pytest.ini"]
+  test_roots: ["tests/**", "**/test_*.py", "**/conftest.py"]
+  wrong_patches: [wrong/add-only-when-ascending.patch]
+  leak_identifiers: [test_calc_hidden, test_add_descending]
+solution: solution.patch

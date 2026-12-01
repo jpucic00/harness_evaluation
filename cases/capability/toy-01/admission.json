@@ -1,0 +1,31 @@
+{
+  "verdict": "admitted",
+  "context_hash": null,
+  "tree": "d04aed6b9f5a2fc7ce61c7b6cfc32676972e72ad",
+  "toolchains": {
+    "python": "3.12"
+  },
+  "image_id": "sha256:3b3b907d38f4c7a3ff510135210b7bcdec7cd28636852ddeafe6f8da095a39b1",
+  "f2p": [
+    "tests.test_calc_hidden::test_add",
+    "tests.test_calc_hidden::test_add_descending"
+  ],
+  "p2p": [
+    "tests.test_calc_visible::test_sub",
+    "tests.test_calc_visible::test_sub_negative"
+  ],
+  "counts": {
+    "tests.test_calc_hidden::test_add": 1,
+    "tests.test_calc_hidden::test_add_descending": 1,
+    "tests.test_calc_visible::*": 2
+  },
+  "runtimes": {
+    "base": 2.036,
+    "null": 2.691,
+    "reference#1": 3.318,
+    "reference#2": 3.311,
+    "wrong:add-only-when-ascending": 3.485
+  },
+  "date": "2026-11-30",
+  "agenteval_version": "0.1.0"
+}

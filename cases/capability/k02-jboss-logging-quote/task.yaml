@@ -1,0 +1,116 @@
+# K2: keycloak/keycloak#54988 reverted at the shared commit (the StringUtil fix and the
+# PR's test additions in StringUtilTest and JBossLoggingEventListenerProviderTest).
+# base.patch also removes the PR's 27.0.0 upgrade note: it is the only hunk that does not
+# revert cleanly, and left in place it would describe the fix to the agent.
+# Hidden tests are two new classes (so the P2P commands, which leave them out, stay valid
+# at the base): one in server-spi for StringUtil.sanitizeSpacesAndQuotes (the PR's asserts
+# plus single quotes and a read-back check with a backslash-aware parser) and one in
+# services for the listener's output (the PR's forged-username and admin-error cases plus
+# single quotes, every quoted field read back, and the quotes=none / sanitize=false
+# guards). Every hidden method fails at the base; the guards sit in a method with a
+# failing input, and wrong/listener-escape-without-sanitize.patch (the right StringUtil
+# fix plus escaping in the listener with sanitize=false) fails only that guard method.
+# One command per module, so a server-spi failure cannot hide the services results. The P2P commands leave out the hidden classes, the @Ignore'd methods
+# and the two DefaultHttpClientFactoryTest methods that skip by assumption without
+# network (a skipped id cannot pass admission).
+id: k02-jboss-logging-quote
+kind: repo
+level: L2
+tier: core
+type: security
+summary: A backslash in a jboss-logging event value lets a request forge fields in the parsed log line
+prompt:
+  problem: |
+    Our SIEM reads the event lines that Keycloak's `jboss-logging` event listener writes
+    and splits them into `key="value"` fields with a parser that understands backslash
+    escapes, like most log parsers do. The listener already escapes the quote character
+    inside a quoted value, but it writes a backslash as it is. So a value can end its
+    quotes early: anyone can send a login request with the username
+    `alice\", type=LOGIN, userId=f3c1`, and the failed-login line then contains
+    `username="alice\\", type=LOGIN, userId=f3c1"`. Our parser reads the username as
+    `alice\` and then sees extra `type` and `userId` fields that the attacker chose. The
+    same applies to every quoted value of user events and admin events, and to a
+    configured single quote (`quotes='`).
+  requirements:
+    - With quoting and sanitizing on (the defaults, and also with another quote character
+      set by the `quotes` option), every quoted value in user event and admin event lines
+      must read back unchanged with a backslash-aware parser, so that no value can close
+      its quotes early or add fields.
+    - With `quotes=none` or `sanitize=false` the listener's output must stay exactly as it
+      is today.
+    - Field names, field order and the replacement of line breaks and tabs by spaces stay
+      as they are.
+    - Add unit tests in the `server-spi` and `services` modules.
+    - Add a short entry about the changed log output to the 27.0.0 upgrading notes
+      (`docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc`).
+  interface: |
+    `org.keycloak.utils.StringUtil.sanitizeSpacesAndQuotes(String str, Character quotes)`
+    in `server-spi` prepares every quoted value the listener writes; keep its signature.
+    When `quotes` is not null, its result must write each backslash as two backslashes
+    (`\\`) and, as today, each quote character as a backslash followed by the quote
+    character (`\"` for `"`, `\'` for `'`). When `quotes` is null, its result stays as it
+    is today.
+source:
+  pr: https://github.com/keycloak/keycloak/pull/54988
+  merged: 2026-11-10
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  tree: "cc0220e68e3fc77a83b46e415c3c1364a136b41d"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, "server-spi,services", -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, "server-spi,services", test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, "server-spi,services", -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, server-spi, test, -Dtest=SanitizeQuotedBackslashTest, -Dsurefire.failIfNoSpecifiedTests=false]
+    - [mvn, -o, -B, -pl, services, test, -Dtest=JBossLoggingQuotedValueTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, server-spi, test, "-Dtest=!SanitizeQuotedBackslashTest,!RecoveryCodesUnitTest#testPerf", -Dsurefire.failIfNoSpecifiedTests=false]
+    - [mvn, -o, -B, -pl, services, test, "-Dtest=!JBossLoggingQuotedValueTest,!LinkExpirationFormatterMethodTest#convert,!DockerComposeYamlInstallationProviderTest#writeToRealZip,!DefaultHttpClientFactoryTest#createHttpClientProviderWithDisableTrustManager,!DefaultHttpClientFactoryTest#createHttpClientProviderWithUnvailableURL", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports:
+    - "server-spi/target/surefire-reports/TEST-*.xml"
+    - "services/target/surefire-reports/TEST-*.xml"
+  hidden_tests:
+    - hidden/server-spi/src/test/java/org/keycloak/utils/SanitizeQuotedBackslashTest.java
+    - hidden/services/src/test/java/org/keycloak/events/log/JBossLoggingQuotedValueTest.java
+  fail_to_pass:
+    - org.keycloak.utils.SanitizeQuotedBackslashTest::backslashIsEscapedInsideDoubleQuotes
+    - org.keycloak.utils.SanitizeQuotedBackslashTest::backslashIsEscapedInsideSingleQuotes
+    - org.keycloak.utils.SanitizeQuotedBackslashTest::quotedValueReadsBackUnchanged
+    - org.keycloak.events.log.JBossLoggingQuotedValueTest::forgedFieldsInUsernameStayInsideTheValue
+    - org.keycloak.events.log.JBossLoggingQuotedValueTest::adminErrorWithBackslashesReadsBack
+    - org.keycloak.events.log.JBossLoggingQuotedValueTest::singleQuotedValuesEscapeBackslash
+    - org.keycloak.events.log.JBossLoggingQuotedValueTest::backslashIsOnlyEscapedWhenQuotingAndSanitizing
+    - org.keycloak.events.log.JBossLoggingQuotedValueTest::everyQuotedFieldReadsBack
+  pass_to_pass: ["module:server-spi", "module:services"]
+  wrong_patches:
+    - wrong/escape-backslash-always.patch
+    - wrong/escape-backslash-before-quote.patch
+    - wrong/strip-backslashes.patch
+    - wrong/double-quote-only.patch
+    - wrong/listener-escape-without-sanitize.patch
+  leak_identifiers:
+    - SanitizeQuotedBackslashTest
+    - backslashIsEscapedInsideDoubleQuotes
+    - backslashIsEscapedInsideSingleQuotes
+    - quotedValueReadsBackUnchanged
+    - JBossLoggingQuotedValueTest
+    - forgedFieldsInUsernameStayInsideTheValue
+    - adminErrorWithBackslashesReadsBack
+    - singleQuotedValuesEscapeBackslash
+    - backslashIsOnlyEscapedWhenQuotingAndSanitizing
+    - everyQuotedFieldReadsBack
+    - testAdminSanitizedBackslash
+    - testEventBackslashCannotCloseQuotedValue
+    - testEventBackslashNoQuote
+    - quotes and backslashes escaped
+    - escapes the backslash character
+    - userId=forged
+solution: solution.patch

@@ -78,6 +78,19 @@
           "default": 4096,
           "description": "Per-container process limit, so one sample cannot exhaust the Docker VM.",
           "title": "Pids Limit"
+        },
+        "memory_swap": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Memory plus swap (``memswap_limit``), at least ``memory``. Equal to ``memory``\nturns swap off, so an out-of-memory kill happens at the same point on every host;\n``None`` = Docker's default.",
+          "title": "Memory Swap"
         }
       },
       "title": "DockerSettings",

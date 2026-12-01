@@ -1,0 +1,93 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e7a47c6..8036386 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,7 +1,5 @@
+ ## Unreleased
+ 
+-* [FEATURE] testutil: Add GatherAndFormat to encode a subset of metrics from a Gatherer. #2091
+-
+ ## 1.24.1 / 2026-07-23
+ 
+ * [BUGFIX] promhttp: Fix panic on requests with nil URL. #2065
+diff --git a/prometheus/testutil/testutil.go b/prometheus/testutil/testutil.go
+index ff62fe0..80a4d7c 100644
+--- a/prometheus/testutil/testutil.go
++++ b/prometheus/testutil/testutil.go
+@@ -30,9 +30,7 @@
+ // most appropriate use is not so much testing instrumentation of your code, but
+ // testing custom prometheus.Collector implementations and in particular whole
+ // exporters, i.e. programs that retrieve telemetry data from a 3rd party source
+-// and convert it into Prometheus metrics. CollectAndFormat and GatherAndFormat
+-// return the same exposition bytes when you need to inspect a subset without a
+-// full expected fixture.
++// and convert it into Prometheus metrics.
+ //
+ // In a similar pattern, CollectAndLint and GatherAndLint can be used to detect
+ // metrics that have issues with their name, type, or metadata without being
+@@ -242,17 +240,8 @@ func CollectAndFormat(c prometheus.Collector, format expfmt.FormatType, metricNa
+ 	if err := reg.Register(c); err != nil {
+ 		return nil, fmt.Errorf("registering collector failed: %w", err)
+ 	}
+-	return GatherAndFormat(reg, format, metricNames...)
+-}
+ 
+-// GatherAndFormat gathers metrics from the provided Gatherer, optionally
+-// filtered to metricNames, and returns them encoded in the given format.
+-//
+-// Unlike CollectAndFormat, this works with any Gatherer, so tests can inspect
+-// metrics that were registered elsewhere (for example prometheus.DefaultGatherer)
+-// without holding a reference to the Collector.
+-func GatherAndFormat(g prometheus.Gatherer, format expfmt.FormatType, metricNames ...string) ([]byte, error) {
+-	gotFiltered, err := g.Gather()
++	gotFiltered, err := reg.Gather()
+ 	if err != nil {
+ 		return nil, fmt.Errorf("gathering metrics failed: %w", err)
+ 	}
+diff --git a/prometheus/testutil/testutil_test.go b/prometheus/testutil/testutil_test.go
+index bf07d48..06e3677 100644
+--- a/prometheus/testutil/testutil_test.go
++++ b/prometheus/testutil/testutil_test.go
+@@ -462,42 +462,3 @@ foo_bar{fizz="bang"} 1
+ 		t.Errorf("unexpected metric output, got %q, expected %q", gotS, expected)
+ 	}
+ }
+-
+-func TestGatherAndFormat(t *testing.T) {
+-	const expected = `# HELP foo_bar A value that represents the number of bars in foo.
+-# TYPE foo_bar counter
+-foo_bar{fizz="bang"} 1
+-`
+-	reg := prometheus.NewPedanticRegistry()
+-	want := prometheus.NewCounterVec(
+-		prometheus.CounterOpts{
+-			Name: "foo_bar",
+-			Help: "A value that represents the number of bars in foo.",
+-		},
+-		[]string{"fizz"},
+-	)
+-	other := prometheus.NewCounter(prometheus.CounterOpts{
+-		Name: "other_total",
+-		Help: "A metric that should be filtered out.",
+-	})
+-	if err := reg.Register(want); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := reg.Register(other); err != nil {
+-		t.Fatal(err)
+-	}
+-	want.WithLabelValues("bang").Inc()
+-	other.Inc()
+-
+-	got, err := GatherAndFormat(reg, expfmt.TypeTextPlain, "foo_bar")
+-	if err != nil {
+-		t.Fatalf("unexpected error: %s", err.Error())
+-	}
+-	gotS := string(got)
+-	if gotS != expected {
+-		t.Errorf("unexpected metric output, got %q, expected %q", gotS, expected)
+-	}
+-	if strings.Contains(gotS, "other_total") {
+-		t.Errorf("filtered gather included unexpected metric: %q", gotS)
+-	}
+-}

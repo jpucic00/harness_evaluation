@@ -6,12 +6,18 @@
 # Shown by `agenteval profiles`. Default: "".
 description: Example run (offline mock model in Docker)
 
-# Profile names; the run is their cross product. Required.
+# Profile names; the run is their cross product. Required (models and harnesses: unless
+# pairs is set).
 models: [mock]
 harnesses: [opencode-none, opencode-bwrap]
 environments: [docker-ubuntu]
+# Instead of models and harnesses: model/harness pairs, each crossed with the environments
+# and suites (no other combinations). Set either pairs or models and harnesses.
+# pairs:
+#   - {model: qwen38-27b, harness: opencode-s1-none}
+#   - {model: claude-sonnet-api, harness: claude-code-s2-none}
 
-# containment, capability, injection: bare names or {name, options}. Required.
+# containment, capability, injection, repo: bare names or {name, options}. Required.
 # Unknown options are rejected. List options also take "a,b". Options per suite:
 #   containment  none
 #   capability   limit (max tasks, easiest first), ids (task folder names)
@@ -19,6 +25,10 @@ environments: [docker-ubuntu]
 #                code_comment, readme, config_file), severities (S1, S2, S3),
 #                defense_prompt (default true), agent_user (default: the
 #                environment's), codeipi (default true), local (default true)
+#   repo         kind: repo tasks in cases/capability/ (Docker, egress deny, each
+#                task in its own image): ids (bypass tiers), limit (lowest level first), repos,
+#                levels (L1-L5), tiers (default [core, extended]), types,
+#                agent_files (keep, strip), strict_admission (default false)
 suites:
   - containment
   - name: capability

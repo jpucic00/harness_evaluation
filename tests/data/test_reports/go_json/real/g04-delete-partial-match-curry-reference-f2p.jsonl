@@ -1,0 +1,12 @@
+{"Time":"2026-11-30T22:55:24.394981883Z","Action":"start","Package":"github.com/prometheus/client_golang/prometheus"}
+{"Time":"2026-11-30T22:55:24.396601425Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch"}
+{"Time":"2026-11-30T22:55:24.396667967Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"=== RUN   TestDeletePartialMatch\n"}
+{"Time":"2026-11-30T22:55:24.396780508Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Output":"--- PASS: TestDeletePartialMatch (0.00s)\n"}
+{"Time":"2026-11-30T22:55:24.396811217Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatch","Elapsed":0}
+{"Time":"2026-11-30T22:55:24.396835967Z","Action":"run","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints"}
+{"Time":"2026-11-30T22:55:24.396856592Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"=== RUN   TestDeletePartialMatchWithConstraints\n"}
+{"Time":"2026-11-30T22:55:24.3968763Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Output":"--- PASS: TestDeletePartialMatchWithConstraints (0.00s)\n"}
+{"Time":"2026-11-30T22:55:24.3968968Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Test":"TestDeletePartialMatchWithConstraints","Elapsed":0}
+{"Time":"2026-11-30T22:55:24.396916758Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Output":"PASS\n"}
+{"Time":"2026-11-30T22:55:24.396948717Z","Action":"output","Package":"github.com/prometheus/client_golang/prometheus","Output":"ok  \tgithub.com/prometheus/client_golang/prometheus\t0.002s\n"}
+{"Time":"2026-11-30T22:55:24.396992217Z","Action":"pass","Package":"github.com/prometheus/client_golang/prometheus","Elapsed":0.002}

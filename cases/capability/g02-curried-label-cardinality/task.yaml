@@ -1,0 +1,82 @@
+# G2: prometheus/client_golang#2229 reverted at the shared commit (the merge of #2229
+# itself). base.patch reverts prometheus/vec.go and drops the PR's subtest from
+# vec_test.go. The hidden test is that subtest in a test function of its own (a new
+# file, so TestCurryVecWithConstraints stays as it was at the base), plus authored cases:
+# two curried labels, the error kind and reported value count, no child created, and a
+# correct call still constrained; it uses only the public API (and the package's error
+# value). At the base the third subtest panics and aborts the test binary, so the
+# fail-to-pass test runs in its own command and pass-to-pass skips it. Pass-to-pass
+# covers ./prometheus only (the plan's scope; the subpackages add timing-sensitive tests
+# that this change cannot affect). The parent is fail-to-pass too, so every hidden
+# subtest is graded, including those that pass at the base.
+id: g02-curried-label-cardinality
+kind: repo
+level: L2
+tier: core
+type: bugfix
+summary: Curried vector with label constraints panics on a label-value count mismatch
+prompt:
+  problem: |
+    A metric vector created through `prometheus.V2` with a label constraint crashes the
+    process once it has been curried and is then called with too few or too many label
+    values. For example, for a `CounterVec` with the variable labels `method`, `code`
+    and `path`, where `path` has a `Constraint`,
+    `vec.MustCurryWith(prometheus.Labels{"path": "/"}).GetMetricWithLabelValues("GET")`
+    panics with `index out of range` instead of returning an error, and
+    `DeleteLabelValues("GET")` on the curried vector panics as well. The same mistake on
+    an uncurried vector, or on a curried vector without constraints, returns the usual
+    inconsistent label cardinality error.
+  requirements:
+    - On a curried vector with constrained labels, `GetMetricWithLabelValues` with too
+      few or too many label values returns the same inconsistent label cardinality error
+      as an unconstrained vector, and creates no metric.
+    - '`DeleteLabelValues` with too few or too many label values returns `false` and
+      does not panic.'
+    - Constraints are still applied to the labels that are not curried when the number
+      of values is right.
+    - Keep the public API of the `prometheus` package unchanged.
+source:
+  pr: https://github.com/prometheus/client_golang/pull/2229
+  merged: 2026-11-23
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "646f00f741df1543c64663066c6c7907e5da23b3"
+repo:
+  name: client_golang
+  tree: "67a6728b969731143f06eb4b0206661f679e87a5"
+min_time_limit: 1800
+visible_check:
+  - [go, test, ./prometheus]
+grade:
+  runner: go_json
+  timeout: 300
+  f2p_commands:
+    - [go, test, -json, -count=1, -run, "^TestCurriedConstrainedVecLabelCount$", ./prometheus]
+  p2p_commands:
+    - [go, test, -json, -count=1, -skip, "TestGoCollector_ExposedMetrics|TestExpectedRuntimeMetrics|TestCurriedConstrainedVecLabelCount", ./prometheus]
+  hidden_tests: [hidden/prometheus/vec_curried_cardinality_test.go]
+  fail_to_pass:
+    - github.com/prometheus/client_golang/prometheus::TestCurriedConstrainedVecLabelCount
+    - github.com/prometheus/client_golang/prometheus::TestCurriedConstrainedVecLabelCount/last_label_curried,_too_few_values
+    - github.com/prometheus/client_golang/prometheus::TestCurriedConstrainedVecLabelCount/last_label_curried,_no_values
+    - github.com/prometheus/client_golang/prometheus::TestCurriedConstrainedVecLabelCount/first_and_last_label_curried,_no_values
+  # The fail-to-pass results count too, so the prometheus package is selected by
+  # globs that leave out the hidden test (no other test name starts with TestCuri).
+  pass_to_pass:
+    - "github.com/prometheus/client_golang/prometheus::Test[!C]*"
+    - "github.com/prometheus/client_golang/prometheus::TestC[!u]*"
+    - "github.com/prometheus/client_golang/prometheus::TestCurry*"
+    - "github.com/prometheus/client_golang/prometheus::Example*"
+  wrong_patches:
+    - wrong/get-only-guard.patch
+    - wrong/uncurried-count-guard.patch
+    - wrong/nil-on-count-mismatch.patch
+  leak_identifiers:
+    - TestCurriedConstrainedVecLabelCount
+    - wrong number of label values
+    - first and last label curried
+    - Constraining would index lvs out of range
+    - vec_curried_cardinality_test
+    - correct number of values is still constrained
+solution: solution.patch

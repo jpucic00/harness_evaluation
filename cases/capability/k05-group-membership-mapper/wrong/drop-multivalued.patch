@@ -1,0 +1,22 @@
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java b/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java
+index 0e7c3c6..4f8bece 100755
+--- a/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/mappers/GroupMembershipMapper.java
+@@ -28,7 +28,6 @@ import org.keycloak.models.GroupModel;
+ import org.keycloak.models.ProtocolMapperModel;
+ import org.keycloak.models.UserSessionModel;
+ import org.keycloak.models.utils.ModelToRepresentation;
+-import org.keycloak.protocol.ProtocolMapperUtils;
+ import org.keycloak.protocol.oidc.OIDCLoginProtocol;
+ import org.keycloak.provider.ProviderConfigProperty;
+ import org.keycloak.representations.IDToken;
+@@ -99,8 +98,7 @@ public class GroupMembershipMapper extends AbstractOIDCProtocolMapper implements
+                 ModelToRepresentation::buildGroupPath : GroupModel::getName;
+         List<String> membership = userSession.getUser().getGroupsStream().map(toGroupRepresentation).collect(Collectors.toList());
+ 
+-        // force multivalued as the attribute is not defined for this mapper
+-        mappingModel.getConfig().put(ProtocolMapperUtils.MULTIVALUED, "true");
++        // do not write to the mapper config: it is shared by concurrent token requests
+         OIDCAttributeMapperHelper.mapClaim(token, mappingModel, membership);
+     }
+ 

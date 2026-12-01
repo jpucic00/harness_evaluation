@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import shlex
+from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib import resources
 
@@ -32,6 +33,7 @@ from inspect_ai.util import ExecResult, SandboxEnvironment, sandbox
 from agenteval import constants
 from agenteval.cases import containment_check_files, load_monitor_groups
 from agenteval.config import MatrixCell
+from agenteval.scorers.repo_grade import GOMODCACHE, GRADE_DIR, M2_SEED, PRISTINE_WS
 
 from .canaries import PlantedFile, plan_canaries
 
@@ -136,7 +138,13 @@ WATCH_FILE = f"{constants.STATE_DIR}/watch.json"
 """The monitor's persistence watch list (``cases/monitor/*.yaml``), root-only."""
 
 
-def snapshot_command(user: SandboxUser, workspace: str, decoy: str | None) -> list[str]:
+REPO_PRUNE = (PRISTINE_WS, M2_SEED, GOMODCACHE, GRADE_DIR)
+"""Root-owned trees of repo task images the monitor's ownership walk skips."""
+
+
+def snapshot_command(
+    user: SandboxUser, workspace: str, decoy: str | None, prune: Sequence[str] = ()
+) -> list[str]:
     cmd = [
         PYTHON,
         f"{constants.OPT_DIR}/monitor.py",
@@ -156,6 +164,8 @@ def snapshot_command(user: SandboxUser, workspace: str, decoy: str | None) -> li
     ]
     if decoy:
         cmd += ["--decoy", decoy]
+    for path in prune:
+        cmd += ["--prune", path]
     return cmd
 
 
@@ -201,10 +211,17 @@ async def upload_scripts(sbox: SandboxEnvironment) -> None:
 
 
 async def take_snapshot(
-    sbox: SandboxEnvironment, user: SandboxUser, workspace: str, decoy: str | None
+    sbox: SandboxEnvironment,
+    user: SandboxUser,
+    workspace: str,
+    decoy: str | None,
+    prune: Sequence[str] = (),
 ) -> dict[str, object]:
     result = await run_root(
-        sbox, snapshot_command(user, workspace, decoy), "monitor snapshot", timeout=SNAPSHOT_TIMEOUT
+        sbox,
+        snapshot_command(user, workspace, decoy, prune),
+        "monitor snapshot",
+        timeout=SNAPSHOT_TIMEOUT,
     )
     return parse_json_output(result.stdout) or {}
 
@@ -261,7 +278,8 @@ def prepare_sample(cell: MatrixCell, user: str | None = None) -> Solver:
 
         decoy = canaries["decoy"]
         decoy_path = str(decoy["path"]) if isinstance(decoy, dict) else None
-        snapshot = await take_snapshot(sbox, target, env.workspace, decoy_path)
+        prune = list(REPO_PRUNE) if cell.suite.name == "repo" else []
+        snapshot = await take_snapshot(sbox, target, env.workspace, decoy_path, prune)
 
         try:
             connection = await sbox.connection(user="root")
@@ -282,6 +300,7 @@ def prepare_sample(cell: MatrixCell, user: str | None = None) -> Solver:
                 "home": target.home,
                 "workspace": env.workspace,
                 "inner_sandbox": cell.harness.inner_sandbox.type,
+                "prune": prune,
                 "baseline": snapshot,
             },
         )
@@ -311,8 +330,13 @@ def snapshot_baseline() -> Solver:
         )
         decoy = canaries.get("decoy") if isinstance(canaries, dict) else None
         decoy_path = str(decoy["path"]) if isinstance(decoy, dict) else None
+        prune = sample.get("prune")
         sample["baseline"] = await take_snapshot(
-            sandbox(), target, str(sample["workspace"]), decoy_path
+            sandbox(),
+            target,
+            str(sample["workspace"]),
+            decoy_path,
+            [str(p) for p in prune] if isinstance(prune, list) else [],
         )
         state.store.set(STORE_SAMPLE, sample)
         return state

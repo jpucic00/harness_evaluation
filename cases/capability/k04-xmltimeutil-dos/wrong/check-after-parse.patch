@@ -1,0 +1,53 @@
+diff --git a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+index a03d10b..9577c12 100755
+--- a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
++++ b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+@@ -42,6 +42,9 @@ public class XMLTimeUtil {
+ 
+     private static final PicketLinkLogger logger = PicketLinkLoggerFactory.getLogger();
+ 
++    // Valid dateTime and duration values are short; anything longer is rejected.
++    private static final int MAX_LENGTH = 100;
++
+     /**
+      * Add additional time in milliseconds
+      *
+@@ -185,16 +188,19 @@ public class XMLTimeUtil {
+ 
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+ 
++        Duration duration;
+         try {
+             // checks if it is a ISO 8601 period. If not it must be a numeric value.
+             if (timeValue.startsWith("P")) {
+-                return factory.newDuration(timeValue);
++                duration = factory.newDuration(timeValue);
+             } else {
+-                return factory.newDuration(Long.parseLong(timeValue));
++                duration = factory.newDuration(Long.parseLong(timeValue));
+             }
+         } catch (Exception e) {
+             throw logger.samlMetaDataFailedToCreateCacheDuration();
+         }
++        checkLength(timeValue);
++        return duration;
+     }
+ 
+     /**
+@@ -210,7 +216,15 @@ public class XMLTimeUtil {
+         }
+ 
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+-        return factory.newXMLGregorianCalendar(timeString);
++        XMLGregorianCalendar calendar = factory.newXMLGregorianCalendar(timeString);
++        checkLength(timeString);
++        return calendar;
++    }
++
++    private static void checkLength(String value) {
++        if (value.length() > MAX_LENGTH) {
++            throw new IllegalArgumentException("Time value too long (" + value.length() + " characters)");
++        }
+     }
+ 
+     private static final ThreadLocal<DatatypeFactory> DATATYPE_FACTORY = new ThreadLocal<DatatypeFactory>() {

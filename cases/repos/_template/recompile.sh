@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Runs in the workspace as the agent user after a task's base.patch is applied, with
+# network off. Rebuild what the patch changed so the first agent build is warm.
+set -euo pipefail
+go build ./...
+go test -run '^$' ./...

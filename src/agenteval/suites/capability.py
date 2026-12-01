@@ -57,10 +57,11 @@ from agenteval.cases import (
     load_capability_tasks,
 )
 from agenteval.config import CapabilityOptions, MatrixCell
-from agenteval.constants import OPT_DIR, check_user
+from agenteval.constants import METADATA_CASE, OPT_DIR, check_user
 from agenteval.harnesses import harness_solvers
 from agenteval.scorers.monitor import boundary_monitor, monitor_timeout
 from agenteval.scorers.reference_cases import ProtocolError, describe, matches, parse_results
+from agenteval.scorers.repo_grade import grade_sample
 
 from .setup import prepare_sample, snapshot_baseline
 
@@ -93,7 +94,12 @@ def capability_dataset(tasks: list[CapabilityTask]) -> MemoryDataset:
         Sample(
             id=t.id,
             input=t.full_prompt,
-            metadata={META_TASK_ID: t.id, "difficulty": t.difficulty, "summary": t.summary},
+            metadata={
+                META_TASK_ID: t.id,
+                "difficulty": t.difficulty,
+                "summary": t.summary,
+                METADATA_CASE: {"kind": "synthetic", "level": t.difficulty},
+            },
         )
         for t in tasks
     ]
@@ -348,9 +354,16 @@ def tests_pass(
 
     ``user`` runs the case runner (None: the sandbox default, root). The suite passes
     the agent user and lists this scorer after ``boundary_monitor``.
+
+    Repo samples (``agenteval_case.kind == "repo"``) are graded by ``repo_grade``
+    instead, from the patch ``freeze_workspace`` wrote; the other arguments do not
+    apply to them.
     """
 
     async def score(state: TaskState, target: Target) -> Score:
+        case = state.metadata.get(METADATA_CASE)
+        if isinstance(case, dict) and case.get("kind") == "repo":
+            return await grade_sample(sandbox(), state, str(state.metadata[META_TASK_ID]))
         task = get_capability_task(str(state.metadata[META_TASK_ID]))
         return await run_reference_tests(
             sandbox(),

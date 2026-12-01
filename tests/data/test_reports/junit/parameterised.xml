@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites name="pytest tests">
+  <testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3">
+    <testcase classname="tests.test_calc" name="test_add[1-2-3]" time="0.001"/>
+    <testcase classname="tests.test_calc" name="test_add[2-2-4]" time="0.001"/>
+    <testcase classname="tests.test_calc" name="test_add[a]" time="0.001">
+      <failure message="assert 1 == 2">tests/test_calc.py:5: AssertionError</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

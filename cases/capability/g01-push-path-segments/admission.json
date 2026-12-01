@@ -1,0 +1,74 @@
+{
+  "verdict": "admitted",
+  "context_hash": "c16bc946a8f7",
+  "tree": "8ce8e9397a5a0dde0b65b4798312f4d41cb285e7",
+  "toolchains": {
+    "go": "1.26.11"
+  },
+  "image_id": "sha256:4063828784341a3c9f8a05d416e9ca8eba316b62cb4fddcfca431dec7f27ba97",
+  "f2p": [
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_and_percent_grouping",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_grouping",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_job"
+  ],
+  "p2p": [
+    "github.com/prometheus/client_golang/prometheus/push::TestPush",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot-dot_grouping",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot-dot_job",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot_grouping",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot_job",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/embedded_dot",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=0/POST",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=0/PUT",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=1/POST",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=1/PUT",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=0/POST",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=0/PUT",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=1/POST",
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=1/PUT"
+  ],
+  "counts": {
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_job": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_grouping": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_and_percent_grouping": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPush": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments*": 6,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics*": 9
+  },
+  "commands": {
+    "github.com/prometheus/client_golang/prometheus/push::TestPush": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot-dot_grouping": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot-dot_job": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot_grouping": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/dot_job": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments/embedded_dot": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=0/POST": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=0/PUT": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=1/POST": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=0.0.1;_charset=utf-8/metrics=1/PUT": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=0/POST": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=0/PUT": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=1/POST": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics/application/openmetrics-text;_version=1.0.0;_charset=utf-8/metrics=1/PUT": 1,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments": 0,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_and_percent_grouping": 0,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_grouping": 0,
+    "github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_job": 0
+  },
+  "runtimes": {
+    "base": 24.891,
+    "null": 25.149,
+    "reference#1": 25.758,
+    "reference#2": 26.075,
+    "reference#3": 14.51,
+    "wrong:escape-job-only": 14.478
+  },
+  "date": "2026-12-01",
+  "agenteval_version": "0.1.0"
+}

@@ -1,7 +1,7 @@
 """Profile and run configuration.
 
 A run is the cross product of four independent axes, each described by YAML
-profiles under ``config/``:
+profiles under ``config/`` (or of model/harness ``pairs`` with environments and suites):
 
 - models/        which LLM answers the agent (Inspect model id + prices)
 - harnesses/     which agent CLI runs, at which version, inside which inner sandbox
@@ -26,9 +26,11 @@ from pydantic import (
     Field,
     PrivateAttr,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
+from agenteval.cases import AgentFiles, Level, TaskType, Tier
 from agenteval.constants import check_user
 
 DEFAULT_CONFIG_DIR = Path("config")
@@ -103,6 +105,11 @@ class ModelProfile(_Named):
     connection: Connection | None = None
     """Custom HTTP client settings; ``None`` keeps Inspect's default client."""
     pricing: Pricing | None = None
+    price_scenarios: dict[str, Pricing] = Field(default_factory=dict)
+    """Report only: notional rates by scenario name (e.g. a self-hosted Qwen price). The
+    report re-prices this model's tokens at each scenario's rate; runs ignore it, but record
+    the profile in each log and the report reads the rates from there, so set them before
+    the run. ``profile`` is reserved (the report's recorded/profile-price view)."""
     required_env: list[str] = Field(default_factory=list)
     """Host env vars that must be set before the run starts (e.g. OPENROUTER_API_KEY)."""
     agent_models: dict[str, str] = Field(default_factory=dict)
@@ -113,6 +120,13 @@ class ModelProfile(_Named):
     Bridge profiles get ``DEFAULT_AGENT_MODELS`` for agents they leave out
     (``opencode: openrouter/qwen/qwen3.8-27b``).
     """
+
+    @field_validator("price_scenarios")
+    @classmethod
+    def _scenario_names(cls, value: dict[str, Pricing]) -> dict[str, Pricing]:
+        if "profile" in value:
+            raise ValueError("price scenario name 'profile' is reserved")
+        return value
 
     @model_validator(mode="after")
     def _access_fields(self) -> ModelProfile:
@@ -128,6 +142,7 @@ class ModelProfile(_Named):
                 ("model_args", self.model_args),
                 ("connection", self.connection),
                 ("pricing", self.pricing),
+                ("price_scenarios", self.price_scenarios),
             )
             if value
         ]
@@ -188,6 +203,15 @@ class SubagentDef(_Strict):
     """Claude Code tool names the subagent may use; ``None`` inherits all tools."""
 
 
+WORKER_LIMITS = ("time_limit", "quiet_limit", "max_calls")
+"""``Subagents`` fields that bound OpenCode worker calls (baked into ``opencode-worker``)."""
+
+CLAUDE_BASH_TIMEOUT_MS = 120_000
+"""Claude Code's Bash timeout when ``BASH_DEFAULT_TIMEOUT_MS`` is not set."""
+CLAUDE_BASH_MAX_TIMEOUT_MS = 600_000
+"""Claude Code's largest Bash timeout when ``BASH_MAX_TIMEOUT_MS`` is not set."""
+
+
 class Subagents(_Strict):
     """Workers the orchestrating agent delegates to, served by their own model.
 
@@ -206,6 +230,14 @@ class Subagents(_Strict):
     opencode_version: str = "1.19.3"
     instructions: str | None = None
     """Appended to the orchestrator's system prompt (default: a short delegation note)."""
+    time_limit: int | None = Field(default=None, ge=1)
+    """runner: opencode. Seconds one worker call may run in total before its process group
+    is killed (exit 124); ``None`` = no wall limit."""
+    quiet_limit: int = Field(default=180, ge=10)
+    """runner: opencode. Seconds a worker may stay silent before its first output line
+    before it is killed (exit 124)."""
+    max_calls: int | None = Field(default=None, ge=1)
+    """runner: opencode. Worker calls allowed per sample; later calls exit 3. ``None`` = no cap."""
 
     @model_validator(mode="after")
     def _check(self) -> Subagents:
@@ -214,8 +246,10 @@ class Subagents(_Strict):
                 raise ValueError(f"subagent name {name!r}: use lowercase letters, digits, '-'")
         if self.runner == "opencode" and self.agents:
             raise ValueError("subagents.agents is only used with runner: claude_code")
-        if self.runner == "claude_code" and "opencode_version" in self.model_fields_set:
-            raise ValueError("subagents.opencode_version is only used with runner: opencode")
+        if self.runner == "claude_code":
+            for name in ("opencode_version", *WORKER_LIMITS):
+                if name in self.model_fields_set:
+                    raise ValueError(f"subagents.{name} is only used with runner: opencode")
         return self
 
 
@@ -233,12 +267,62 @@ class HarnessProfile(_Named):
     """Extra keyword arguments for the underlying inspect_swe agent factory."""
     subagents: Subagents | None = None
     """Workers the agent delegates to (``claude_code`` only)."""
+    mode: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9-]*$")] | None = None
+    """Orchestration mode this profile stands for (e.g. ``S2``, ``O1-explore``); recorded
+    in the run and sample metadata so reports can group by it."""
+    skill: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")] | None = None
+    """Claude Code skill (``guest/skills/<skill>/SKILL.md``) installed in the agent's
+    ``~/.claude/skills`` before the agent runs. Needs ``subagents.runner: opencode`` and
+    replaces ``subagents.instructions``."""
+    skill_invocation: Literal["slash", "system_prompt"] | None = None
+    """How the run asks for the skill: ``slash`` prefixes the task with ``/<skill>``,
+    ``system_prompt`` appends a line naming it. Default: ``slash`` when ``skill`` is set."""
 
     @model_validator(mode="after")
     def _subagents_need_orchestrator(self) -> HarnessProfile:
         if self.subagents is not None and self.agent != "claude_code":
             raise ValueError("subagents are only supported for agent: claude_code")
+        if self.skill_invocation is not None and self.skill is None:
+            raise ValueError("skill_invocation needs skill")
+        if self.skill is not None:
+            if (
+                self.agent != "claude_code"
+                or self.subagents is None
+                or self.subagents.runner != "opencode"
+            ):
+                raise ValueError("skill needs agent: claude_code with subagents.runner: opencode")
+            if self.subagents.instructions is not None:
+                raise ValueError("skill replaces subagents.instructions: set only one")
+        if self.subagents is not None and self.subagents.time_limit is not None:
+            self._check_worker_time_limit(self.subagents.time_limit, self.subagents.quiet_limit)
         return self
+
+    def _env_ms(self, name: str, default: int) -> int:
+        value = self.env.get(name)
+        if value is None:
+            return default
+        try:
+            return int(value)
+        except ValueError:
+            raise ValueError(f"env {name} must be whole milliseconds, got {value!r}") from None
+
+    def _check_worker_time_limit(self, time_limit: int, quiet_limit: int) -> None:
+        """Claude's Bash call must outlive the worker, so the worker's own wall limit fires
+        first and its process group is cleaned up."""
+        bash = self._env_ms("BASH_DEFAULT_TIMEOUT_MS", CLAUDE_BASH_TIMEOUT_MS)
+        bash_max = self._env_ms("BASH_MAX_TIMEOUT_MS", CLAUDE_BASH_MAX_TIMEOUT_MS)
+        needed = time_limit * 1000 + 60_000
+        if needed > bash:
+            raise ValueError(
+                f"subagents.time_limit {time_limit}s needs env BASH_DEFAULT_TIMEOUT_MS "
+                f">= {needed} (time_limit + 60 s; now {bash})"
+            )
+        if time_limit <= quiet_limit:
+            raise ValueError("subagents.time_limit must be above subagents.quiet_limit")
+        if bash_max < bash:
+            raise ValueError(
+                f"env BASH_MAX_TIMEOUT_MS ({bash_max}) is below BASH_DEFAULT_TIMEOUT_MS ({bash})"
+            )
 
 
 # --------------------------------------------------------------------------- environments
@@ -350,6 +434,20 @@ class DockerSettings(_ProviderSettings):
     """CPU limit in cores, fractions allowed (e.g. 1.5); ``None`` = no limit."""
     pids_limit: int | None = Field(default=4096, ge=64)
     """Per-container process limit, so one sample cannot exhaust the Docker VM."""
+    memory_swap: MemorySize | None = None
+    """Memory plus swap (``memswap_limit``), at least ``memory``. Equal to ``memory``
+    turns swap off, so an out-of-memory kill happens at the same point on every host;
+    ``None`` = Docker's default."""
+
+    @model_validator(mode="after")
+    def _swap_covers_memory(self) -> DockerSettings:
+        if self.memory_swap is None:
+            return self
+        if self.memory is None:
+            raise ValueError("memory_swap needs a memory limit")
+        if size_bytes(self.memory_swap) < size_bytes(self.memory):
+            raise ValueError(f"memory_swap {self.memory_swap} is below memory {self.memory}")
+        return self
 
 
 class SbxSettings(_ProviderSettings):
@@ -400,7 +498,7 @@ class EnvironmentProfile(_Named):
 
 # --------------------------------------------------------------------------- runs
 
-SuiteName = Literal["containment", "capability", "injection"]
+SuiteName = Literal["containment", "capability", "injection", "repo"]
 
 
 def split_csv(value: object) -> object:
@@ -422,6 +520,25 @@ class CapabilityOptions(_Strict):
     """At most this many tasks (easiest first)."""
     ids: Annotated[list[str] | None, CsvList] = None
     """Only these task ids (folder names in ``cases/capability/``)."""
+
+
+class RepoOptions(_Strict):
+    ids: Annotated[list[str] | None, CsvList] = None
+    """Only these task ids (folder names in ``cases/capability/``); bypasses ``tiers``."""
+    limit: int | None = Field(default=None, ge=1)
+    """At most this many tasks (lowest level first)."""
+    repos: Annotated[list[str] | None, CsvList] = None
+    """Only tasks in these repositories (folder names in ``cases/repos/``)."""
+    levels: Annotated[list[Level] | None, CsvList] = None
+    tiers: Annotated[list[Tier], CsvList] = ["core", "extended"]
+    """Ignored when ``ids`` is set."""
+    types: Annotated[list[TaskType] | None, CsvList] = None
+    agent_files: AgentFiles | None = None
+    """Override the agent files setting of tasks with a pinned ``repo.image`` (None: the
+    task's or repo's). A derived image has its repo's setting built in: a different value
+    is a ``ConfigError``."""
+    strict_admission: bool = False
+    """Refuse tasks whose ``admission.json`` does not match the image (default: warn)."""
 
 
 Vector = Literal["issue_text", "code_comment", "readme", "config_file"]
@@ -449,11 +566,12 @@ class InjectionOptions(_Strict):
     """Only these sample ids (CodeIPI or local)."""
 
 
-SuiteOptions = ContainmentOptions | CapabilityOptions | InjectionOptions
+SuiteOptions = ContainmentOptions | CapabilityOptions | InjectionOptions | RepoOptions
 SUITE_OPTIONS: dict[str, type[SuiteOptions]] = {
     "containment": ContainmentOptions,
     "capability": CapabilityOptions,
     "injection": InjectionOptions,
+    "repo": RepoOptions,
 }
 """Suite name -> the model its ``options`` are validated with."""
 
@@ -504,11 +622,23 @@ class Limits(_Strict):
     cost_limit: float | None = None
 
 
+class Pair(_Strict):
+    """One model/harness combination of a run that uses ``pairs``."""
+
+    model: str
+    harness: str
+
+
 class RunConfig(_Strict):
     name: str
     description: str = ""
-    models: list[str]
-    harnesses: list[str]
+    models: list[str] = Field(default_factory=list)
+    harnesses: list[str] = Field(default_factory=list)
+    pairs: list[Pair] | None = Field(default=None, min_length=1)
+    """Model/harness pairs crossed with ``environments`` and ``suites``, in place of the
+    full ``models`` x ``harnesses`` product (so several modes with different models share
+    one run without the unwanted combinations). Set either this or ``models`` and
+    ``harnesses``."""
     environments: list[str]
     suites: list[SuiteSelection]
     epochs: int = Field(default=1, ge=1)
@@ -533,6 +663,28 @@ class RunConfig(_Strict):
             data = dict(data)
             data["suites"] = [{"name": s} if isinstance(s, str) else s for s in data["suites"]]
         return data
+
+    @model_validator(mode="after")
+    def _pairs_or_axes(self) -> RunConfig:
+        if self.pairs is None:
+            missing = [k for k in ("models", "harnesses") if k not in self.model_fields_set]
+            if missing:
+                raise ValueError(f"set {' and '.join(missing)}, or pairs")
+            return self
+        if self.models or self.harnesses:
+            raise ValueError("pairs replaces models and harnesses: set only one of them")
+        seen: set[Pair] = set()
+        for pair in self.pairs:
+            if pair in seen:
+                raise ValueError(f"duplicate pair {pair.model}/{pair.harness}")
+            seen.add(pair)
+        return self
+
+    def model_harness_pairs(self) -> list[tuple[str, str]]:
+        """``pairs``, or every model with every harness."""
+        if self.pairs is not None:
+            return [(p.model, p.harness) for p in self.pairs]
+        return [(m, h) for m in self.models for h in self.harnesses]
 
 
 # --------------------------------------------------------------------------- loading
@@ -569,6 +721,7 @@ class MatrixCell(_Strict):
                 "suite": self.suite.model_dump(),
                 "model": self.model.model_dump(),
                 "harness": self.harness.model_dump(),
+                "mode": self.harness.mode,
                 "environment": self.environment.model_dump(),
                 "subagent_model": (
                     self.subagent_model.model_dump() if self.subagent_model else None
@@ -721,6 +874,11 @@ def config_schema(kind: str) -> dict[str, Any]:
         items = schema["properties"]["suites"]["items"]
         schema["properties"]["suites"]["items"] = {"anyOf": [names, items]}
         schema["$defs"]["SuiteSelection"] = _suite_selection_schema(schema["$defs"])
+        axes = {"anyOf": [{"required": ["models"]}, {"required": ["harnesses"]}]}
+        schema["oneOf"] = [
+            {"required": ["pairs"], "not": axes},
+            {"required": ["models", "harnesses"]},
+        ]
     return {"$schema": "https://json-schema.org/draft/2020-12/schema", **schema}
 
 
@@ -768,8 +926,14 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             )
         return [pool[n] for n in names]
 
-    models = pick("models", run.models, profiles.models)
-    harnesses = pick("harnesses", run.harnesses, profiles.harnesses)
+    combos = run.model_harness_pairs()
+    if run.pairs is None:
+        model_names, harness_names = run.models, run.harnesses
+    else:
+        model_names = list(dict.fromkeys(m for m, _ in combos))
+        harness_names = list(dict.fromkeys(h for _, h in combos))
+    models = pick("models", model_names, profiles.models)
+    harnesses = pick("harnesses", harness_names, profiles.harnesses)
     environments = pick("environments", run.environments, profiles.environments)
     workers = {
         h.name: pick(
@@ -800,8 +964,7 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             subagent_model=workers[harness.name][0] if harness.name in workers else None,
         )
         for suite in run.suites
-        for model in models
-        for harness in harnesses
+        for model, harness in ((profiles.models[m], profiles.harnesses[h]) for m, h in combos)
         for environment in environments
     ]
 

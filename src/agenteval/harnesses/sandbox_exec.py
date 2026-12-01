@@ -85,6 +85,7 @@ STATE_DIRS: tuple[str, ...] = (
     ".cache/opencode",
     ".config/opencode",  # opencode writes a .gitignore here on start
     ".claude",  # Claude Code (CLAUDE_CONFIG_DIR, set by its wrapper)
+    ".local/state/agenteval",  # opencode-worker's call log
 )
 """Writable harness state dirs, relative to the home of the user running the command."""
 

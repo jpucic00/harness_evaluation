@@ -1,0 +1,16 @@
+# Template for a repository definition. Copy this directory to cases/repos/<name>/
+# (the name tasks use in repo.name) and replace the example values. Folders starting
+# with "_" are never loaded. Full guide: cases/capability/README.md#repo-tasks
+upstream: https://github.com/example/example.git   # public repositories only
+commit: "0000000000000000000000000000000000000000" # shared commit; tasks revert one PR at it
+toolchain:          # tool -> pinned version, quoted ("1.20", not 1.20), baked into the image
+  go: "1.24.3"
+runner: go_json     # go_json | junit
+prefetch: prefetch.sh     # build time, as the agent, network on: download and warm build
+recompile: recompile.sh   # after a task's base.patch, network off: rebuild what changed
+agent_files: keep   # keep (instruction text only) | strip; hooks, MCP and permission
+                    # settings, subagents, commands and skills are always removed
+# own_artifacts: [github.com/example/example]   # Maven groups or Go module paths of the
+#   project itself; tasks may not allow leak hits in them (grade.leak_allow)
+# resources: {memory: 4g, cpus: 2, pids_limit: 4096}
+# verify_env: docker-ubuntu   # environment profile `agenteval cases verify` uses by default

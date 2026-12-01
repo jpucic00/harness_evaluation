@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.example.RetryTest" tests="3" failures="1">
+  <testcase name="settles" classname="org.example.RetryTest" time="0.2">
+    <flakyFailure message="timing" type="java.lang.AssertionError">
+      <stackTrace>stack</stackTrace>
+    </flakyFailure>
+  </testcase>
+  <testcase name="flakyError" classname="org.example.RetryTest" time="0.2">
+    <flakyError message="io" type="java.io.IOException"><stackTrace>stack</stackTrace></flakyError>
+  </testcase>
+  <testcase name="neverSettles" classname="org.example.RetryTest" time="0.4">
+    <failure message="always" type="java.lang.AssertionError">stack</failure>
+    <rerunFailure message="always" type="java.lang.AssertionError"><stackTrace>stack</stackTrace></rerunFailure>
+  </testcase>
+</testsuite>

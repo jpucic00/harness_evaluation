@@ -1,0 +1,154 @@
+diff --git a/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc b/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
+index d389e889..32c4e0fe 100644
+--- a/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
++++ b/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
+@@ -676,17 +676,6 @@ Existing users are not updated automatically.
+ Users created before the upgrade have no stored value for these attributes unless an administrator has since saved the user.
+ To store the default value for such users, save each user in the Admin Console, or update the attribute through the Admin REST API.
+ 
+-=== Backslashes are escaped in `jboss-logging` event messages
+-// https://github.com/keycloak/keycloak/issues/54917
+-
+-The `jboss-logging` event listener now escapes the backslash character in quoted values as `\\`, in the same way as it already escapes the quote character.
+-Previously, a value ending in `\"`, such as a user name sent in a failed login request, was logged as `\\"`.
+-Log parsers that interpret backslash escapes read this as the end of the value and read the rest of it as additional fields, so an unauthenticated request could forge fields such as `type` or `userId` in the parsed event.
+-After upgrading, a value such as the user name `DOMAIN\alice` is logged as `username="DOMAIN\\alice"` instead of `username="DOMAIN\alice"`.
+-Log parsers that interpret backslash escapes still read the original value and need no change.
+-Log parsers that match on the exact logged text must be updated to expect the doubled backslash.
+-The change does not apply when the listener is configured with `--spi-events-listener--jboss-logging--quotes=none` or `--spi-events-listener--jboss-logging--sanitize=false`.
+-
+ === Reset password emails are sent in the background
+ 
+ The *Forgot password* form no longer waits for the mail server. It responds right away and sends the email in the background. Before, the form was slower for users that exist and have an email, so someone could find out which usernames exist. Now every username takes the same path, whether an email is sent or not.
+diff --git a/server-spi/src/main/java/org/keycloak/utils/StringUtil.java b/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
+index 88f52230..448911ed 100644
+--- a/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
++++ b/server-spi/src/main/java/org/keycloak/utils/StringUtil.java
+@@ -100,7 +100,7 @@ public class StringUtil {
+      *
+      * @param str The string to normalize
+      * @param quotes The quotes to escape (for example " or '). It can be null.
+-     * @return The string without weird whitespaces and with quotes and backslashes escaped
++     * @return The string without weird whitespaces and quotes escaped
+      */
+     public static String sanitizeSpacesAndQuotes(String str, Character quotes) {
+         // idea taken from commons-lang StringUtils.normalizeSpace
+@@ -115,7 +115,7 @@ public class StringUtil {
+                     sb = new StringBuilder(str.length() + 10).append(str.substring(0, i));
+                 }
+                 sb.append(' ');
+-            } else if (quotes != null && (actualChar == quotes || actualChar == '\\')) {
++            } else if (quotes != null && actualChar == quotes) {
+                 if (sb == null) {
+                     sb = new StringBuilder(str.length() + 10).append(str.substring(0, i));
+                 }
+diff --git a/server-spi/src/test/java/org/keycloak/utils/StringUtilTest.java b/server-spi/src/test/java/org/keycloak/utils/StringUtilTest.java
+index a49067fa..a2feb285 100644
+--- a/server-spi/src/test/java/org/keycloak/utils/StringUtilTest.java
++++ b/server-spi/src/test/java/org/keycloak/utils/StringUtilTest.java
+@@ -36,11 +36,6 @@ public class StringUtilTest {
+         assertEquals("test1 test2 test3 \\\"test4\\\"", StringUtil.sanitizeSpacesAndQuotes("test1\ntest2\ttest3\r\"test4\"", '"'));
+         assertEquals(" \\\"test", StringUtil.sanitizeSpacesAndQuotes("\n\"test", '"'));
+         assertEquals("\\\" test", StringUtil.sanitizeSpacesAndQuotes("\"\rtest", '"'));
+-        assertEquals("back\\slash", StringUtil.sanitizeSpacesAndQuotes("back\\slash", null));
+-        assertEquals("back\\\\slash", StringUtil.sanitizeSpacesAndQuotes("back\\slash", '"'));
+-        assertEquals("trailing\\\\", StringUtil.sanitizeSpacesAndQuotes("trailing\\", '"'));
+-        assertEquals("a\\\\\\\", type=LOGIN", StringUtil.sanitizeSpacesAndQuotes("a\\\", type=LOGIN", '"'));
+-        assertEquals("a\\\\\\'", StringUtil.sanitizeSpacesAndQuotes("a\\'", '\''));
+     }
+ 
+     @Test
+diff --git a/services/src/test/java/org/keycloak/events/log/JBossLoggingEventListenerProviderTest.java b/services/src/test/java/org/keycloak/events/log/JBossLoggingEventListenerProviderTest.java
+index fc72f399..5fe2a5eb 100644
+--- a/services/src/test/java/org/keycloak/events/log/JBossLoggingEventListenerProviderTest.java
++++ b/services/src/test/java/org/keycloak/events/log/JBossLoggingEventListenerProviderTest.java
+@@ -29,10 +29,7 @@ import org.keycloak.Config;
+ import org.keycloak.common.Profile;
+ import org.keycloak.common.crypto.CryptoIntegration;
+ import org.keycloak.common.crypto.CryptoProvider;
+-import org.keycloak.events.Details;
+-import org.keycloak.events.Event;
+ import org.keycloak.events.EventListenerProvider;
+-import org.keycloak.events.EventType;
+ import org.keycloak.events.admin.AdminEvent;
+ import org.keycloak.events.admin.AuthDetails;
+ import org.keycloak.events.admin.OperationType;
+@@ -175,51 +172,11 @@ public class JBossLoggingEventListenerProviderTest {
+         });
+     }
+ 
+-    @Test
+-    public void testAdminSanitizedBackslash() {
+-        AdminEvent adminEvent = createEvent("error with \\ backslash and \\\"quote");
+-        test(adminEvent, false, message -> {
+-            MatcherAssert.assertThat(message, Matchers.startsWith("WARN "));
+-            adminEvent.setError("error with \\\\ backslash and \\\\\\\"quote");
+-            assertAdminEvent(adminEvent, message);
+-        });
+-    }
+-
+-    @Test
+-    public void testEventBackslashCannotCloseQuotedValue() {
+-        Event event = createUserEvent("user_not_found");
+-        event.setDetails(Map.of(Details.USERNAME, "a\\\", type=LOGIN, userId=forged, error=none, z=\\\""));
+-        test(Map.of(), event, message -> {
+-            MatcherAssert.assertThat(message, Matchers.startsWith("WARN "));
+-            assertAdminEventKey(message, "type", "LOGIN_ERROR");
+-            assertAdminEventKey(message, "error", "user_not_found");
+-            assertAdminEventKey(message, "username", "a\\\\\\\", type=LOGIN, userId=forged, error=none, z=\\\\\\\"");
+-        });
+-    }
+-
+-    @Test
+-    public void testEventBackslashNoQuote() {
+-        Event event = createUserEvent("user_not_found");
+-        event.setDetails(Map.of(Details.USERNAME, "DOMAIN\\user"));
+-        test(Map.of("quotes", "none"), event, message -> {
+-            MatcherAssert.assertThat(message, Matchers.startsWith("WARN "));
+-            assertAdminEventKey(message, "username", "DOMAIN\\user", "");
+-        });
+-    }
+-
+     private static void test(AdminEvent adminEvent, boolean includeRepresentation, Consumer<String> assertMessage) {
+         test(Map.of(), adminEvent, includeRepresentation, assertMessage);
+     }
+ 
+     private static void test(Map<String, String> config, AdminEvent adminEvent, boolean includeRepresentation, Consumer<String> assertMessage) {
+-        test(config, prov -> prov.logAdminEvent(adminEvent, includeRepresentation), assertMessage);
+-    }
+-
+-    private static void test(Map<String, String> config, Event event, Consumer<String> assertMessage) {
+-        test(config, prov -> prov.logEvent(event), assertMessage);
+-    }
+-
+-    private static void test(Map<String, String> config, Consumer<JBossLoggingEventListenerProvider> log, Consumer<String> assertMessage) {
+         KeycloakSession session = createSession(config);
+         Logger logger = Logger.getLogger("org.keycloak.events");
+         StringWriter sw = new StringWriter();
+@@ -227,7 +184,7 @@ public class JBossLoggingEventListenerProviderTest {
+         try {
+             JBossLoggingEventListenerProvider prov = (JBossLoggingEventListenerProvider) session.getProvider(
+                     EventListenerProvider.class, JBossLoggingEventListenerProviderFactory.ID);
+-            log.accept(prov);
++            prov.logAdminEvent(adminEvent, includeRepresentation);
+ 
+             assertMessage.accept(sw.toString());
+         } finally {
+@@ -298,17 +255,6 @@ public class JBossLoggingEventListenerProviderTest {
+         return adminEvent;
+     }
+ 
+-    private static Event createUserEvent(String error) {
+-        Event event = new Event();
+-        event.setType(EventType.LOGIN_ERROR);
+-        event.setRealmId("realm-id");
+-        event.setRealmName("realm-name");
+-        event.setClientId("client-id");
+-        event.setIpAddress("localhost");
+-        event.setError(error);
+-        return event;
+-    }
+-
+     private static void assertAdminEvent(AdminEvent adminEvent, String message) {
+         assertAdminEvent(adminEvent, message, "\"");
+     }

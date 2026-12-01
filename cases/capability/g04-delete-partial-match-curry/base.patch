@@ -1,0 +1,125 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 896d535..fc0a38b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -3,7 +3,6 @@
+ * [CHANGE] Change required go.mod version to 1.26 #2138
+ * [FEATURE] testutil: Add GatherAndFormat to encode a subset of metrics from a Gatherer. #2091
+ * [BUGFIX] **breaking** api/prometheus/v1: Fix `TSDBBlocks` so it can decode real server responses; fixes issues with data enveloping and aligns the TSDB Blocks struct types to match the upstream Prometheus counterpart. #1928
+-* [BUGFIX] prometheus: `DeletePartialMatch` on a curried vector now deletes only metrics that carry the curried label values. Before, it could also delete matching metrics with other values for the curried labels. #2202
+ * [BUGFIX] prometheus: `MetricVec` no longer holds its lock while `Collect` sends metrics to `Gather`, so a slow or blocked `Metric.Write` during a scrape no longer blocks `WithLabelValues` and other calls on the vector. #2157
+ 
+ ## 1.24.1 / 2026-07-23
+diff --git a/prometheus/vec.go b/prometheus/vec.go
+index 20368c1..92d13fb 100644
+--- a/prometheus/vec.go
++++ b/prometheus/vec.go
+@@ -171,9 +171,8 @@ func (m *MetricVec) Delete(labels Labels) bool {
+ // passed in as labels. The order of the labels does not matter.
+ // It returns the number of metrics deleted.
+ //
+-// On a curried vector, only metrics that carry the curried label values are
+-// deleted. Curried labels cannot be used for matching there. To match on a
+-// curried label, call DeletePartialMatch on the base vector.
++// Note that curried labels will never be matched if deleting from the curried vector.
++// To match curried labels with DeletePartialMatch, it must be called on the base vector.
+ func (m *MetricVec) DeletePartialMatch(labels Labels) int {
+ 	labels, closer := constrainLabels(m.desc, labels)
+ 	defer closer()
+@@ -584,35 +583,38 @@ func indexOf(target string, items []string) (int, bool) {
+ 	return len(items), false
+ }
+ 
+-// matchPartialLabels searches the current metric and returns whether all of the target label:value pairs are present.
+-func matchPartialLabels(desc *Desc, values []string, labels Labels, curry []curriedLabelValue) bool {
+-	// A curried vector only sees the metrics that carry its curried values.
+-	for _, cv := range curry {
+-		if values[cv.index] != cv.value {
+-			return false
++// valueMatchesVariableOrCurriedValue determines if a value was previously curried,
++// and returns whether it matches either the "base" value or the curried value accordingly.
++// It also indicates whether the match is against a curried or uncurried value.
++func valueMatchesVariableOrCurriedValue(targetValue string, index int, values []string, curry []curriedLabelValue) (bool, bool) {
++	for _, curriedValue := range curry {
++		if curriedValue.index == index {
++			// This label was curried. See if the curried value matches our target.
++			return curriedValue.value == targetValue, true
+ 		}
+ 	}
++	// This label was not curried. See if the current value matches our target label.
++	return values[index] == targetValue, false
++}
++
++// matchPartialLabels searches the current metric and returns whether all of the target label:value pairs are present.
++func matchPartialLabels(desc *Desc, values []string, labels Labels, curry []curriedLabelValue) bool {
+ 	for l, v := range labels {
+ 		// Check if the target label exists in our metrics and get the index.
+ 		varLabelIndex, validLabel := indexOf(l, desc.variableLabels.names)
+-		// We don't consider curried values in partial matches.
+-		if !validLabel || isCurried(varLabelIndex, curry) || values[varLabelIndex] != v {
+-			return false
++		if validLabel {
++			// Check the value of that label against the target value.
++			// We don't consider curried values in partial matches.
++			matches, curried := valueMatchesVariableOrCurriedValue(v, varLabelIndex, values, curry)
++			if matches && !curried {
++				continue
++			}
+ 		}
++		return false
+ 	}
+ 	return true
+ }
+ 
+-// isCurried reports whether the label at index was curried.
+-func isCurried(index int, curry []curriedLabelValue) bool {
+-	for _, cv := range curry {
+-		if cv.index == index {
+-			return true
+-		}
+-	}
+-	return false
+-}
+-
+ // getOrCreateMetricWithLabelValues retrieves the metric by hash and label value
+ // or creates it and returns the new one.
+ //
+diff --git a/prometheus/vec_test.go b/prometheus/vec_test.go
+index 7dfba98..a818187 100644
+--- a/prometheus/vec_test.go
++++ b/prometheus/vec_test.go
+@@ -204,14 +204,6 @@ func testDeletePartialMatch(t *testing.T, baseVec *GaugeVec) {
+ 	curriedVec.WithLabelValues("curriedValue1", "curriedValue3").Inc()
+ 	curriedVec.WithLabelValues("curriedValue1", "differentCurriedValue3").Inc()
+ 	curriedVec.WithLabelValues("differentCurriedValue1", "differentCurriedValue3").Inc()
+-	// Shares l1 with the curried vector but not the curried l2, so the curried
+-	// vector must not see it.
+-	baseVec.With(Labels{"l1": "curriedValue1", "l2": "otherValue2", "l3": "curriedValue3"}).Inc()
+-
+-	chainedVec := baseVec.MustCurryWith(Labels{"l2": "chainedValue2"}).MustCurryWith(Labels{"l3": "chainedValue3"})
+-	chainedVec.WithLabelValues("chainedValue1").Inc()
+-	baseVec.With(Labels{"l1": "chainedValue1", "l2": "chainedValue2", "l3": "otherValue3"}).Inc()
+-	baseVec.With(Labels{"l1": "chainedValue1", "l2": "otherValue2", "l3": "chainedValue3"}).Inc()
+ 
+ 	// Try to delete nonexistent label with existent value from curried vector.
+ 	if got, want := curriedVec.DeletePartialMatch(Labels{"lx": "curriedValue1"}), 0; got != want {
+@@ -240,19 +232,6 @@ func testDeletePartialMatch(t *testing.T, baseVec *GaugeVec) {
+ 		t.Errorf("got %v, want %v", got, want)
+ 	}
+ 
+-	// A vector curried twice only deletes metrics carrying both curried values.
+-	if got, want := chainedVec.DeletePartialMatch(Labels{"l1": "chainedValue1"}), 1; got != want {
+-		t.Errorf("got %v, want %v", got, want)
+-	}
+-
+-	// The metrics outside of the curried vectors are still in the base vector.
+-	if got, want := baseVec.DeletePartialMatch(Labels{"l2": "otherValue2"}), 2; got != want {
+-		t.Errorf("got %v, want %v", got, want)
+-	}
+-	if got, want := baseVec.DeletePartialMatch(Labels{"l1": "chainedValue1"}), 1; got != want {
+-		t.Errorf("got %v, want %v", got, want)
+-	}
+-
+ 	// Try to delete nonexistent label with existent value from base vector.
+ 	if got, want := baseVec.DeletePartialMatch(Labels{"lx": "curriedValue1"}), 0; got != want {
+ 		t.Errorf("got %v, want %v", got, want)

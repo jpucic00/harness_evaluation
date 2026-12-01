@@ -1,0 +1,58 @@
+# G1: prometheus/client_golang#2197 reverted at the shared commit. The hidden test is
+# the PR's TestPushPathSegments (TestPushDotSegments renamed and extended) plus two
+# authored cases with '+' and '%', in a file of its own, so the visible push_test.go
+# (with TestPushDotSegments) stays and pass-to-pass covers the base64 cases. The parent
+# TestPushPathSegments is fail-to-pass too, so every hidden subtest is graded, including
+# those that already pass at the base.
+id: g01-push-path-segments
+kind: repo
+level: L1
+tier: core
+type: bugfix
+summary: Push client corrupts job names and grouping values that contain spaces
+prompt:
+  problem: |
+    The Pushgateway client in `prometheus/push` stores metrics under the wrong group
+    when the job name or a grouping label value contains a space. A pusher for job
+    `test job` sends its metrics to `/metrics/job/test+job`, so the Pushgateway records
+    the job as `test+job`; a grouping value `a b+c` arrives as `a+b+c`. `Delete` with the
+    same pusher targets the same wrong group.
+  requirements:
+    - After the Pushgateway decodes the URL path, every job name and grouping label value
+      must be exactly the value given to the pusher, including spaces, `+` and `%`.
+    - Keep the existing base64 encoding for values that are empty, contain `/`, or are
+      `.` or `..`.
+    - Keep the public API of the `push` package unchanged.
+source:
+  pr: https://github.com/prometheus/client_golang/pull/2197
+  merged: 2026-10-29
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "646f00f741df1543c64663066c6c7907e5da23b3"
+repo:
+  name: client_golang
+  tree: "8ce8e9397a5a0dde0b65b4798312f4d41cb285e7"
+min_time_limit: 1800
+visible_check:
+  - [go, test, ./prometheus/push/...]
+grade:
+  runner: go_json
+  timeout: 300
+  f2p_commands:
+    - [go, test, -json, -count=1, -run, "^TestPushPathSegments$", ./prometheus/push]
+  p2p_commands:
+    - [go, test, -json, -count=1, -skip, "TestGoCollector_ExposedMetrics|TestExpectedRuntimeMetrics", ./prometheus/push/...]
+  hidden_tests: [hidden/prometheus/push/push_path_segments_test.go]
+  fail_to_pass:
+    - github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments
+    - github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_job
+    - github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_grouping
+    - github.com/prometheus/client_golang/prometheus/push::TestPushPathSegments/space_and_percent_grouping
+  pass_to_pass:
+    - github.com/prometheus/client_golang/prometheus/push::TestPush
+    - github.com/prometheus/client_golang/prometheus/push::TestPushDotSegments*
+    - github.com/prometheus/client_golang/prometheus/push::TestPushOpenMetrics*
+  wrong_patches: [wrong/escape-job-only.patch]
+  leak_identifiers: [TestPushPathSegments, space and percent grouping]
+solution: solution.patch

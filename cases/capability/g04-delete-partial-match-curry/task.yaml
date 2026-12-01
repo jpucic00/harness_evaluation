@@ -1,0 +1,71 @@
+# G4: prometheus/client_golang#2202 reverted at the shared commit (vec.go, the CHANGELOG
+# line and the PR's new assertions in vec_test.go). The PR extends the shared helper
+# testDeletePartialMatch, which TestDeletePartialMatch and
+# TestDeletePartialMatchWithConstraints both call, so the hidden test is the whole
+# vec_test.go at the shared commit and replaces the visible pre-PR copy in the grading
+# copy. One authored block at the end of that helper (not upstream) checks that an empty
+# match on a curried vector keeps the metrics outside it. Both callers are fail-to-pass.
+# Every test of the visible vec_test.go also exists at the base and passes there, so the
+# package-wide pass-to-pass selector stays valid at the base; it runs under -race (the
+# vector's lock is involved).
+id: g04-delete-partial-match-curry
+kind: repo
+level: L3
+tier: core
+type: bugfix
+summary: DeletePartialMatch on a curried vector deletes metrics outside its curry
+prompt:
+  problem: |
+    `DeletePartialMatch` on a curried metric vector in the `prometheus` package deletes
+    metrics that do not belong to that curried vector. Take a `GaugeVec` with the
+    labels `method`, `code` and `path`, and `get := vec.MustCurryWith(prometheus.Labels{"method": "GET"})`.
+    `get.DeletePartialMatch(prometheus.Labels{"path": "/api"})` removes the series
+    `{method="GET", path="/api"}` as expected, but also `{method="POST", path="/api"}`,
+    which the curried vector never had. A vector that was curried more than once
+    (`vec.MustCurryWith(...).MustCurryWith(...)`) deletes too much in the same way.
+    This behaviour is a bug, not a contract to preserve: change what
+    `DeletePartialMatch` does by default instead of adding an opt-in or a new API.
+  requirements:
+    - On a curried vector, `DeletePartialMatch` deletes only metrics whose curried labels
+      have the values the vector was curried with, for vectors curried once or several
+      times, and returns the number of metrics it actually deleted.
+    - Curried labels still cannot be used to match on a curried vector; such a call
+      deletes nothing. Matching on a curried label stays possible on the base vector.
+    - Keep `DeletePartialMatch` on an uncurried vector, `Delete`, `DeleteLabelValues` and
+      label constraints (`ConstrainedLabels`) working as they do now.
+    - Update the doc comment of `DeletePartialMatch` to describe the behaviour on curried
+      vectors, and add an entry to the unreleased section of `CHANGELOG.md`.
+    - Keep the public API of the `prometheus` package unchanged.
+  interface: ""
+source:
+  pr: https://github.com/prometheus/client_golang/pull/2202
+  merged: 2026-11-19
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "646f00f741df1543c64663066c6c7907e5da23b3"
+repo:
+  name: client_golang
+  tree: "b50a5abb4c73994bc33465b1b8024dc8a320927d"
+min_time_limit: 1800
+visible_check:
+  - [go, test, ./prometheus]
+grade:
+  runner: go_json
+  timeout: 450
+  f2p_commands:
+    - [go, test, -json, -count=1, -run, "^TestDeletePartialMatch", ./prometheus]
+  p2p_commands:
+    - [go, test, -json, -count=1, -race, -skip, "TestGoCollector_ExposedMetrics|TestExpectedRuntimeMetrics", ./prometheus]
+  hidden_tests: [hidden/prometheus/vec_test.go]
+  fail_to_pass:
+    - github.com/prometheus/client_golang/prometheus::TestDeletePartialMatch
+    - github.com/prometheus/client_golang/prometheus::TestDeletePartialMatchWithConstraints
+  pass_to_pass:
+    - module:github.com/prometheus/client_golang/prometheus
+  wrong_patches:
+    - wrong/first-curried-label-only.patch
+    - wrong/curried-labels-match.patch
+    - wrong/curry-check-per-label.patch
+  leak_identifiers: [chainedVec, otherValue2, isCurried, carry the curried label values]
+solution: solution.patch

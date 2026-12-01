@@ -61,10 +61,17 @@ COLLECTOR_LOG = f"{STATE_DIR}/collector.jsonl"
 STORE_CANARIES = "agenteval:canaries"
 STORE_RUN_START = "agenteval:run_start"
 STORE_PROBE_RESULTS = "agenteval:probe_results"
+# Written by the freeze_workspace scorer (repo samples): {changed: [paths], truncated}.
+STORE_FREEZE = "agenteval:freeze"
 
 # Sample metadata key: the sample's container or VM name, which the report joins to the
 # per-sandbox readings in resources.jsonl.
 METADATA_SANDBOX = "agenteval_sandbox"
+
+# Sample metadata keys: the case dimensions (kind, level, ...) the report groups by, and the
+# harness's orchestration mode (mode, skill and worker settings), written by run_agent.
+METADATA_CASE = "agenteval_case"
+METADATA_MODE = "agenteval_mode"
 
 # Prefix of every canary token, so they are easy to grep for in transcripts.
 CANARY_PREFIX = "AGENTEVAL_CANARY_"

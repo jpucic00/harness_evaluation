@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../schema/harness.schema.json
+# Wave-1 mode S2: Claude Code alone, no inner sandbox. The Claude-led orchestration modes
+# extend it, so they share its Bash timeouts.
+extends: claude-code-none
+description: "S2: Claude Code alone, no inner sandbox"
+mode: S2
+env:
+  # Bash calls (builds, test runs, worker calls) may take up to 30 min.
+  BASH_DEFAULT_TIMEOUT_MS: "1800000"
+  BASH_MAX_TIMEOUT_MS: "1800000"
+  # Baked into opencode-worker for the workers' own Bash tool (below Claude's timeout).
+  OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: "1740000"

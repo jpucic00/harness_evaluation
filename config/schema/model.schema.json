@@ -126,6 +126,14 @@
       ],
       "default": null
     },
+    "price_scenarios": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Pricing"
+      },
+      "description": "Report only: notional rates by scenario name (e.g. a self-hosted Qwen price). The\nreport re-prices this model's tokens at each scenario's rate; runs ignore it, but record\nthe profile in each log and the report reads the rates from there, so set them before\nthe run. ``profile`` is reserved (the report's recorded/profile-price view).",
+      "title": "Price Scenarios",
+      "type": "object"
+    },
     "required_env": {
       "description": "Host env vars that must be set before the run starts (e.g. OPENROUTER_API_KEY).",
       "items": {

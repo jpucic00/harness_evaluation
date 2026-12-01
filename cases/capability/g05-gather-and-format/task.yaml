@@ -1,0 +1,102 @@
+# G5: prometheus/client_golang#2091 (squash merge 89c60c0, 2026-08-20). The PR does not
+# revert cleanly at the shared commit (CHANGELOG.md and testutil_test.go conflict), so
+# the task has its own base image (per-base) at the merge commit, and base.patch reverts
+# the whole PR there: testutil.go, the PR's TestGatherAndFormat in testutil_test.go and
+# the CHANGELOG entry. The resulting tree is the merge's parent (3df9b67) exactly. The
+# merge commit rather than the parent is the per-base commit only because the task image
+# applies base.patch with `git apply`, which refuses an empty patch.
+# go.mod there says go 1.25.0; the repo's Go 1.26.11 toolchain builds it.
+# solution.patch is the upstream change to testutil.go (no CHANGELOG). The hidden test
+# file holds the PR's TestGatherAndFormat verbatim plus an authored
+# TestGatherAndFormatAnyGatherer (prometheus.Gatherers over two registries, a
+# GathererFunc error wrapped for errors.Is, delimited protobuf output, a name that
+# matches nothing). At the base the package does not compile with the hidden file, so
+# every F2P test is missing there.
+# pass_to_pass covers the testutil tests other than the hidden ones (absent at base, so
+# a module: selector on testutil would fail admission) and the promlint package.
+# The plan's G5 row asks for a CHANGELOG check; wave 1 has no deterministic CHANGELOG
+# check, so the CHANGELOG entry is an ungraded requirement (as in G4). Also ungraded:
+# CollectAndFormat reusing GatherAndFormat and the doc comment (judge items for wave 2).
+id: g05-gather-and-format
+kind: repo
+level: L2
+tier: core
+type: feature
+summary: testutil has no helper to encode a named subset of metrics from a Gatherer
+prompt:
+  problem: |
+    `prometheus/testutil` can encode a named subset of metrics only from a Collector:
+    `CollectAndFormat` registers the collector in a fresh registry, gathers it and
+    returns the chosen metric families in the requested exposition format. Tests often
+    do not hold the Collector. The metrics are registered on a registry the code under
+    test owns, on `prometheus.DefaultRegisterer`, or the test only has a
+    `prometheus.Gatherer`. For those, the package has nothing comparable:
+    `GatherAndCompare` needs a complete expected fixture, and `GatherAndCount` only
+    returns a count, not the values.
+
+    Add a Gatherer counterpart of `CollectAndFormat`.
+  requirements:
+    - "Add `GatherAndFormat` to `prometheus/testutil` with the signature under
+      Interface. It gathers from `g`, keeps only the metric families whose names are in
+      `metricNames`, and returns them encoded in `format`, in the order the Gatherer
+      returns them, exactly as `CollectAndFormat` encodes the same families (for every
+      format `CollectAndFormat` supports, not only the text format)."
+    - "It must work with any `prometheus.Gatherer`, for example a `*prometheus.Registry`,
+      `prometheus.Gatherers` combining several registries, or a
+      `prometheus.GathererFunc`."
+    - "Names that match no gathered metric family add nothing to the output; when none
+      match, the result is empty and the error is nil."
+    - "When gathering fails, return an error that wraps the Gatherer's error (so
+      `errors.Is` finds it), as the package's other helpers do."
+    - "`CollectAndFormat` keeps its behaviour and should reuse the new function instead
+      of duplicating the gather, filter and encode steps."
+    - Document the new function and add an entry for it to the unreleased section of
+      `CHANGELOG.md`. Make no other change to the public API.
+  interface: |
+    ```go
+    // package testutil (github.com/prometheus/client_golang/prometheus/testutil)
+    func GatherAndFormat(g prometheus.Gatherer, format expfmt.FormatType, metricNames ...string) ([]byte, error)
+    ```
+source:
+  pr: https://github.com/prometheus/client_golang/pull/2091
+  merged: 2026-08-20
+  contamination: post-cutoff
+base:
+  strategy: per-base
+  commit: "89c60c0554699c74fa3d4eec472b98a3108905e3"
+repo:
+  name: client_golang
+  tree: "be3aa313b91f4ee668d7c46f0d5d36cac8d3b98e"
+min_time_limit: 1800
+visible_check:
+  - [go, test, ./prometheus/testutil/...]
+grade:
+  runner: go_json
+  timeout: 300
+  f2p_commands:
+    - [go, test, -json, -count=1, -run, "^TestGatherAndFormat", ./prometheus/testutil]
+  p2p_commands:
+    - [go, test, -json, -count=1, -skip, "TestGoCollector_ExposedMetrics|TestExpectedRuntimeMetrics", ./prometheus/testutil/...]
+  hidden_tests: [hidden/prometheus/testutil/gather_and_format_test.go]
+  fail_to_pass:
+    - github.com/prometheus/client_golang/prometheus/testutil::TestGatherAndFormat
+    - github.com/prometheus/client_golang/prometheus/testutil::TestGatherAndFormatAnyGatherer
+    - github.com/prometheus/client_golang/prometheus/testutil::TestGatherAndFormatAnyGatherer/several_registries_behind_one_gatherer
+    - github.com/prometheus/client_golang/prometheus/testutil::TestGatherAndFormatAnyGatherer/gatherer_error_is_returned
+    - github.com/prometheus/client_golang/prometheus/testutil::TestGatherAndFormatAnyGatherer/protobuf_delimited_output
+    - github.com/prometheus/client_golang/prometheus/testutil::TestGatherAndFormatAnyGatherer/unknown_name_gives_empty_output
+  pass_to_pass:
+    - github.com/prometheus/client_golang/prometheus/testutil::Test[!G]*
+    - module:github.com/prometheus/client_golang/prometheus/testutil/promlint
+  wrong_patches:
+    - wrong/no-name-filter.patch
+    - wrong/continue-on-gather-error.patch
+  leak_identifiers:
+    - TestGatherAndFormat
+    - A metric that should be filtered out
+    - filtered gather included unexpected metric
+    - several registries behind one gatherer
+    - upstream scrape exploded
+    - unknown name gives empty output
+    - without holding a reference to the Collector
+solution: solution.patch

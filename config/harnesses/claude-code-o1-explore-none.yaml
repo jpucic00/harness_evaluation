@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=../schema/harness.schema.json
+# Wave-1 mode O1-explore: research goes to a read-only worker, Claude edits.
+extends: claude-code-worker-none
+description: "O1-explore: research goes to a read-only worker, Claude edits, no inner sandbox"
+mode: O1-explore
+skill: o1-explore

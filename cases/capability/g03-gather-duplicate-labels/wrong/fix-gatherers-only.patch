@@ -1,0 +1,18 @@
+diff --git a/prometheus/registry.go b/prometheus/registry.go
+index b68fd2a..1844935 100644
+--- a/prometheus/registry.go
++++ b/prometheus/registry.go
+@@ -964,6 +964,13 @@ func (gs Gatherers) Gather() ([]*dto.MetricFamily, error) {
+ 				metricFamiliesByName[mf.GetName()] = existingMF
+ 			}
+ 			for _, m := range mf.Metric {
++				// Sort a copy of the label pairs so that duplicated label names
++				// are adjacent when checkMetricConsistency looks for them.
++				if !slices.IsSortedFunc(m.Label, compareLabelPairNames) {
++					labels := slices.Clone(m.Label)
++					sort.Sort(internal.LabelPairSorter(labels))
++					m.Label = labels
++				}
+ 				if err := checkMetricConsistency(existingMF, m, metricHashes, xxh); err != nil {
+ 					errs = append(errs, err)
+ 					continue

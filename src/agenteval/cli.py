@@ -15,6 +15,7 @@ from pathlib import Path
 
 import click
 
+from agenteval import cases as case_files
 from agenteval import doctor as host_doctor
 from agenteval import environments
 from agenteval import profiles as profile_list
@@ -62,13 +63,19 @@ def main(ctx: click.Context, config_dir: Path) -> None:
 @click.option(
     "--env", "env_name", metavar="NAME", help="Also require this environment to be ready."
 )
+@click.option(
+    "--run",
+    "run_file",
+    metavar="RUN",
+    help="Check only this run's environments and env vars, plus its repo task images.",
+)
 @click.pass_obj
-def doctor(config_dir: Path, env_name: str | None) -> None:
+def doctor(config_dir: Path, env_name: str | None, run_file: str | None) -> None:
     """Check tools, versions, images, SSH key and required env vars (values are never shown).
 
     Required env vars may come from the shell or a .env file, as with Inspect.
     """
-    checks = host_doctor.doctor(config_dir, env_name)
+    checks = host_doctor.doctor(config_dir, env_name, run_file=run_file)
     click.echo(host_doctor.format_checks(checks))
     if any(c.status == "fail" for c in checks):
         raise SystemExit(1)
@@ -118,6 +125,215 @@ def env_cleanup() -> None:
     raise SystemExit(environments.cleanup_environments(echo=click.echo))
 
 
+# --------------------------------------------------------------------------- repo
+
+
+@main.group()
+def repo() -> None:
+    """Build or list the images of repo tasks (cases/repos/, kind: repo)."""
+
+
+@repo.command("build")
+@click.argument("name")
+@click.option("--task", "task_ids", multiple=True, metavar="ID", help="Also build this task.")
+@click.option("--all-tasks", is_flag=True, help="Also build every task of the repo.")
+@click.option("--force", is_flag=True, help="Rebuild existing images, without the layer cache.")
+@click.option(
+    "--print-tree",
+    is_flag=True,
+    help="Print each task image's sealed tree (for task.yaml repo.tree) instead of checking it.",
+)
+def repo_build(
+    name: str, task_ids: tuple[str, ...], all_tasks: bool, force: bool, print_tree: bool
+) -> None:
+    """Build the toolchain and base images of repo NAME and the selected task images
+    (network on for the toolchain and base builds; tags already present are kept)."""
+    from agenteval.environments import repo_images
+    from agenteval.environments.docker import DockerError
+
+    if task_ids and all_tasks:
+        raise click.UsageError("use --task or --all-tasks, not both")
+    try:
+        built = repo_images.build_repo(
+            name, task_ids, all_tasks=all_tasks, force=force, echo=click.echo
+        )
+    except (ConfigError, DockerError) as ex:
+        raise click.ClickException(str(ex)) from ex
+    trees = {t.id: t.repo.tree for t in case_files.load_repo_tasks()}
+    wrong = []
+    for image in built:
+        click.echo(f"{image.tag}  {image.image_id or '-'}  context {image.context_hash}")
+        if image.task_id is None:
+            continue
+        if print_tree:
+            click.echo(f"  {image.task_id} tree: {image.tree}")
+        elif image.tree != trees.get(image.task_id):
+            wrong.append(
+                f"{image.task_id}: sealed tree {image.tree} is not repo.tree "
+                f"{trees.get(image.task_id)} in task.yaml"
+            )
+    if wrong:
+        raise click.ClickException(
+            "; ".join(wrong) + " (check base.patch, then set repo.tree from --print-tree)"
+        )
+
+
+@repo.command("images")
+@click.argument("names", nargs=-1, metavar="[NAME]...")
+def repo_images_list(names: tuple[str, ...]) -> None:
+    """List the images every repo task needs: tag, image ID (or missing) and context hash."""
+    from agenteval.environments import repo_images
+
+    try:
+        rows = [
+            [r.kind, r.task_id or "-", r.tag, r.image_id or "missing", r.context_hash]
+            for r in repo_images.repo_images(names)
+        ]
+    except ValueError as ex:
+        raise click.ClickException(str(ex)) from ex
+    click.echo(profile_list.table(["kind", "task", "tag", "image id", "context hash"], rows))
+
+
+# --------------------------------------------------------------------------- cases
+
+
+@main.group()
+def cases() -> None:
+    """List or admit the capability tasks in cases/ (AGENTEVAL_CASES_DIR overrides)."""
+
+
+@cases.command("list")
+@click.option("--kind", type=click.Choice(case_files.TASK_KINDS), help="Only this kind.")
+@click.option("--repo", "repos", multiple=True, metavar="NAME", help="Only tasks in this repo.")
+@click.option(
+    "--level", "levels", multiple=True, metavar="LEVEL", help="Only this level (L1-L5, or easy...)."
+)
+@click.option("--tier", "tiers", multiple=True, metavar="TIER", help="Only this tier.")
+def cases_list(
+    kind: str | None, repos: tuple[str, ...], levels: tuple[str, ...], tiers: tuple[str, ...]
+) -> None:
+    """Print id, kind, level, tier, repo, image and admission status of every task."""
+    try:
+        rows = []
+        for task in case_files.load_all_tasks():
+            if isinstance(task, case_files.CapabilityTask):
+                row = [task.id, "synthetic", task.difficulty, "-", "-", "-", "-"]
+            else:
+                admission = task.admission
+                row = [
+                    task.id,
+                    task.kind,
+                    task.level,
+                    task.tier,
+                    task.repo.name,
+                    task.repo.image or "derived",
+                    admission.verdict if admission else "none",
+                ]
+            if (
+                (kind and row[1] != kind)
+                or (repos and row[4] not in repos)
+                or (levels and row[2] not in levels)
+                or (tiers and row[3] not in tiers)
+            ):
+                continue
+            rows.append(row)
+    except ValueError as ex:
+        raise click.ClickException(str(ex)) from ex
+    headers = ["id", "kind", "level", "tier", "repo", "image", "admission"]
+    click.echo(profile_list.table(headers, rows))
+
+
+@cases.command("verify")
+@click.argument("task_ids", nargs=-1, required=True, metavar="ID...")
+@click.option(
+    "--env",
+    "env_name",
+    default=None,
+    help="Environment profile (default: the repo's verify_env in repo.yaml, else docker-ubuntu).",
+)
+@click.option(
+    "--repeats",
+    type=click.IntRange(min=1),
+    default=3,
+    show_default=True,
+    help="Reference runs (flake check).",
+)
+@click.option("--no-leak-scan", is_flag=True, help="Skip the image leak scan.")
+@click.option("--write", is_flag=True, help="Write admission.json next to each task.yaml.")
+@click.option(
+    "--force",
+    is_flag=True,
+    help="With --write, also replace an admitted admission.json with a rejection.",
+)
+@click.option(
+    "--keep-logs",
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Keep the Inspect logs in this directory (default: a temporary one).",
+)
+@click.pass_obj
+def cases_verify(
+    config_dir: Path,
+    task_ids: tuple[str, ...],
+    env_name: str | None,
+    repeats: int,
+    no_leak_scan: bool,
+    write: bool,
+    force: bool,
+    keep_logs: Path | None,
+) -> None:
+    """Admit repo tasks: run base, null, the reference REPEATS times and every wrong patch
+    in the task image (mock model, no network), check the admission rules, scan the image
+    for leak identifiers. Exits 1 unless every task is admitted. A rejection does not
+    replace an admitted admission.json without --force."""
+    import tempfile
+
+    from agenteval import admission
+
+    if write and no_leak_scan:
+        raise click.UsageError("--write needs the leak scan (drop --no-leak-scan)")
+    with _config_errors():
+        try:
+            tasks = [case_files.get_repo_task(i) for i in task_ids]
+            repos = case_files.load_repo_definitions()
+        except KeyError as ex:
+            raise click.ClickException(str(ex.args[0])) from ex
+        except ValueError as ex:
+            raise click.ClickException(str(ex)) from ex
+        failed = False
+        for task in tasks:
+            repo = repos.get(task.repo.name)
+            name = env_name or (repo.verify_env if repo else case_files.DEFAULT_VERIFY_ENV)
+            env_profile = profile_list.get_environment(config_dir, name)
+            click.echo(f"{task.id}: admission in environment {name}")
+            with tempfile.TemporaryDirectory(prefix="agenteval-admission-") as tmp:
+                log_dir = keep_logs / task.id if keep_logs else Path(tmp)
+                try:
+                    report = admission.verify_task(
+                        task,
+                        env_profile,
+                        repeats=repeats,
+                        scan_leaks=not no_leak_scan,
+                        log_dir=log_dir,
+                        evaluator=admission.run_admission_eval,
+                    )
+                except ConfigError:
+                    raise
+                except (ValueError, RuntimeError) as ex:
+                    click.echo(f"{task.id}: rejected\n  FAIL: {ex}")
+                    failed = True
+                    continue
+            click.echo(admission.format_report(report))
+            failed = failed or not report.admitted
+            if not write:
+                continue
+            kept = task.admission is not None and task.admission.verdict == "admitted"
+            if kept and not report.admitted and not force:
+                click.echo("  kept the admitted admission.json (--force replaces it)")
+            else:
+                click.echo(f"  wrote {admission.write_admission(task.directory, report)}")
+    raise SystemExit(1 if failed else 0)
+
+
 # --------------------------------------------------------------------------- run
 
 
@@ -137,6 +353,14 @@ def env_cleanup() -> None:
     type=click.Choice(run_plan.SUITE_NAMES),
     help="Replace the run's suites (options from the run file are kept).",
 )
+@click.option(
+    "--mode",
+    "modes",
+    multiple=True,
+    metavar="NAME",
+    help="Only cells whose harness has this mode (e.g. S2, O1-explore).",
+)
+@click.option("--epochs", type=click.IntRange(min=1), help="Replace the run's epochs.")
 @click.option("--limit", type=click.IntRange(min=1), help="Max samples per task.")
 @click.option("--run-id", help="Log/report directory name; reuse one to resume an interrupted run.")
 @click.option("--no-report", is_flag=True, help="Skip building the HTML report.")
@@ -149,12 +373,17 @@ def run(
     harnesses: tuple[str, ...],
     environments: tuple[str, ...],
     suites: tuple[str, ...],
+    modes: tuple[str, ...],
+    epochs: int | None,
     limit: int | None,
     run_id: str | None,
     no_report: bool,
     dry_run: bool,
 ) -> None:
-    """Run RUN_FILE (a path, or a run name under <config-dir>/runs)."""
+    """Run RUN_FILE (a path, or a run name under <config-dir>/runs).
+
+    In a run with pairs, --model and --harness keep only the matching pairs.
+    """
     with _config_errors():
         plan = run_plan.plan_run(
             run_file,
@@ -163,6 +392,8 @@ def run(
             harnesses=harnesses,
             environments=environments,
             suites=suites,
+            modes=modes,
+            epochs=epochs,
             limit=limit,
             run_id=run_id,
         )

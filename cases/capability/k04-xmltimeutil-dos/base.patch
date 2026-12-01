@@ -1,0 +1,193 @@
+diff --git a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+index 3a08543..a03d10b 100755
+--- a/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
++++ b/saml-core/src/main/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtil.java
+@@ -42,12 +42,6 @@ public class XMLTimeUtil {
+ 
+     private static final PicketLinkLogger logger = PicketLinkLoggerFactory.getLogger();
+ 
+-    // DatatypeFactory.newXMLGregorianCalendar() and newDuration() internally parse numeric components
+-    // via BigDecimal(String)/BigInteger(String) which have O(n^2) complexity for large inputs.
+-    // A valid ISO 8601 dateTime or duration never exceeds ~40 characters; 100 is a generous upper bound.
+-    // See CVE-2026-68497 (Jackson) for the underlying JDK issue.
+-    static final int MAX_TIME_STRING_LENGTH = 100;
+-
+     /**
+      * Add additional time in milliseconds
+      *
+@@ -188,7 +182,6 @@ public class XMLTimeUtil {
+         if (timeValue == null) {
+             throw logger.nullArgumentError("duration time");
+         }
+-        validateLength(timeValue, "duration");
+ 
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+ 
+@@ -216,18 +209,10 @@ public class XMLTimeUtil {
+             throw logger.nullArgumentError("timeString");
+         }
+ 
+-        validateLength(timeString, "dateTime");
+         DatatypeFactory factory = DATATYPE_FACTORY.get();
+         return factory.newXMLGregorianCalendar(timeString);
+     }
+ 
+-    private static void validateLength(String value, String type) {
+-        if (value != null && value.length() > MAX_TIME_STRING_LENGTH) {
+-            throw new IllegalArgumentException("XML " + type + " value length (" + value.length()
+-                    + ") exceeds the maximum allowed (" + MAX_TIME_STRING_LENGTH + ")");
+-        }
+-    }
+-
+     private static final ThreadLocal<DatatypeFactory> DATATYPE_FACTORY = new ThreadLocal<DatatypeFactory>() {
+         @Override
+         protected DatatypeFactory initialValue() {
+diff --git a/saml-core/src/test/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtilTest.java b/saml-core/src/test/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtilTest.java
+index 9ff5b2a..69db0aa 100644
+--- a/saml-core/src/test/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtilTest.java
++++ b/saml-core/src/test/java/org/keycloak/saml/processing/core/saml/v2/util/XMLTimeUtilTest.java
+@@ -18,138 +18,50 @@
+ package org.keycloak.saml.processing.core.saml.v2.util;
+ 
+ import java.util.Date;
+-import javax.xml.datatype.Duration;
+-import javax.xml.datatype.XMLGregorianCalendar;
+ 
+ import org.keycloak.saml.common.ErrorCodes;
+ 
+-import org.junit.Assert;
+ import org.junit.Test;
+ 
+-import static org.hamcrest.CoreMatchers.containsString;
+-import static org.hamcrest.MatcherAssert.assertThat;
+ import static org.junit.Assert.assertEquals;
+-import static org.junit.Assert.assertNotNull;
+ import static org.junit.Assert.assertThrows;
+ import static org.junit.Assert.assertTrue;
+ 
+ public class XMLTimeUtilTest {
+ 
+     @Test
+-    public void parse() {
++    public void testParse() {
+         assertEquals("2009-06-17T18:55:10.738Z", XMLTimeUtil.parse("2009-06-17T18:55:10.738Z").toXMLFormat());
+         assertEquals("2002-05-30T09:30:10-06:00", XMLTimeUtil.parse("2002-05-30T09:30:10-06:00").toXMLFormat());
+     }
+ 
+     @Test
+-    public void parseNull() {
++    public void testParseNull() {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> XMLTimeUtil.parse(null));
+         assertEquals(ErrorCodes.NULL_ARGUMENT + "timeString", e.getMessage());
+     }
+ 
+     @Test
+-    public void parseInvalid() {
++    public void testParseInvalid() {
+         assertThrows(IllegalArgumentException.class, () -> XMLTimeUtil.parse("not-a-date"));
+     }
+ 
+     @Test
+-    public void parseAsDuration() {
++    public void testParseAsDuration() {
+         Date start = new Date(0);
+         assertEquals(600000L, XMLTimeUtil.parseAsDuration("PT10M").getTimeInMillis(start));
+         assertEquals(1000L, XMLTimeUtil.parseAsDuration("1000").getTimeInMillis(start));
+     }
+ 
+     @Test
+-    public void parseAsDurationNull() {
++    public void testParseAsDurationNull() {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> XMLTimeUtil.parseAsDuration(null));
+         assertEquals(ErrorCodes.NULL_ARGUMENT + "duration time", e.getMessage());
+     }
+ 
+     @Test
+-    public void parseAsDurationInvalid() {
++    public void testParseAsDurationInvalid() {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> XMLTimeUtil.parseAsDuration("ten minutes"));
+         assertTrue(e.getMessage().startsWith("Cache duration could not be created"));
+     }
+-
+-    @Test
+-    public void parseValidDateTime() {
+-        XMLGregorianCalendar cal = XMLTimeUtil.parse("2024-01-15T10:30:00.123Z");
+-        assertNotNull(cal);
+-        assertEquals(2024, cal.getYear());
+-        assertEquals(1, cal.getMonth());
+-        assertEquals(15, cal.getDay());
+-    }
+-
+-    @Test
+-    public void parseValidDateTimeWithTimezone() {
+-        XMLGregorianCalendar cal = XMLTimeUtil.parse("2024-06-01T23:59:59.999+14:00");
+-        assertNotNull(cal);
+-    }
+-
+-    @Test
+-    public void parseRejectsOversizedDateTime() {
+-        String malicious = "2024-01-01T00:00:00." + "1".repeat(1_000) + "Z";
+-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+-                () -> XMLTimeUtil.parse(malicious));
+-        assertThat(ex.getMessage(), containsString("exceeds the maximum allowed"));
+-        assertThat(ex.getMessage(), containsString("dateTime"));
+-    }
+-
+-    @Test
+-    public void parseValidDuration() {
+-        Duration d = XMLTimeUtil.parseAsDuration("P1Y2M3DT4H5M6S");
+-        assertNotNull(d);
+-        assertEquals(1, d.getYears());
+-    }
+-
+-    @Test
+-    public void parseValidDurationNumeric() {
+-        Duration d = XMLTimeUtil.parseAsDuration("3600000");
+-        assertNotNull(d);
+-    }
+-
+-    @Test
+-    public void parseAsDurationRejectsOversizedDuration() {
+-        String malicious = "P" + "1".repeat(1_000) + "Y";
+-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+-                () -> XMLTimeUtil.parseAsDuration(malicious));
+-        assertThat(ex.getMessage(), containsString("exceeds the maximum allowed"));
+-        assertThat(ex.getMessage(), containsString("duration"));
+-    }
+-
+-    @Test
+-    public void parseAcceptsMaxLengthDateTime() {
+-        // 100 chars is at the boundary — must still be accepted (even if not a valid date, the length check passes)
+-        StringBuilder sb = new StringBuilder("2024-01-01T00:00:00.");
+-        while (sb.length() < XMLTimeUtil.MAX_TIME_STRING_LENGTH - 1) {
+-            sb.append('1');
+-        }
+-        sb.append('Z');
+-        Assert.assertTrue("Test string should be at most MAX_TIME_STRING_LENGTH",
+-                sb.length() <= XMLTimeUtil.MAX_TIME_STRING_LENGTH);
+-        // Should not throw IllegalArgumentException for length — may throw for invalid format
+-        try {
+-            XMLTimeUtil.parse(sb.toString());
+-        } catch (IllegalArgumentException e) {
+-            // Length-based rejection must NOT happen here
+-            if (e.getMessage().contains("exceeds the maximum allowed")) {
+-                Assert.fail("Should not reject a dateTime value within the length limit");
+-            }
+-        }
+-    }
+-
+-    @Test
+-    public void parseRejectsJustOverMaxLengthDateTime() {
+-        StringBuilder sb = new StringBuilder("2024-01-01T00:00:00.");
+-        while (sb.length() <= XMLTimeUtil.MAX_TIME_STRING_LENGTH) {
+-            sb.append('1');
+-        }
+-        sb.append('Z');
+-        Assert.assertTrue("Test string should exceed MAX_TIME_STRING_LENGTH",
+-                sb.length() > XMLTimeUtil.MAX_TIME_STRING_LENGTH);
+-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+-                () -> XMLTimeUtil.parse(sb.toString()));
+-        assertThat(ex.getMessage(), containsString("exceeds the maximum allowed"));
+-    }
+-
+ }

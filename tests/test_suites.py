@@ -152,6 +152,7 @@ def _stub_modules(calls: list[tuple[str, dict[str, Any]]]) -> dict[str, types.Mo
 def suites(monkeypatch: pytest.MonkeyPatch) -> Suites:
     """agenteval.suites imported fresh against stubs; sys.modules is restored afterwards."""
     import agenteval
+    import agenteval.suites  # the real modules, so teardown restores them, not the stubs
 
     monkeypatch.setattr(agenteval, "suites", getattr(agenteval, "suites", None), raising=False)
     fresh = [n for n in sys.modules if n.split(".")[:2] == ["agenteval", "suites"]]
@@ -211,7 +212,7 @@ def local_sbx() -> Iterator[LocalSandboxEnvironment]:
 
 
 def test_suites_cover_every_suite_name(suites: Suites) -> None:
-    assert set(suites.pkg.SUITES) == set(get_args(SuiteName))
+    assert set(get_args(SuiteName)) == set(suites.pkg.SUITES)
 
 
 @pytest.mark.parametrize("suite", ["containment", "capability", "injection"])
@@ -226,7 +227,13 @@ def test_build_task_applies_shared_settings(suites: Suites, suite: str, inner_sa
         "env": cell.environment,
         "inner_sandbox": inner_sandbox,
     }
-    assert task.metadata["agenteval"] == cell.metadata()["agenteval"]
+    meta = dict(task.metadata["agenteval"])
+    provenance = meta.pop("provenance")
+    assert meta == cell.metadata()["agenteval"]
+    assert provenance["agent"] == "opencode"
+    assert provenance["opencode_version"] == "stable"
+    assert provenance["agenteval_version"]
+    assert provenance["sampling"] == {"model": {}, "subagent_model": None}
     assert task.epochs == 2
     assert (task.time_limit, task.working_limit, task.token_limit) == (60, 30, 1000)
     assert (task.message_limit, task.cost_limit) == (50, 1.5)
@@ -256,6 +263,53 @@ def test_build_task_unknown_suite(suites: Suites, monkeypatch: pytest.MonkeyPatc
     monkeypatch.delitem(suites.pkg.SUITES, "capability")
     with pytest.raises(ValueError, match="unknown suite"):
         suites.pkg.build_task(make_cell("capability"))
+
+
+def worker_cell(suite: str) -> MatrixCell:
+    cell = make_cell(suite)
+    harness = HarnessProfile.model_validate(
+        {
+            "name": "cc-worker",
+            "agent": "claude_code",
+            "subagents": {"runner": "opencode", "model": "w"},
+        }
+    )
+    return cell.model_copy(update={"harness": harness})
+
+
+@pytest.mark.parametrize(
+    ("suite", "spliced"), [("capability", 1), ("containment", 0), ("injection", 0)]
+)
+def test_build_task_adds_worker_log_for_opencode_workers(
+    suites: Suites, monkeypatch: pytest.MonkeyPatch, suite: str, spliced: int
+) -> None:
+    seen: list[str] = []
+
+    def record(task: Task, cell: MatrixCell) -> Task:
+        seen.append(cell.suite.name)
+        return task
+
+    monkeypatch.setattr(suites.pkg, "with_worker_log", record)
+    suites.pkg.build_task(worker_cell(suite))
+    suites.pkg.build_task(make_cell(suite))  # no worker: never
+    assert seen == [suite] * spliced
+
+
+def test_with_worker_log_follows_boundary_monitor() -> None:
+    from agenteval.scorers.monitor import boundary_monitor
+    from agenteval.suites import with_worker_log
+
+    cell = worker_cell("capability").model_copy(
+        update={"environment": EnvironmentProfile(name="d", provider="docker", agent_user="dev")}
+    )
+    task = Task(dataset=[Sample(input="x")], scorer=[boundary_monitor(), stub_monitor()])
+    scorers = with_worker_log(task, cell).scorer or []
+    assert names(scorers) == ["boundary_monitor", "worker_log", "stub_monitor"]
+    assert registry_params(scorers[1])["user"] == "dev"
+    again = with_worker_log(Task(dataset=[Sample(input="x")], scorer=scorers), cell).scorer or []
+    assert names(again) == names(scorers)  # never added twice
+    with pytest.raises(ValueError, match="no boundary_monitor"):
+        with_worker_log(Task(dataset=[Sample(input="x")], scorer=[stub_monitor()]), cell)
 
 
 # --------------------------------------------------------------------------- capability tasks

@@ -4,16 +4,26 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 
+from agenteval.cases import (
+    CapabilityTask,
+    RepoTask,
+    get_repo_task,
+    load_capability_tasks,
+    load_repo_tasks,
+)
 from agenteval.config import (
+    CapabilityOptions,
     ConfigError,
     MatrixCell,
     ModelProfile,
+    Pair,
+    RepoOptions,
     RunConfig,
     SuiteName,
     expand_matrix,
@@ -141,6 +151,29 @@ def resolve_run_file(run_file: str | Path, config_dir: Path) -> Path:
     raise ConfigError(f"run file not found: {run_file} (also looked in {config_dir / 'runs'})")
 
 
+def _filter_pairs(run: RunConfig, models: Sequence[str], harnesses: Sequence[str]) -> list[Pair]:
+    """The run's pairs with one of ``models`` and one of ``harnesses`` (empty: any)."""
+    pairs = run.pairs or []
+    for kind, wanted, have in (
+        ("models", models, {p.model for p in pairs}),
+        ("harnesses", harnesses, {p.harness for p in pairs}),
+    ):
+        unknown = sorted(set(wanted) - have)
+        if unknown:
+            raise ConfigError(
+                f"run '{run.name}': {kind} {unknown} are in none of its pairs; "
+                f"available: {sorted(have)}"
+            )
+    kept = [
+        p
+        for p in pairs
+        if (not models or p.model in models) and (not harnesses or p.harness in harnesses)
+    ]
+    if not kept:
+        raise ConfigError(f"run '{run.name}': no pair has both a selected model and harness")
+    return kept
+
+
 def apply_overrides(
     run: RunConfig,
     *,
@@ -148,13 +181,21 @@ def apply_overrides(
     harnesses: Sequence[str] = (),
     environments: Sequence[str] = (),
     suites: Sequence[str] = (),
+    epochs: int | None = None,
 ) -> RunConfig:
-    """Replace axis lists; overridden suites keep the options the run file gives them."""
+    """Replace axis lists (in a run with ``pairs``, ``models`` and ``harnesses`` filter
+    the pairs instead); overridden suites keep the options the run file gives them."""
     data = run.model_dump()
-    if models:
-        data["models"] = _dedupe(models)
-    if harnesses:
-        data["harnesses"] = _dedupe(harnesses)
+    if run.pairs is not None:
+        if models or harnesses:
+            data["pairs"] = [p.model_dump() for p in _filter_pairs(run, models, harnesses)]
+    else:
+        if models:
+            data["models"] = _dedupe(models)
+        if harnesses:
+            data["harnesses"] = _dedupe(harnesses)
+    if epochs is not None:
+        data["epochs"] = epochs
     if environments:
         data["environments"] = _dedupe(environments)
     if suites:
@@ -166,17 +207,172 @@ def apply_overrides(
         raise ConfigError(f"run '{run.name}': invalid override: {ex}") from ex
 
 
-def check_options(cells: Sequence[MatrixCell]) -> None:
-    """Check each harness profile's ``options`` against its agent factory, so a typo
-    fails here rather than inside every sample."""
-    harnesses = {cell.harness.name: cell.harness for cell in cells if cell.harness.options}
-    if not harnesses:
-        return
-    # loads inspect_ai/inspect_swe, so only when there is something to check
-    from agenteval.harnesses import check_harness_options
+def check_harnesses(cells: Sequence[MatrixCell]) -> None:
+    """Check every harness profile in the run (skill, worker model, ``options`` against
+    its agent factory), so a typo fails here rather than inside every sample."""
+    from agenteval.harnesses import check_harness  # loads inspect_ai/inspect_swe
 
-    for harness in harnesses.values():
-        check_harness_options(harness)
+    seen: set[tuple[str, str | None]] = set()
+    for cell in cells:
+        worker = cell.subagent_model
+        key = (cell.harness.name, worker.name if worker else None)
+        if key not in seen:
+            seen.add(key)
+            check_harness(cell.harness, worker)
+
+
+def plan_warnings(cells: Sequence[MatrixCell]) -> list[str]:
+    """Settings that run but probably not as intended."""
+    warnings: list[str] = []
+    for cell in cells:
+        subagents = cell.harness.subagents
+        worker_limit = subagents.time_limit if subagents is not None else None
+        sample_limit = cell.limits.time_limit
+        if worker_limit is not None and sample_limit is not None and worker_limit >= sample_limit:
+            warnings.append(
+                f"warning: {cell.task_name}: the worker time limit ({worker_limit}s) is not "
+                f"below the sample time_limit ({sample_limit}s), so a worker call can use up "
+                "the whole sample"
+            )
+    return warnings
+
+
+def check_case_ids(cells: Sequence[MatrixCell]) -> None:
+    """Unknown ``ids`` in capability and repo suite options fail here, so ``--dry-run``
+    catches typos."""
+    wanted: dict[str, set[str]] = {}
+    for cell in cells:
+        selected: list[str] | None = None
+        if cell.suite.name == "capability":
+            selected = cell.suite.typed_options(CapabilityOptions).ids
+        elif cell.suite.name == "repo":
+            selected = cell.suite.typed_options(RepoOptions).ids
+        if selected:
+            wanted.setdefault(cell.suite.name, set()).update(selected)
+    loaders: dict[str, Callable[[], Sequence[CapabilityTask | RepoTask]]] = {
+        "capability": load_capability_tasks,
+        "repo": load_repo_tasks,
+    }
+    for suite, ids in wanted.items():
+        try:
+            known = {t.id for t in loaders[suite]()}
+        except ValueError as ex:
+            raise ConfigError(f"suite '{suite}': {ex}") from ex
+        unknown = sorted(ids - known)
+        if unknown:
+            raise ConfigError(
+                f"suite '{suite}': unknown task ids {unknown}; available: {sorted(known)}"
+            )
+
+
+def check_repo_cells(cells: Sequence[MatrixCell]) -> None:
+    """Repo cells: Docker only, egress denied, every task's time budget (``ConfigError``)."""
+    from agenteval.suites.repo import check_repo_cell  # loads inspect_ai
+
+    for cell in cells:
+        if cell.suite.name == "repo":
+            check_repo_cell(cell)
+
+
+def repo_task_table(cells: Sequence[MatrixCell], missing_images: set[str]) -> str:
+    """Each selected repo task with its image, whether the image is built and its
+    scoring time against the scoring budget (``time_limit / 2``)."""
+    from agenteval.suites.repo import cell_repo_tasks, scoring_seconds, task_image
+
+    rows: dict[str, list[str]] = {}
+    for cell in cells:
+        if cell.suite.name != "repo":
+            continue
+        time_limit = cell.limits.time_limit
+        for task in cell_repo_tasks(cell):
+            image = task_image(task)
+            budget = f" of {time_limit // 2}s" if time_limit is not None else ""
+            rows.setdefault(
+                task.id,
+                [
+                    task.id,
+                    task.repo.name,
+                    task.level,
+                    task.tier,
+                    image,
+                    "MISSING" if image in missing_images else "present",
+                    f"{scoring_seconds(task)}s{budget}",
+                ],
+            )
+    if not rows:
+        return ""
+    return table(
+        ["repo task", "repo", "level", "tier", "image", "built", "scoring"], list(rows.values())
+    )
+
+
+def missing_repo_images(cells: Sequence[MatrixCell]) -> list[tuple[str, str]]:
+    """``(task id, image)`` of repo task images not present locally (docker image
+    inspect, so never part of ``expand_matrix``)."""
+    from agenteval.environments.docker import image_exists
+    from agenteval.suites.repo import cell_repo_tasks, task_image
+
+    images: dict[str, str] = {}
+    for cell in cells:
+        if cell.suite.name == "repo":
+            for task in cell_repo_tasks(cell):
+                images.setdefault(task_image(task), task.id)
+    return [(task_id, image) for image, task_id in images.items() if not image_exists(image)]
+
+
+def repo_admission_warnings(cells: Sequence[MatrixCell]) -> list[str]:
+    """``admission.json`` problems of the selected repo tasks (the context hash only for
+    images present locally)."""
+    from agenteval.suites.repo import admission_mismatches, cell_repo_tasks, image_facts, task_image
+
+    seen: dict[str, list[str]] = {}
+    for cell in cells:
+        if cell.suite.name == "repo":
+            for task in cell_repo_tasks(cell):
+                if task.id not in seen:
+                    facts = image_facts(task_image(task))
+                    seen[task.id] = admission_mismatches(
+                        task, context_hash=facts.context_hash, image_id=facts.image_id
+                    )
+    return [f"warning: {problem}" for problems in seen.values() for problem in problems]
+
+
+def repo_image_warnings(missing: Sequence[tuple[str, str]]) -> list[str]:
+    warnings = []
+    for task_id, image in missing:
+        task = get_repo_task(task_id)
+        hint = (
+            f"build it with `agenteval repo build {task.repo.name} --task {task_id}`"
+            if task.repo.image is None
+            else "see docs/setup.md, Repo images"
+        )
+        warnings.append(
+            f"warning: repo task '{task_id}': image {image} is not built ({hint}); "
+            "the run will refuse to start"
+        )
+    return warnings
+
+
+def filter_modes(cells: Sequence[MatrixCell], modes: Sequence[str]) -> list[MatrixCell]:
+    """The cells whose harness has one of ``modes`` (``--mode``); all cells when empty."""
+    if not modes:
+        return list(cells)
+    available = sorted({c.harness.mode for c in cells if c.harness.mode is not None})
+    unknown = sorted(set(modes) - set(available))
+    if unknown:
+        raise ConfigError(
+            f"--mode {unknown}: no harness in the run has that mode; available: {available}"
+        )
+    return [c for c in cells if c.harness.mode in modes]
+
+
+def check_suites(cells: Sequence[MatrixCell]) -> None:
+    """Every suite in the matrix has an implementation in this version."""
+    from agenteval.suites import SUITES  # loads inspect_ai
+
+    missing = sorted({cell.suite.name for cell in cells} - set(SUITES))
+    if missing:
+        raise ConfigError(f"suites {missing} are not implemented yet; available: {sorted(SUITES)}")
 
 
 def plan_run(
@@ -187,6 +383,8 @@ def plan_run(
     harnesses: Sequence[str] = (),
     environments: Sequence[str] = (),
     suites: Sequence[str] = (),
+    modes: Sequence[str] = (),
+    epochs: int | None = None,
     limit: int | None = None,
     run_id: str | None = None,
     now: datetime | None = None,
@@ -198,13 +396,17 @@ def plan_run(
         harnesses=harnesses,
         environments=environments,
         suites=suites,
+        epochs=epochs,
     )
     if limit is not None and limit < 1:
         raise ConfigError("--limit must be at least 1")
-    cells = expand_matrix(run, load_profiles(config_dir))
+    cells = filter_modes(expand_matrix(run, load_profiles(config_dir)), modes)
     if not cells:
         raise ConfigError(f"run '{run.name}': the matrix is empty")
-    check_options(cells)
+    check_case_ids(cells)
+    check_suites(cells)
+    check_repo_cells(cells)
+    check_harnesses(cells)
     # eval_set takes one value for all tasks, so use the most constrained environment:
     # a Tart host that can boot 2 VMs must not be asked for 4 because Docker could.
     concurrency = min(cell.environment.max_concurrent for cell in cells)
@@ -247,10 +449,24 @@ def format_plan(plan: RunPlan) -> str:
             cell.model.name
             + (f" (workers: {cell.subagent_model.name})" if cell.subagent_model else ""),
             cell.harness.name,
+            cell.harness.mode or "-",
             cell.environment.name,
             cell.task_name,
         ]
         for i, cell in enumerate(plan.cells, start=1)
     ]
-    matrix = table(["#", "suite", "options", "model", "harness", "environment", "task"], rows)
-    return f"{header}\n\n{matrix}"
+    matrix = table(
+        ["#", "suite", "options", "model", "harness", "mode", "environment", "task"], rows
+    )
+    missing = missing_repo_images(plan.cells)
+    repo_tasks = repo_task_table(plan.cells, {image for _, image in missing})
+    warnings = (
+        plan_warnings(plan.cells)
+        + repo_image_warnings(missing)
+        + repo_admission_warnings(plan.cells)
+    )
+    return (
+        f"{header}\n\n{matrix}"
+        + (f"\n\n{repo_tasks}" if repo_tasks else "")
+        + "".join(f"\n{w}" for w in warnings)
+    )

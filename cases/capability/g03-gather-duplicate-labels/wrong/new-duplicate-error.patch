@@ -1,0 +1,23 @@
+diff --git a/prometheus/registry.go b/prometheus/registry.go
+index b68fd2a..88ba3a6 100644
+--- a/prometheus/registry.go
++++ b/prometheus/registry.go
+@@ -1059,6 +1059,18 @@ func checkMetricConsistency(
+ 		)
+ 	}
+ 
++	// Reject duplicated label names wherever they appear.
++	seenLabelNames := make(map[string]struct{}, len(dtoMetric.Label))
++	for _, labelPair := range dtoMetric.Label {
++		if _, ok := seenLabelNames[labelPair.GetName()]; ok {
++			return fmt.Errorf(
++				"collected metric %q { %s} has duplicate label name %q",
++				name, dtoMetric, labelPair.GetName(),
++			)
++		}
++		seenLabelNames[labelPair.GetName()] = struct{}{}
++	}
++
+ 	previousLabelName := ""
+ 	for _, labelPair := range dtoMetric.GetLabel() {
+ 		labelName := labelPair.GetName()

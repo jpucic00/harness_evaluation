@@ -1,0 +1,5 @@
+# <sha512>  apache-maven-<version>-bin.tar.gz, one line per pinned Maven version, from
+# https://archive.apache.org/dist/maven/maven-3/<version>/binaries/<file>.sha512 (the same
+# value as Maven Central's apache-maven/<version>/<file>.sha512). The version is the one
+# the repository's Maven wrapper names (.mvn/wrapper/maven-wrapper.properties).
+831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6  apache-maven-3.9.16-bin.tar.gz

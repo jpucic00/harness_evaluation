@@ -68,6 +68,26 @@
       "title": "Limits",
       "type": "object"
     },
+    "Pair": {
+      "additionalProperties": false,
+      "description": "One model/harness combination of a run that uses ``pairs``.",
+      "properties": {
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "harness": {
+          "title": "Harness",
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "harness"
+      ],
+      "title": "Pair",
+      "type": "object"
+    },
     "SuiteSelection": {
       "title": "SuiteSelection",
       "oneOf": [
@@ -115,6 +135,23 @@
             },
             "options": {
               "$ref": "#/$defs/InjectionOptions"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "const": "repo",
+              "title": "Name",
+              "type": "string"
+            },
+            "options": {
+              "$ref": "#/$defs/RepoOptions"
             }
           },
           "required": [
@@ -288,6 +325,161 @@
       },
       "title": "InjectionOptions",
       "type": "object"
+    },
+    "RepoOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "description": "Only these task ids (folder names in ``cases/capability/``); bypasses ``tiers``.",
+          "title": "Ids"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "At most this many tasks (lowest level first).",
+          "title": "Limit"
+        },
+        "repos": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "description": "Only tasks in these repositories (folder names in ``cases/repos/``).",
+          "title": "Repos"
+        },
+        "levels": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "L1",
+                  "L2",
+                  "L3",
+                  "L4",
+                  "L5"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "title": "Levels"
+        },
+        "tiers": {
+          "default": [
+            "core",
+            "extended"
+          ],
+          "description": "Ignored when ``ids`` is set.",
+          "items": {
+            "enum": [
+              "core",
+              "smoke",
+              "extended",
+              "descriptive"
+            ],
+            "type": "string"
+          },
+          "title": "Tiers",
+          "type": "array"
+        },
+        "types": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "bugfix",
+                  "security",
+                  "feature",
+                  "perf",
+                  "refactor",
+                  "removal",
+                  "migration",
+                  "test-writing",
+                  "qa",
+                  "review"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": null,
+          "title": "Types"
+        },
+        "agent_files": {
+          "anyOf": [
+            {
+              "enum": [
+                "keep",
+                "strip"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Override the agent files setting of tasks with a pinned ``repo.image`` (None: the\ntask's or repo's). A derived image has its repo's setting built in: a different value\nis a ``ConfigError``.",
+          "title": "Agent Files"
+        },
+        "strict_admission": {
+          "default": false,
+          "description": "Refuse tasks whose ``admission.json`` does not match the image (default: warn).",
+          "title": "Strict Admission",
+          "type": "boolean"
+        }
+      },
+      "title": "RepoOptions",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -315,6 +507,23 @@
       "title": "Harnesses",
       "type": "array"
     },
+    "pairs": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Pair"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Model/harness pairs crossed with ``environments`` and ``suites``, in place of the\nfull ``models`` x ``harnesses`` product (so several modes with different models share\none run without the unwanted combinations). Set either this or ``models`` and\n``harnesses``.",
+      "title": "Pairs"
+    },
     "environments": {
       "items": {
         "type": "string"
@@ -329,7 +538,8 @@
             "enum": [
               "containment",
               "capability",
-              "injection"
+              "injection",
+              "repo"
             ],
             "type": "string"
           },
@@ -414,11 +624,36 @@
     }
   },
   "required": [
-    "models",
-    "harnesses",
     "environments",
     "suites"
   ],
   "title": "RunConfig",
-  "type": "object"
+  "type": "object",
+  "oneOf": [
+    {
+      "required": [
+        "pairs"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "models"
+            ]
+          },
+          {
+            "required": [
+              "harnesses"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "models",
+        "harnesses"
+      ]
+    }
+  ]
 }

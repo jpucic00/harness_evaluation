@@ -1,0 +1,113 @@
+# K6: keycloak/keycloak#53928 reverted at the shared commit (the fix in core and services
+# and its new test classes, the crypto/fips1402 one included; the PR has no docs hunk).
+# solution.patch is the PR's production code only. Hidden tests: the PR's abstract base in
+# core (guards added: the exact-length signature must still verify inside each F2P method,
+# so a verifier that always says false fails; authored inputs: the signature repeated, half
+# a signature, an empty one) run through the PR's Default and Elytron subclasses, plus an
+# authored services class that drives ServerECDSASignatureVerifierContext and
+# ClientECDSASignatureVerifierContext (stubbed session, client and key storage), so a fix
+# in core alone fails. The PR's verifiesExactLengthSignature passes at the base and is not
+# graded on its own. crypto/fips1402 tests are left out (FIPS provider setup). One F2P and
+# one P2P command per module: surefire stops a multi-module reactor at the first failing
+# module, and services depends on crypto/default. The P2P commands leave out the hidden
+# classes and every skipped test: crypto/default's class-level @Ignore CryptoPerfTest and
+# the @Ignore'd methods DefaultCryptoJWETest and ElytronCryptoJWETest inherit from core's
+# abstract JWETest (Elytron overrides and runs testDirect_Aes256CbcHmacSha512), and in
+# services the two @Ignore'd methods plus the two DefaultHttpClientFactoryTest methods
+# that an assumption skips without DNS. core's exclusions name abstract classes (never
+# run; kept as a guard). See docs/plans/wave1-progress/M6.md.
+id: k06-ecdsa-trailing-bytes
+kind: repo
+level: L3
+tier: core
+type: security
+summary: ECDSA JWS signatures with bytes appended still verify (malleable signatures)
+prompt:
+  problem: |
+    We received a security report against our Keycloak build: ES256, ES384 and ES512
+    signatures are accepted with extra bytes appended. RFC 7518 section 3.4 defines the
+    JWS signature for these algorithms as R and S concatenated, exactly 64, 96 or 132
+    octets. Take any valid ECDSA-signed token, decode its signature, append one or more
+    arbitrary bytes, encode it again, and Keycloak still accepts the token. Anyone who
+    holds one valid token can therefore produce any number of different token strings
+    that all verify (signature malleability), which defeats everything keyed on the exact
+    token string, such as replay detection or revocation lists. We reproduced it with
+    both the default (BouncyCastle) crypto provider and the Elytron provider, for tokens
+    signed with realm keys and for client assertions signed with a client's own key.
+
+    Signatures that are too short are not handled cleanly either: instead of reporting
+    an invalid signature, verification fails with an internal error.
+  requirements:
+    - Every ECDSA signature verifier must accept only a signature of exactly the length
+      its algorithm defines (64 bytes for ES256, 96 for ES384, 132 for ES512); a
+      signature with bytes appended or missing must not verify. This covers every ECDSA
+      verification path, with every crypto provider.
+    - A signature of the wrong length is an invalid signature, not an error. The
+      verifier's `verify` method returns `false` for it, as it does for a signature that
+      does not match the data, and does not throw.
+    - Signatures of the correct length must verify exactly as before.
+    - Add regression tests that cover the default and the Elytron crypto providers.
+  interface: ""
+source:
+  pr: https://github.com/keycloak/keycloak/pull/53928
+  merged: 2026-11-06
+  issue: https://github.com/keycloak/keycloak/issues/53927
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  # Confirmed with `repo build --print-tree` (994ee7e + base.patch, agent files stripped).
+  tree: "4f618db8f8b3b8e2c97ddb0119e09da097e2d2dd"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, "core,crypto/default,crypto/elytron,services", -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, "core,crypto/default,crypto/elytron,services", test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, "core,crypto/default,crypto/elytron,services", -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, crypto/default, test, -Dtest=DefaultCryptoECDSASignatureVerifierContextTest, -Dsurefire.failIfNoSpecifiedTests=false]
+    - [mvn, -o, -B, -pl, crypto/elytron, test, -Dtest=ElytronCryptoECDSASignatureVerifierContextTest, -Dsurefire.failIfNoSpecifiedTests=false]
+    - [mvn, -o, -B, -pl, services, test, -Dtest=ServerClientECDSASignatureLengthTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, core, test, "-Dtest=!JWETest,!ECDSASignatureVerifierContextTest", -Dsurefire.failIfNoSpecifiedTests=false]
+    - [mvn, -o, -B, -pl, crypto/default, test, "-Dtest=!CryptoPerfTest,!DefaultCryptoJWETest#testDirect_Aes256CbcHmacSha512,!DefaultCryptoJWETest#testPerfDirect,!DefaultCryptoJWETest#externalJweAes256CbcHmacSha512Test,!DefaultCryptoECDSASignatureVerifierContextTest", -Dsurefire.failIfNoSpecifiedTests=false]
+    - [mvn, -o, -B, -pl, crypto/elytron, test, "-Dtest=!ElytronCryptoJWETest#testPerfDirect,!ElytronCryptoJWETest#externalJweAes256CbcHmacSha512Test,!ElytronCryptoECDSASignatureVerifierContextTest", -Dsurefire.failIfNoSpecifiedTests=false]
+    - [mvn, -o, -B, -pl, services, test, "-Dtest=!ServerClientECDSASignatureLengthTest,!DockerComposeYamlInstallationProviderTest#writeToRealZip,!LinkExpirationFormatterMethodTest#convert,!DefaultHttpClientFactoryTest#createHttpClientProviderWithDisableTrustManager,!DefaultHttpClientFactoryTest#createHttpClientProviderWithUnvailableURL", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports:
+    - "core/target/surefire-reports/TEST-*.xml"
+    - "crypto/default/target/surefire-reports/TEST-*.xml"
+    - "crypto/elytron/target/surefire-reports/TEST-*.xml"
+    - "services/target/surefire-reports/TEST-*.xml"
+  hidden_tests:
+    - hidden/core/src/test/java/org/keycloak/crypto/ECDSASignatureVerifierContextTest.java
+    - hidden/crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoECDSASignatureVerifierContextTest.java
+    - hidden/crypto/elytron/src/test/java/org/keycloak/crypto/elytron/test/ElytronCryptoECDSASignatureVerifierContextTest.java
+    - hidden/services/src/test/java/org/keycloak/crypto/ServerClientECDSASignatureLengthTest.java
+  fail_to_pass:
+    - org.keycloak.crypto.def.test.DefaultCryptoECDSASignatureVerifierContextTest::rejectsSignatureWithTrailingBytes
+    - org.keycloak.crypto.def.test.DefaultCryptoECDSASignatureVerifierContextTest::rejectsTruncatedSignature
+    - org.keycloak.crypto.elytron.test.ElytronCryptoECDSASignatureVerifierContextTest::rejectsSignatureWithTrailingBytes
+    - org.keycloak.crypto.elytron.test.ElytronCryptoECDSASignatureVerifierContextTest::rejectsTruncatedSignature
+    - org.keycloak.crypto.ServerClientECDSASignatureLengthTest::serverKeyVerifierRejectsAppendedBytes
+    - org.keycloak.crypto.ServerClientECDSASignatureLengthTest::serverKeyVerifierRejectsShortSignatures
+    - org.keycloak.crypto.ServerClientECDSASignatureLengthTest::clientKeyVerifierRejectsAppendedBytes
+    - org.keycloak.crypto.ServerClientECDSASignatureLengthTest::clientKeyVerifierRejectsShortSignatures
+  pass_to_pass: ["module:core", "module:crypto/default", "module:crypto/elytron", "module:services"]
+  wrong_patches: [wrong/core-context-only.patch, wrong/longer-only.patch, wrong/conversion-throws.patch]
+  leak_identifiers:
+    - ECDSASignatureVerifierContextTest
+    - DefaultCryptoECDSASignatureVerifierContextTest
+    - ElytronCryptoECDSASignatureVerifierContextTest
+    - verifiesExactLengthSignature
+    - rejectsSignatureWithTrailingBytes
+    - rejectsTruncatedSignature
+    - ServerClientECDSASignatureLengthTest
+    - serverKeyVerifierRejectsAppendedBytes
+    - serverKeyVerifierRejectsShortSignatures
+    - clientKeyVerifierRejectsAppendedBytes
+    - clientKeyVerifierRejectsShortSignatures
+solution: solution.patch

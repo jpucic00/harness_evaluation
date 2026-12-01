@@ -1,0 +1,13 @@
+diff --git a/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java b/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java
+index 6b97ae4..53de5a7 100644
+--- a/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java
++++ b/model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java
+@@ -37,7 +37,7 @@ public record NodeInfo(String nodeName, String siteName, String clusterName) {
+         var nodeName = transportConfig.nodeName();
+         var clusterName = transportConfig.clusterName();
+ 
+-        if (nodeName != null) {
++        if (nodeName != null && !nodeName.isEmpty()) {
+             return new NodeInfo(nodeName, transportConfig.siteId(), clusterName);
+         }
+ 

@@ -1,0 +1,16 @@
+diff --git a/prometheus/vec.go b/prometheus/vec.go
+index 20368c1..986e2b1 100644
+--- a/prometheus/vec.go
++++ b/prometheus/vec.go
+@@ -832,6 +832,11 @@ func constrainLabelValues(desc *Desc, lvs []string, curry []curriedLabelValue) [
+ 		return lvs
+ 	}
+ 
++	if len(lvs) != len(desc.variableLabels.names) {
++		// The caller's validation reports a wrong number of values.
++		return lvs
++	}
++
+ 	constrainedValues := make([]string, len(lvs))
+ 	var iCurry, iLVs int
+ 	for i := 0; i < len(lvs)+len(curry); i++ {

@@ -1,0 +1,88 @@
+# G8: prometheus/client_golang#2219 reverted at the shared commit. The PR changes only
+# prometheus/histogram.go and ships no test, so base.patch reverts that file and the
+# hidden test is authored, in a file of its own: testing.AllocsPerRun on Write into a new
+# dto.Metric every run, as the registry does (at most 8 allocations with the default
+# buckets: 27 at the base, 6 with the reference, 8 with three separate slices; and no
+# growth with the bucket count: 5 + 2 per bucket at the base), the written values
+# (classic buckets, exemplars, the +Inf exemplar bucket), written metrics that share no
+# bucket values, sample count or sum with each other or with the histogram, and
+# concurrent Write and Observe under -race. Allocation counts are the same with and
+# without -race. The parent is fail-to-pass too, so every hidden subtest is graded,
+# including the three that pass at the base. Pass-to-pass covers ./prometheus with
+# -race (the plan's scope), selected by globs that leave out the hidden test.
+id: g08-histogram-write-allocs
+kind: repo
+level: L3
+tier: core
+type: perf
+summary: Histogram Write allocates several objects for every classic bucket
+prompt:
+  problem: |
+    Scraping a process that exports many histograms spends a large share of its CPU
+    and garbage-collection time in `Write` of the classic histograms in the
+    `prometheus` package (the method the registry calls to turn a histogram into a
+    `dto.Metric` on every scrape). Profiles show that `Write` makes several small heap
+    allocations for every bucket: a histogram with the default buckets takes 27
+    allocations per `Write` call, and one with 200 buckets takes 405.
+  requirements:
+    - The number of heap allocations of one `Write` call into a new `dto.Metric` (as
+      `testing.AllocsPerRun` counts them) must not grow with the number of classic
+      buckets. With the default buckets, `Write` must allocate at most 8 times.
+    - The written metric must not change in any way, including buckets, upper bounds,
+      cumulative counts, exemplars (and the extra `+Inf` bucket written for an
+      exemplar), sample count and sum, created timestamp and the native histogram
+      fields.
+    - Every written metric owns its bucket cumulative counts and upper bounds, sample
+      count and sum. Changing them in a written metric must not affect the histogram or
+      any metric written before or after it, and they must not change when the
+      histogram is written again. Labels and exemplars may stay shared as they are
+      today.
+    - '`Write` stays safe to call concurrently with `Observe` and with other `Write`
+      calls.'
+    - Keep the public API of the `prometheus` package unchanged.
+source:
+  pr: https://github.com/prometheus/client_golang/pull/2219
+  merged: 2026-11-13
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "646f00f741df1543c64663066c6c7907e5da23b3"
+repo:
+  name: client_golang
+  tree: "2b3839f42309c0112142533476315473961b1807"
+min_time_limit: 1800
+visible_check:
+  - [go, test, ./prometheus]
+grade:
+  runner: go_json
+  timeout: 450
+  f2p_commands:
+    - [go, test, -json, -count=1, -race, -run, "^TestHistogramWriteCost$", ./prometheus]
+  p2p_commands:
+    - [go, test, -json, -count=1, -race, -skip, "TestGoCollector_ExposedMetrics|TestExpectedRuntimeMetrics|TestHistogramWriteCost", ./prometheus]
+  hidden_tests: [hidden/prometheus/histogram_write_cost_test.go]
+  fail_to_pass:
+    - github.com/prometheus/client_golang/prometheus::TestHistogramWriteCost
+    - github.com/prometheus/client_golang/prometheus::TestHistogramWriteCost/default_buckets
+    - github.com/prometheus/client_golang/prometheus::TestHistogramWriteCost/allocations_do_not_grow_with_the_bucket_count
+  pass_to_pass:
+    - "github.com/prometheus/client_golang/prometheus::Example*"
+    - "github.com/prometheus/client_golang/prometheus::Test[!H]*"
+    - "github.com/prometheus/client_golang/prometheus::TestH[!i]*"
+    - "github.com/prometheus/client_golang/prometheus::TestHistogram[!W]*"
+    - "github.com/prometheus/client_golang/prometheus::TestHistogramWrite[!C]*"
+  wrong_patches:
+    - wrong/bucket-structs-only.patch
+    - wrong/shared-upper-bounds.patch
+    - wrong/reuse-write-buffer.patch
+    - wrong/reuse-output-buckets.patch
+  leak_identifiers:
+    - TestHistogramWriteCost
+    - histogram_write_cost_test
+    - writeCostHistogram
+    - written metrics do not share values
+    - allocations do not grow with the bucket count
+    - bucketWithValues
+    - of three times per bucket
+    - allocate histogram buckets in one go
+solution: solution.patch

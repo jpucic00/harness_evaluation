@@ -22,13 +22,17 @@ from agenteval.config import Pricing
 from agenteval.report.economics import (
     SampleEconomics,
     TokenUsage,
+    cost_by_model,
     count_model_calls,
     count_tool_calls,
+    count_tool_calls_by_model,
     per_resolved,
     pricing_cost,
     rate,
+    reprice,
     resolve_cost,
     sample_economics,
+    scenario_cost,
     split_usage,
     sum_usage,
     summarize,
@@ -274,3 +278,131 @@ def test_rate_helpers() -> None:
     assert rate(1, 4) == 0.25
     assert rate(0, 0) is None
     assert not math.isnan(rate(0, 1) or 0.0)
+
+
+WORKER_PRICING = {"input": 0.1, "output": 1.0}
+
+
+def usage_event(model: str, input_tokens: int, output_tokens: int, tool_calls: int) -> ModelEvent:
+    event = model_event(tool_calls)
+    event.model = model
+    event.output.usage = ModelUsage(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=input_tokens + output_tokens,
+    )
+    return event
+
+
+def test_count_tool_calls_by_model() -> None:
+    events = [usage_event("a", 1, 1, 2), usage_event("w", 1, 1, 3), usage_event("a", 1, 1, 1)]
+    events.append(model_event(4, role="grader"))
+    assert count_tool_calls_by_model(events) == {"a": 3, "w": 3}
+
+
+def test_reprice_and_cost_by_model() -> None:
+    by_model = {
+        "a": TokenUsage(input=1_000_000, output=100_000, total=1_100_000, cost=9.0),
+        "w": TokenUsage(input=2_000_000, total=2_000_000),
+    }
+    prices = {"a": PRICING, "w": WORKER_PRICING}
+    # reprice ignores recorded costs (price scenarios)
+    assert reprice(by_model, prices) == pytest.approx(0.24 + 0.22 + 0.2)
+    assert reprice(by_model, {"a": PRICING}) is None  # w used tokens, no price
+    assert reprice({"z": TokenUsage()}, {}) == 0.0
+    # cost_by_model prefers the recorded cost
+    assert cost_by_model(by_model, prices) == {"a": 9.0, "w": pytest.approx(0.2)}
+    assert cost_by_model(by_model, {"a": PRICING})["w"] is None
+
+
+def test_scenario_cost() -> None:
+    low = {"input": 0.01, "output": 0.1}
+    hybrid = SampleEconomics(
+        usage=TokenUsage(input=3_000_000, output=100_000, total=3_100_000, cost=50.0),
+        by_model={
+            "a": TokenUsage(input=1_000_000, output=100_000, total=1_100_000, cost=9.0),
+            "w": TokenUsage(input=2_000_000, total=2_000_000),
+        },
+    )
+    # models with a scenario rate are re-priced at it, their recorded cost ignored
+    assert scenario_cost(hybrid, {"a": PRICING, "w": low}, "a") == pytest.approx(0.24 + 0.22 + 0.02)
+    assert scenario_cost(hybrid, {"a": PRICING}, "a") is None  # w has no cost at all
+    # a model without a scenario rate keeps its recorded (or profile-priced) cost
+    costed = hybrid.model_copy(update={"cost_by_model": {"a": 9.0, "w": 0.2}})
+    assert scenario_cost(costed, {"w": low}, "a") == pytest.approx(9.0 + 0.02)
+    partial = hybrid.model_copy(update={"by_model": {"a": hybrid.by_model["a"]}})
+    assert scenario_cost(partial, {"a": PRICING}, "a") is None  # events miss some tokens
+    single = SampleEconomics(usage=TokenUsage(input=1_000_000, total=1_000_000, cost=7.0))
+    assert scenario_cost(single, {"a": low}, "a") == pytest.approx(0.01)
+    # no rate applies: the sample keeps its cost (recorded cost only, no profile price)
+    recorded = single.model_copy(update={"cost_usd": 0.5})
+    assert scenario_cost(recorded, {"w": low}, "a") == 0.5
+    assert scenario_cost(recorded.model_copy(update={"by_model": costed.by_model}), {}, "a") == 0.5
+    assert scenario_cost(single, {}, None) is None
+    assert scenario_cost(SampleEconomics(), {}, None) == 0.0
+
+
+def test_sample_economics_reprices_hybrid_samples() -> None:
+    def hybrid(events: list[ModelEvent]) -> EvalSample:
+        return EvalSample(
+            id=1,
+            epoch=1,
+            input="x",
+            target="",
+            model_usage={
+                "a": ModelUsage(input_tokens=1_000, output_tokens=100, total_tokens=1_100),
+                "w": ModelUsage(input_tokens=2_000, output_tokens=200, total_tokens=2_200),
+            },
+            role_usage={},
+            events=[*events],
+        )
+
+    events = [usage_event("a", 1_000, 100, 1), usage_event("w", 2_000, 200, 4)]
+    prices = {"a": PRICING, "w": WORKER_PRICING}
+    econ = sample_economics(hybrid(events), PRICING, prices)
+    assert econ.cost_source == "pricing"
+    assert econ.cost_usd == pytest.approx((240 + 220 + 200 + 200) / 1e6)
+    assert econ.tool_calls_by_model == {"a": 1, "w": 4}
+    assert econ.cost_by_model == {"a": pytest.approx(460 / 1e6), "w": pytest.approx(400 / 1e6)}
+    # no price for the worker: stays unknown
+    assert sample_economics(hybrid(events), PRICING, {"a": PRICING}).cost_source == "unknown"
+    # events that do not account for every token: not re-priced
+    partial = sample_economics(hybrid(events[:1]), PRICING, prices)
+    assert partial.cost_usd is None and partial.cost_source == "unknown"
+    # a recorded per-model cost stands in for a missing price
+    costed = usage_event("w", 2_000, 200, 4)
+    assert costed.output.usage is not None
+    costed.output.usage.total_cost = 0.5
+    mixed = sample_economics(hybrid([events[0], costed]), PRICING, {"a": PRICING})
+    assert mixed.cost_source == "pricing"
+    assert mixed.cost_usd == pytest.approx(460 / 1e6 + 0.5)
+    assert mixed.cost_usd == pytest.approx(sum(c or 0 for c in mixed.cost_by_model.values()))
+
+
+def test_summarize_per_model_and_per_attempt() -> None:
+    samples = [
+        SampleEconomics(
+            usage=TokenUsage(total=10),
+            cost_usd=0.3,
+            cost_source="pricing",
+            total_time=20.0,
+            cost_by_model={"a": 0.1, "w": 0.2},
+            tool_calls_by_model={"a": 1, "w": 2},
+        ),
+        SampleEconomics(
+            usage=TokenUsage(total=10),
+            cost_usd=0.1,
+            cost_source="pricing",
+            total_time=40.0,
+            cost_by_model={"a": 0.1, "w": None},
+            tool_calls_by_model={"w": 3},
+        ),
+    ]
+    summary = summarize(samples, resolved=2)
+    assert summary.cost_per_attempt == pytest.approx(0.2)
+    assert summary.wall_per_resolved == pytest.approx(30.0)
+    assert summary.cost_by_model == {"a": pytest.approx(0.2), "w": None}
+    assert summary.cost_per_resolved_by_model == {"a": pytest.approx(0.1), "w": None}
+    assert summary.tool_calls_by_model == {"a": 1, "w": 5}
+    unknown = SampleEconomics(usage=TokenUsage(total=1), cost_source="unknown")
+    assert summarize([samples[0], unknown]).cost_per_attempt is None

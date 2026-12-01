@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from agenteval.config import ConfigError, DockerSettings, EnvironmentProfile
 from agenteval.environments.base import (
+    REPO_IMAGES_NEED_DOCKER,
     CommandRunner,
     DoctorCheck,
     Echo,
@@ -23,6 +24,8 @@ from agenteval.environments.base import (
 
 if TYPE_CHECKING:
     from inspect_ai.util import SandboxEnvironmentSpec
+
+    from agenteval.cases import RepoResources
 
 
 def status() -> tuple[list[str], list[str]]:
@@ -52,11 +55,15 @@ class SbxProvider(Provider):
         inner_sandbox: InnerSandboxType,
         mounts: Sequence[str],
         filtered_network: bool,
+        image: str | None = None,
+        resources: RepoResources | None = None,
     ) -> SandboxEnvironmentSpec:
         from inspect_ai.util import SandboxEnvironmentSpec
 
         from agenteval.environments.sbx.sandbox import SbxSandboxConfig
 
+        if image is not None or resources is not None:
+            raise ConfigError(f"environment '{env.name}': {REPO_IMAGES_NEED_DOCKER}")
         if env.sbx is None:  # filled in by EnvironmentProfile's validator
             raise ValueError(f"environment '{env.name}' has no sbx settings")
         if filtered_network:

@@ -1,0 +1,23 @@
+diff --git a/prometheus/testutil/testutil.go b/prometheus/testutil/testutil.go
+index 80a4d7c..1c93c35 100644
+--- a/prometheus/testutil/testutil.go
++++ b/prometheus/testutil/testutil.go
+@@ -241,11 +241,14 @@ func CollectAndFormat(c prometheus.Collector, format expfmt.FormatType, metricNa
+ 		return nil, fmt.Errorf("registering collector failed: %w", err)
+ 	}
+ 
+-	gotFiltered, err := reg.Gather()
+-	if err != nil {
+-		return nil, fmt.Errorf("gathering metrics failed: %w", err)
+-	}
++	return GatherAndFormat(reg, format, metricNames...)
++}
+ 
++// GatherAndFormat gathers the metrics identified by `metricNames` from g and returns
++// them in the given format. Like promhttp with ContinueOnError, it encodes whatever
++// the Gatherer could collect even when gathering reports an error.
++func GatherAndFormat(g prometheus.Gatherer, format expfmt.FormatType, metricNames ...string) ([]byte, error) {
++	gotFiltered, _ := g.Gather()
+ 	gotFiltered = filterMetrics(gotFiltered, metricNames)
+ 
+ 	var gotFormatted bytes.Buffer

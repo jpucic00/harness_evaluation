@@ -1,0 +1,23 @@
+diff --git a/prometheus/histogram.go b/prometheus/histogram.go
+index be491d9..5acb7c6 100644
+--- a/prometheus/histogram.go
++++ b/prometheus/histogram.go
+@@ -825,13 +825,14 @@ func (h *histogram) Write(out *dto.Metric) error {
+ 	out.Histogram = his
+ 	out.Label = h.labelPairs
+ 
++	// Allocate all buckets at once instead of one by one.
++	buckets := make([]dto.Bucket, len(h.upperBounds))
+ 	var cumCount uint64
+ 	for i, upperBound := range h.upperBounds {
+ 		cumCount += atomic.LoadUint64(&coldCounts.buckets[i])
+-		his.Bucket[i] = &dto.Bucket{
+-			CumulativeCount: new(cumCount),
+-			UpperBound:      new(upperBound),
+-		}
++		buckets[i].CumulativeCount = new(cumCount)
++		buckets[i].UpperBound = new(upperBound)
++		his.Bucket[i] = &buckets[i]
+ 		if e := h.exemplars[i].Load(); e != nil {
+ 			his.Bucket[i].Exemplar = e.(*dto.Exemplar)
+ 		}

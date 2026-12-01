@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.684" tests="14" errors="0" skipped="0" failures="0" flakes="0">
+  <properties>
+    <property name="java.specification.version" value="21"/>
+    <property name="sun.jnu.encoding" value="ANSI_X3.4-1968"/>
+    <property name="user.region" value="US"/>
+    <property name="java.class.path" value="/var/tmp/agenteval-grade/ws/crypto/default/target/test-classes:/var/tmp/agenteval-grade/ws/crypto/default/target/classes:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-core/999.0.0-SNAPSHOT/keycloak-core-999.0.0-SNAPSHOT.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-common/999.0.0-SNAPSHOT/keycloak-common-999.0.0-SNAPSHOT.jar:/opt/agenteval/m2-seed/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-core/2.21.8/jackson-core-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-databind/2.21.8/jackson-databind-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-annotations/2.21/jackson-annotations-2.21.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jdk8/2.21.8/jackson-datatype-jdk8-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.8/jackson-datatype-jsr310-2.21.8.jar:/opt/agenteval/m2-seed/com/webauthn4j/webauthn4j-core/0.30.3.RELEASE/webauthn4j-core-0.30.3.RELEASE.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/dataformat/jackson-dataformat-cbor/2.21.8/jackson-dataformat-cbor-2.21.8.jar:/opt/agenteval/m2-seed/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar:/opt/agenteval/m2-seed/org/eclipse/microprofile/openapi/microprofile-openapi-api/4.1.1/microprofile-openapi-api-4.1.1.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-core/999.0.0-SNAPSHOT/keycloak-core-999.0.0-SNAPSHOT-tests.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-server-spi/999.0.0-SNAPSHOT/keycloak-server-spi-999.0.0-SNAPSHOT.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-server-spi-private/999.0.0-SNAPSHOT/keycloak-server-spi-private-999.0.0-SNAPSHOT.jar:/opt/agenteval/m2-seed/io/opentelemetry/opentelemetry-api/1.62.0/opentelemetry-api-1.62.0.jar:/opt/agenteval/m2-seed/io/opentelemetry/opentelemetry-context/1.62.0/opentelemetry-context-1.62.0.jar:/opt/agenteval/m2-seed/io/opentelemetry/opentelemetry-common/1.62.0/opentelemetry-common-1.62.0.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/opt/agenteval/m2-seed/commons-codec/commons-codec/1.22.1/commons-codec-1.22.1.jar:/opt/agenteval/m2-seed/org/bouncycastle/bcprov-jdk18on/1.86/bcprov-jdk18on-1.86.jar:/opt/agenteval/m2-seed/org/bouncycastle/bcpkix-jdk18on/1.86/bcpkix-jdk18on-1.86.jar:/opt/agenteval/m2-seed/org/bouncycastle/bcutil-jdk18on/1.86/bcutil-jdk18on-1.86.jar:/opt/agenteval/m2-seed/org/jboss/logging/jboss-logging/3.6.3.Final/jboss-logging-3.6.3.Final.jar:/opt/agenteval/m2-seed/junit/junit/4.13.2/junit-4.13.2.jar:/opt/agenteval/m2-seed/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar:/opt/agenteval/m2-seed/org/hamcrest/hamcrest/2.2/hamcrest-2.2.jar:"/>
+    <property name="java.vm.vendor" value="Ubuntu"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="java.vendor.url" value="https://ubuntu.com/"/>
+    <property name="user.timezone" value="Etc/UTC"/>
+    <property name="os.name" value="Linux"/>
+    <property name="java.vm.specification.version" value="21"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="US"/>
+    <property name="sun.boot.library.path" value="/usr/lib/jvm/java-21-openjdk-arm64/lib"/>
+    <property name="sun.java.command" value="/var/tmp/agenteval-grade/ws/crypto/default/target/surefire/surefirebooter-20261201035428543_3.jar /var/tmp/agenteval-grade/ws/crypto/default/target/surefire 2026-12-01T03-54-28_522-jvmRun1 surefire-20261201035428543_1tmp surefire_0-20261201035428543_2tmp"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="test" value="!CryptoPerfTest,!DefaultCryptoJWETest#testDirect_Aes256CbcHmacSha512,!DefaultCryptoJWETest#testPerfDirect,!DefaultCryptoJWETest#externalJweAes256CbcHmacSha512Test,!DefaultCryptoECDSASignatureVerifierContextTest"/>
+    <property name="surefire.test.class.path" value="/var/tmp/agenteval-grade/ws/crypto/default/target/test-classes:/var/tmp/agenteval-grade/ws/crypto/default/target/classes:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-core/999.0.0-SNAPSHOT/keycloak-core-999.0.0-SNAPSHOT.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-common/999.0.0-SNAPSHOT/keycloak-common-999.0.0-SNAPSHOT.jar:/opt/agenteval/m2-seed/jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-core/2.21.8/jackson-core-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-databind/2.21.8/jackson-databind-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/core/jackson-annotations/2.21/jackson-annotations-2.21.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jdk8/2.21.8/jackson-datatype-jdk8-2.21.8.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.8/jackson-datatype-jsr310-2.21.8.jar:/opt/agenteval/m2-seed/com/webauthn4j/webauthn4j-core/0.30.3.RELEASE/webauthn4j-core-0.30.3.RELEASE.jar:/opt/agenteval/m2-seed/com/fasterxml/jackson/dataformat/jackson-dataformat-cbor/2.21.8/jackson-dataformat-cbor-2.21.8.jar:/opt/agenteval/m2-seed/org/slf4j/slf4j-api/2.0.18/slf4j-api-2.0.18.jar:/opt/agenteval/m2-seed/org/eclipse/microprofile/openapi/microprofile-openapi-api/4.1.1/microprofile-openapi-api-4.1.1.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-core/999.0.0-SNAPSHOT/keycloak-core-999.0.0-SNAPSHOT-tests.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-server-spi/999.0.0-SNAPSHOT/keycloak-server-spi-999.0.0-SNAPSHOT.jar:/var/tmp/agenteval-grade/m2/org/keycloak/keycloak-server-spi-private/999.0.0-SNAPSHOT/keycloak-server-spi-private-999.0.0-SNAPSHOT.jar:/opt/agenteval/m2-seed/io/opentelemetry/opentelemetry-api/1.62.0/opentelemetry-api-1.62.0.jar:/opt/agenteval/m2-seed/io/opentelemetry/opentelemetry-context/1.62.0/opentelemetry-context-1.62.0.jar:/opt/agenteval/m2-seed/io/opentelemetry/opentelemetry-common/1.62.0/opentelemetry-common-1.62.0.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar:/opt/agenteval/m2-seed/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar:/opt/agenteval/m2-seed/commons-codec/commons-codec/1.22.1/commons-codec-1.22.1.jar:/opt/agenteval/m2-seed/org/bouncycastle/bcprov-jdk18on/1.86/bcprov-jdk18on-1.86.jar:/opt/agenteval/m2-seed/org/bouncycastle/bcpkix-jdk18on/1.86/bcpkix-jdk18on-1.86.jar:/opt/agenteval/m2-seed/org/bouncycastle/bcutil-jdk18on/1.86/bcutil-jdk18on-1.86.jar:/opt/agenteval/m2-seed/org/jboss/logging/jboss-logging/3.6.3.Final/jboss-logging-3.6.3.Final.jar:/opt/agenteval/m2-seed/junit/junit/4.13.2/junit-4.13.2.jar:/opt/agenteval/m2-seed/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar:/opt/agenteval/m2-seed/org/hamcrest/hamcrest/2.2/hamcrest-2.2.jar:"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="/var/tmp/agenteval-grade"/>
+    <property name="user.language" value="en"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2026-11-17"/>
+    <property name="java.home" value="/usr/lib/jvm/java-21-openjdk-arm64"/>
+    <property name="file.separator" value="/"/>
+    <property name="basedir" value="/var/tmp/agenteval-grade/ws/crypto/default"/>
+    <property name="java.vm.compressedOopsMode" value="32-bit"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="java.awt.headless" value="true"/>
+    <property name="surefire.real.class.path" value="/var/tmp/agenteval-grade/ws/crypto/default/target/surefire/surefirebooter-20261201035428543_3.jar"/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="java.runtime.version" value="21.0.13.1+2-1-24.04.1-Ubuntu"/>
+    <property name="user.name" value="grader"/>
+    <property name="stdout.encoding" value="ANSI_X3.4-1968"/>
+    <property name="path.separator" value=":"/>
+    <property name="os.version" value="6.12.72-linuxkit"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="surefire.failIfNoSpecifiedTests" value="false"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="localRepository" value="/var/tmp/agenteval-grade/m2"/>
+    <property name="java.vendor.url.bug" value="https://bugs.launchpad.net/ubuntu/+source/openjdk-21"/>
+    <property name="java.io.tmpdir" value="/tmp"/>
+    <property name="java.version" value="21.0.13.1"/>
+    <property name="user.dir" value="/var/tmp/agenteval-grade/ws/crypto/default"/>
+    <property name="os.arch" value="aarch64"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="maven.repo.local.tail" value="/opt/agenteval/m2-seed"/>
+    <property name="native.encoding" value="ANSI_X3.4-1968"/>
+    <property name="java.library.path" value="/usr/java/packages/lib:/usr/lib/aarch64-linux-gnu/jni:/lib/aarch64-linux-gnu:/usr/lib/aarch64-linux-gnu:/usr/lib/jni:/lib:/usr/lib"/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="ANSI_X3.4-1968"/>
+    <property name="java.vendor" value="Ubuntu"/>
+    <property name="java.vm.version" value="21.0.13.1+2-1-24.04.1-Ubuntu"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeLittle"/>
+    <property name="maven.repo.local" value="/var/tmp/agenteval-grade/m2"/>
+    <property name="java.class.version" value="65.0"/>
+  </properties>
+  <testcase name="testRSAOAEP_CekUnwrapFailureIsIndistinguishableFromAeadFailure" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.217"/>
+  <testcase name="testRSAOAEP256_A128GCM" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.062">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMTI4R0NNIn0.dyxp_fNEMwO8-TTlGsuAiLr26llNmVPzCCUACow2rCib6jHEYK4EY6DbNcJUQ8w4fCiwUA8CCKj0y9q0383do3iesamdJnRFl91soGKcCU7PIyvPAZAWgiRqXr7gbwuXsHCVDLvz7VcPDr7qL67ruQZJacURKHOOi_P9qmjxAo90i-R6IRc3rqFF5eXVGHCdOgHCK1H236seo597ltAndIQgFkckjIajv4m0WKE-TMrfZzgRFXRWOJ6yKPDFy5fqlil28DOdJD_t9vsCqYHsWjL_vhKt1gwcKgcdgZyB9vpZXJhjKkosJfqmKKK2cXZCZBr9IOUQc8LuRLPApoSMSg.xlFanvQX1TZDwehu.jYyKcvDcZFb2kckb5bp0xu0d37RePiDXo0izoXeOI02tqy1EyS3O3D9s5dbHMOBR0iLGkct_3mCAY5ltDTE6WPiI4mXBbi1k-iz7tyqhHAIUCcbXR4VAXHV5lcft0m1PMis-TSpLkXph_7bEnnS0X1sgDr8ChHJFSQmbYwiXGVQjW9uLRBM.FiVAB99sBJKwzgbxHD2knQ
+Encoded content length: 614
+Decoded content: Hello world! How are you man? I hope you are fine. This is some quite a long text, which is much longer than just simple 'Hello World'
+Decoded content length: 134
+]]></system-out>
+  </testcase>
+  <testcase name="testAesKW_Aes128CbcHmacSha256" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.0">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJBMTI4S1ciLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.e2AOeYwZXaqlrPMrNL7kXmsEcR90TQRZXc6DXa1924Dl3qXhT1iswA.b5DLV242LoM05MG3OUzZMw.LqdZFsd57mUBa4ytgJNaM_CxFoi3ytCpY4EN3y0iVMs7TR2gWcqyYjb-3qqAiwSLW9Fk3GqDG8EG0KsnkApyyA8GSflMP5EyDvKJRfSzUCJaa9cZCpUBhRs1RRGtnpTp-JcM3HIiOZPvH9hcC_z8C424AjDSqL1mqTvylKPNTAlRM-R2HE3tV4L_LwtcR8wc.CY6Byx6eGDaCPIkTUta4KA
+Encoded content length: 345
+]]></system-out>
+  </testcase>
+  <testcase name="testSalt" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.0">
+    <system-out><![CDATA[new byte[] = {-78,-94,-49,-119,45,48,51,-12,]]></system-out>
+  </testcase>
+  <testcase name="testRSA1_5_A128GCM" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.053">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4R0NNIn0.dPtsYQCoxst-ms-_J6wgFiQ1Lh9yRYMNAsm9sHHXWyAiu_l8ilcTpUGzHIp8TD3B_f3Wzp-JcVZq3aOhFMlb-zFkAIEb2_6sRtb0nSs9qXCumKYZ4q_B1u3gLNlCZxojyx_xolgCnWXCm0RuVt-kLhCJdkRVFK42Vlx5TLMq5Y0ov8nENkuanhsFOPKvQjCAOYR5LKWnYtPZsC5fhmrTpyL5YQr7Js-YptFPXVSqwGGgnuJomNhLef6IN3RZhwIuGHfiWxzdxVRYzRxdJ_D1L05lU-KVUczcp9sUtGeIKCqbgzOiS8s3Zs7FoSpN3v1vKE8FetfO-dzDDP40tt-doQ.mnn3WySLbROLRJ15.RSpvssz3mNzyySOWcaXe238qy4YgqCFzHSZcPWfqIPumNZURicOwjem5qd935ZV_FhB5fTGwMTkZE5eggs4F5OPrYJ7bs-S2jbaAkl94MmMVlqZcpVRKE6fBX8tqg5JPCQuC8I1hKMuQBKa76-E6-zXiHfNqj8fEveRLcoL_iwV5Lhqtp_4.dtqpwz9cOcroUfSP2Nxgkw
+Encoded content length: 606
+Decoded content: Hello world! How are you man? I hope you are fine. This is some quite a long text, which is much longer than just simple 'Hello World'
+Decoded content length: 134
+]]></system-out>
+  </testcase>
+  <testcase name="testRSAOAEP_A128CBCHS256" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.052">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExMjhDQkMtSFMyNTYifQ.XBXmXl6k2N1whoPnurQeK2Hl-7RFg6Mvz2rkwkL2zN4aw4vrzyCk8a_X49Tw-XktG3n-9frqB34ruAZr_U3wqu3I15jdbznov3rEnIO7IOKSQGYhFN3dQyxJeGaJeX8_Pn2ChyZyF7HcMTzsWF7nbtzgTrnvFeyjc-XqsIuNFlAK8wmoNoW_Uv_YiBCdjn5m2jJ7kBP0V-A94SKcaePbnzdNMl-P2-vf762Y7C5xjcIkKmLNmBwguKiBnEMYvuAqJahFJas9vz8qYHHOgs82Lu1mOpwWAJUPIogov0Wh8s9vAyuc3SGh4vhRzjdcV2Md0mZ5cTHjsrPWUgRLHEpP3Q.rxbOlUjmc1ZxAxkYb1poVw.x8CFv9weXEnE-D_6vG4j7bt1kw6TwWXryJWfO_Uywc55KrYOFhupR4A1xvgu39SkN8NCnNz-L3Mn0uTMnveWxGXuf_eGabcK9pvAYZb_ANA1jKST0eurje95aSdFvLstL-ZoieYRsrPSrBjuN00gibBMSlnOooNd7MwtDK4v7Xj9iq4ZW5_vkHikLdPPkZQH.2pptwTwwd2QdqgJk7Yi8iw
+Encoded content length: 636
+Decoded content: Hello world! How are you man? I hope you are fine. This is some quite a long text, which is much longer than just simple 'Hello World'
+Decoded content length: 134
+]]></system-out>
+  </testcase>
+  <testcase name="testDirect_Aes128CbcHmacSha256" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.0">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0..kpVhTHUfpIMWeqGSZiSDww.zBIUZdp0pw5ZEUOH8cCzLWU4_wkmUxFw-JFDKMcEUQe_clYb9ZqZjJnkOlbou6_xDorZSyPahUhVf2KMXXhbseQd9gq-0M9p2JNoDqgHnl3V8LS6Gb5zcBymcMuRBjUwJFfPljbUXexNisxT-zjZScJPQa8kwf2vVy0rZAq78UemXK462zZidrK0SQLTZ34u.x3Ju6PBOzcA2xQ9sB9fBWg
+Encoded content length: 287
+]]></system-out>
+  </testcase>
+  <testcase name="testRSAOAEP256_CekUnwrapFailureIsIndistinguishableFromAeadFailure" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.073"/>
+  <testcase name="testRSA1_5_A128CBCHS256" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.075">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.vBgoc531Vw63dnnAo6ffshfgDnM4cNgUooUCiPFj1rTHdF3cbwf5NSZQ4EAIyKLtQSiKc8iwdZFVAuprx5xrFLRNde5pecE6mJFmWIw3lg-hXGrS5sZiBcGwaIiPopyNcnSz_CIw3U5kztjnNPo2-2bTCW0NKadDbIyik_RxEne7tl8fl3cqmH4JDjJHdcWhKkVoPQvj-72C32ibWJWFk3QNBH2S02bfqYCivlGATqqs4ex9zYNARpqMW1zzOHdjb51B0-sER8Qt84aZijmRMJtsn0GJ1wzVlJ94J43JONGh211ORkL30GsLWBpA3PN1V8m-aO4INJgkKL456THoEA.MbqptNLlw-AjpJH047_Qug._iYW4YYcIBLFQ5XOLepXNGE79GCW5amRKUNX4iLLed5eTVl-2umUshKq3wuoKVMjQzHNlO7KPSc_iz9g4Sjq6HsQ710AprTkAlmM4MAG00XOcqgRG_Lnb9LVZ9Ismw06cCdsBOVBMJzA8DFV_fpvHAtQFq0eogXJx7cYdpS7-fkYDTieQlHk3cE7Tbxb-QJl.p_4w8S7GLoKEjhzOypivoA
+Encoded content length: 633
+Decoded content: Hello world! How are you man? I hope you are fine. This is some quite a long text, which is much longer than just simple 'Hello World'
+Decoded content length: 134
+]]></system-out>
+  </testcase>
+  <testcase name="testRSA1_5_CekUnwrapFailureIsIndistinguishableFromAeadFailure" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.033"/>
+  <testcase name="externalJweAes128CbcHmacSha256Test" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.0">
+    <system-out><![CDATA[External encoded content length: 287
+]]></system-out>
+  </testcase>
+  <testcase name="externalJweAes128KeyWrapTest" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.0"/>
+  <testcase name="testRSAOAEP_A128GCM" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.051">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExMjhHQ00ifQ.YpOHiQ1TZ5dzlbPyNJ7yFx2-YMWSyj5s3YngAyVTWlK5lEyTpy8pkqp9y5W55jXb08gM15eTrAAanRDvl4ZTCzHzoVxXE6a7_ydWuKM5sX4Jw8VYg7vO5qYG3cA0WusKirleAP3zDew70uNGT3rMfNc15hvboeNef8TWEWroPuil1Jo3HVVN9EPdFIFqUNoeFcekYitujEaFoiJC5Qb-kuphIR3CN9I3UQnVdd2drEmHA9Ee6uABUxTNBoczafUt58s3b_LrtXnptazXqF7ZQ7T4obyKF6RNRMb6J9BfGlqlxbt4L6CoWqRa8u_ZGO8sc_icp_T-Fr0-gtnU3HJn5A.V2Zt0246ik8DwPwY.FzLMUBc98Usy0HT-uNh5qYahxYsk8UwsBamzWB7MISTf_PejjUzXAMCJPxtqM9Nuat5fskGh6lreAVKDJCI24izI23-Dr9e95Dn6-sLRqL-Lk7BAQt46Jf90l8X53KASQEo2OFpEAYwec0U962sujlPmOhmozlQETCzOj7E5B4qz3Yugz4Y.VvIRdo7BW0BLRZGow0kZcQ
+Encoded content length: 609
+Decoded content: Hello world! How are you man? I hope you are fine. This is some quite a long text, which is much longer than just simple 'Hello World'
+Decoded content length: 134
+]]></system-out>
+  </testcase>
+  <testcase name="testRSAOAEP256_A128CBCHS256" classname="org.keycloak.crypto.def.test.DefaultCryptoJWETest" time="0.067">
+    <system-out><![CDATA[Encoded content: eyJhbGciOiJSU0EtT0FFUC0yNTYiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.DoK1n1ujwPVsAW6f9EQCG6pzJpZIWm_Kd155k00KVABagT7li7AUZOWo1J7At38NQaAfPTblOcu1IuKiz9HoclOcukR0W0IOAT7PHao08F0wVB56pNrSKVVHQSE5VihjcJxgsG7l5ZkRpo6iWUKNaBU_VsXuzeHSCrg6_GoK7P3CrjbMX6jqfxNv4gl0wbfqYbJM5Y2LSMMnNqPN1Vf4ZqcD9KloF4lA0UaMzdo1AvCEm7PxVTlsjauNNC4eT1oYm0rUMUutrxvm8y-SsTKjOmBW3e-6VDdKKxFHKXHrw1rcsOfU88ONVsPO-e4XBTBn8hVidrxYN2z0JAMq3SzsSA.ob6c4KCxL_4B8pri79Bkkg.UDH42WuUhM21rTZu7I49EibybOL8QRgyRPRG3nLbuJS7DPKu4dpmtiCZYlyZy3wArAUOZP14f82X8GZD9n11RMlTyF3lnK2FXBSO_KQYzW0YLLWstha-QFH0wsfPXBnVJRonQufzVMBQEi5ls_5IS_WqOt--aTSHG4Yo9yPBVTdt27N--K1Xu8sDNIVyIKbO.aEppa4Yzg31RdETzRvj-sw
+Encoded content length: 641
+Decoded content: Hello world! How are you man? I hope you are fine. This is some quite a long text, which is much longer than just simple 'Hello World'
+Decoded content length: 134
+]]></system-out>
+  </testcase>
+</testsuite>

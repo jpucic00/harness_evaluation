@@ -1,0 +1,15 @@
+diff --git a/prometheus/vec.go b/prometheus/vec.go
+index b0de688..ff38319 100644
+--- a/prometheus/vec.go
++++ b/prometheus/vec.go
+@@ -599,6 +599,10 @@ func valueMatchesVariableOrCurriedValue(targetValue string, index int, values []
+ 
+ // matchPartialLabels searches the current metric and returns whether all of the target label:value pairs are present.
+ func matchPartialLabels(desc *Desc, values []string, labels Labels, curry []curriedLabelValue) bool {
++	// Skip metrics that do not belong to the curried vector.
++	if len(curry) > 0 && values[curry[0].index] != curry[0].value {
++		return false
++	}
+ 	for l, v := range labels {
+ 		// Check if the target label exists in our metrics and get the index.
+ 		varLabelIndex, validLabel := indexOf(l, desc.variableLabels.names)

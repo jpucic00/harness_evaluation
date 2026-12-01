@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# P1b: is Qwen alone (S1) good enough on the easy Go bugfixes (G1, G2, G3)? Needs the task
+# images (agenteval repo build client_golang --all-tasks).
+description: "P1b S1 gate: Qwen on client_golang L1-L2 bugfixes (needs the task images)"
+models: [qwen38-27b]
+harnesses: [opencode-s1-none]
+environments: [docker-ubuntu-repo-go]
+suites:
+  - name: repo
+    options:
+      repos: [client_golang]
+      levels: [L1, L2]
+      types: [bugfix]
+epochs: 2
+limits:
+  time_limit: 1800
+  token_limit: 2000000
+  cost_limit: 5.0

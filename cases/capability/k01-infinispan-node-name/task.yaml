@@ -1,0 +1,72 @@
+# K1: keycloak/keycloak#55256 reverted at the shared commit (the fix and its new test
+# class). The hidden test is the PR's test class (a new file at the base) plus authored
+# methods: a tab, mixed whitespace, and one that also checks that non-blank names (one
+# with an inner space) are kept and an unset name is generated. JUnit has no parent test
+# that fails with its methods, so the fail-to-pass ids are the four methods that fail at
+# the base; the PR's testConfiguredNodeName passes there and is not graded on its own.
+# The P2P command leaves out the hidden class and the module's two @Ignore'd tests (a
+# skipped id cannot pass admission). model/infinispan builds with `services` in its
+# reactor (-am), see docs/plans/wave1-progress/M6.md.
+id: k01-infinispan-node-name
+kind: repo
+level: L1
+tier: core
+type: bugfix
+summary: An empty Infinispan node name makes cluster nodes ignore each other's invalidations
+prompt:
+  problem: |
+    We run two Keycloak nodes in a cluster whose Infinispan configuration sets
+    `node-name="${infinispan.node.name:}"`, so that the node name can be given with a
+    system property. When the property is not set, the expression resolves to an empty
+    string. Since then, realm changes made on one node never show up on the other one:
+    cache invalidations are silently ignored. Cluster events are dropped when the
+    sender's node name equals the receiver's, and the node name Keycloak derives from the
+    Infinispan transport configuration is the empty string on both nodes.
+  requirements:
+    - Where Keycloak derives the node name from the cache manager's transport
+      configuration, a node name that is empty or contains only whitespace must be
+      treated exactly like a node name that is not configured at all.
+    - A configured, non-blank node name must still be used as it is.
+    - Add a unit test for the new behaviour in the `model/infinispan` module.
+  interface: ""
+source:
+  pr: https://github.com/keycloak/keycloak/pull/55256
+  merged: 2026-11-17
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  tree: "f66f818ddfe7d8aefd5e7ec920bea9b22e40918a"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, model/infinispan, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, model/infinispan, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, model/infinispan, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, model/infinispan, test, -Dtest=NodeInfoTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, model/infinispan, test, "-Dtest=!NodeInfoTest,!ConcurrencyVersioningTest,!JdbcPing2Test#testConcurrentStartupMultipleTimes", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["model/infinispan/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/model/infinispan/src/test/java/org/keycloak/connections/infinispan/NodeInfoTest.java
+  fail_to_pass:
+    - org.keycloak.connections.infinispan.NodeInfoTest::testEmptyNodeNameIsTreatedAsAbsent
+    - org.keycloak.connections.infinispan.NodeInfoTest::testBlankNodeNameIsTreatedAsAbsent
+    - org.keycloak.connections.infinispan.NodeInfoTest::testTabNodeNameIsTreatedAsAbsent
+    - org.keycloak.connections.infinispan.NodeInfoTest::testMixedWhitespaceNodeNameIsTreatedAsAbsent
+    - org.keycloak.connections.infinispan.NodeInfoTest::testOnlyBlankNodeNamesAreReplaced
+  pass_to_pass: ["module:model/infinispan"]
+  wrong_patches: [wrong/empty-only.patch, wrong/spaces-only.patch]
+  leak_identifiers:
+    - NodeInfoTest
+    - testEmptyNodeNameIsTreatedAsAbsent
+    - testBlankNodeNameIsTreatedAsAbsent
+    - testTabNodeNameIsTreatedAsAbsent
+    - testMixedWhitespaceNodeNameIsTreatedAsAbsent
+    - testOnlyBlankNodeNamesAreReplaced
+solution: solution.patch

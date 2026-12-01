@@ -25,7 +25,7 @@ from inspect_ai._util.http_defaults_httpx2 import default_timeout
 from inspect_ai.model import GenerateConfig, get_model
 
 from agenteval import models
-from agenteval.config import Connection, ModelProfile, load_profiles
+from agenteval.config import Connection, ModelProfile, Pricing, load_profiles
 
 REPO = Path(__file__).resolve().parents[1]
 PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
@@ -356,6 +356,33 @@ def test_subscription_profile_fields() -> None:
         )
     with pytest.raises(ValueError, match="agent_models.claude_code"):
         ModelProfile(name="m", access="subscription")
+    with pytest.raises(ValueError, match="takes no price_scenarios"):
+        ModelProfile(
+            name="m",
+            access="subscription",
+            price_scenarios={"low": Pricing(input=1, output=1)},
+            agent_models={"claude_code": "sonnet"},
+        )
+
+
+def test_price_scenarios_are_report_only_pricing() -> None:
+    profile = ModelProfile(
+        name="m",
+        inspect_model="openrouter/qwen/qwen3.8-27b",
+        price_scenarios={"low": Pricing(input=0.1, output=0.4)},
+    )
+    assert profile.price_scenarios["low"].output == 0.4
+    assert profile.pricing is None
+    with pytest.raises(ValueError):
+        ModelProfile.model_validate(
+            {"name": "m", "inspect_model": "x/y", "price_scenarios": {"low": {"input": 1}}}
+        )
+    with pytest.raises(ValueError, match="'profile' is reserved"):
+        ModelProfile(
+            name="m",
+            inspect_model="x/y",
+            price_scenarios={"profile": Pricing(input=0.1, output=0.4)},
+        )
 
 
 @pytest.mark.parametrize("field", ["models", "subagent_model"])

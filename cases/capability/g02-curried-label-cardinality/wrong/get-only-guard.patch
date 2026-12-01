@@ -1,0 +1,16 @@
+diff --git a/prometheus/vec.go b/prometheus/vec.go
+index 20368c1..130a9fb 100644
+--- a/prometheus/vec.go
++++ b/prometheus/vec.go
+@@ -276,6 +276,11 @@ func (m *MetricVec) CurryWith(labels Labels) (*MetricVec, error) {
+ // a wrapper around MetricVec, implementing a vector for a specific Metric
+ // implementation, for example GaugeVec.
+ func (m *MetricVec) GetMetricWithLabelValues(lvs ...string) (Metric, error) {
++	// Validate the number of values before constraining them, so a curried
++	// vector reports the cardinality error instead of panicking.
++	if err := validateLabelValues(lvs, len(m.desc.variableLabels.names)-len(m.curry)); err != nil {
++		return nil, err
++	}
+ 	lvs = constrainLabelValues(m.desc, lvs, m.curry)
+ 	h, err := m.hashLabelValues(lvs)
+ 	if err != nil {

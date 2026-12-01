@@ -23,6 +23,8 @@ from agenteval.config import EnvironmentProfile, ProfileSet
 if TYPE_CHECKING:
     from inspect_ai.util import SandboxEnvironmentSpec
 
+    from agenteval.cases import RepoResources
+
 PROVISION_DIR = Path(__file__).parents[1] / "guest" / "provision"
 """Docker build context: ``Dockerfile`` + ``provision.sh``."""
 PROVISION_SCRIPT = PROVISION_DIR / "provision.sh"
@@ -57,6 +59,9 @@ def first_line(text: str) -> str:
     return text.strip().splitlines()[0] if text.strip() else ""
 
 
+REPO_IMAGES_NEED_DOCKER = "repo images need provider docker"
+
+
 # --------------------------------------------------------------------------- doctor
 
 Status = Literal["ok", "warn", "fail"]
@@ -88,6 +93,8 @@ class Provider(ABC):
         inner_sandbox: InnerSandboxType,
         mounts: Sequence[str],
         filtered_network: bool,
+        image: str | None = None,
+        resources: RepoResources | None = None,
     ) -> SandboxEnvironmentSpec:
         """Inspect sandbox for ``env`` (see ``agenteval.environments.sandbox_spec``)."""
 

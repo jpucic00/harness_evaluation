@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="org.example.DupTest" tests="2" failures="1">
+  <testcase name="shared" classname="org.example.DupTest">
+    <failure message="second run failed">stack</failure>
+  </testcase>
+  <testcase name="onlyB" classname="org.example.DupTest">
+    <skipped/>
+  </testcase>
+</testsuite>

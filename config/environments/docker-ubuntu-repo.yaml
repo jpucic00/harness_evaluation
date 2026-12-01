@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../schema/environment.schema.json
+# Repo suite cells for Maven repositories (Keycloak): one sample at a time with room for
+# the Maven reactor. Each sample runs in its task's own image (agenteval repo build).
+# memory_swap = memory: no swap, so an out-of-memory kill is the same on every host.
+extends: docker-ubuntu
+description: Docker container per repo task sample (Keycloak/Maven), egress denied
+max_concurrent: 1
+docker:
+  memory: 6g
+  memory_swap: 6g
+  cpus: 3
+  pids_limit: 4096

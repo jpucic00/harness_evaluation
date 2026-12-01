@@ -1,0 +1,658 @@
+diff --git a/model/storage-private/pom.xml b/model/storage-private/pom.xml
+index 125308bf..c65369f5 100644
+--- a/model/storage-private/pom.xml
++++ b/model/storage-private/pom.xml
+@@ -65,6 +65,12 @@
+             <artifactId>hamcrest</artifactId>
+             <scope>test</scope>
+         </dependency>
++        <dependency>
++            <!-- KeycloakModelUtils (server-spi-private) references JTA types; provided there, so not transitive -->
++            <groupId>jakarta.transaction</groupId>
++            <artifactId>jakarta.transaction-api</artifactId>
++            <scope>test</scope>
++        </dependency>
+     </dependencies>
+ 
+     <build>
+diff --git a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageEventListener.java b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageEventListener.java
+index 486bcf52..1dcbe079 100644
+--- a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageEventListener.java
++++ b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageEventListener.java
+@@ -41,8 +41,6 @@ public final class UserStorageEventListener implements ClusterListener, Provider
+             if (realm == null) {
+                 if (fedEvent.isRemoved()) {
+                     logger.debugf("Realm with id %s not found when handling user storage removal event, it may have been deleted already", realmId);
+-                    // The realm was removed meanwhile, still cancel the periodic sync tasks of the removed provider
+-                    refreshScheduledTasks(session, fedEvent.getStorageProvider(), true);
+                     return;
+                 }
+                 throw new RuntimeException("Failed to execute session task. Realm with id " + realmId + " not found.");
+@@ -81,23 +79,17 @@ public final class UserStorageEventListener implements ClusterListener, Provider
+             runJobInTransaction(sessionFactory, session -> {
+                 RealmModel realm = session.realms().getRealm(realmId);
+                 if (realm == null) {
+-                    if (removed && model != null) {
+-                        // The realm was removed meanwhile (e.g. in the same transaction that fired this event),
+-                        // still cancel the periodic sync tasks of the removed provider
+-                        refreshScheduledTasks(session, model, true);
+-                        notifyStoreSyncClusterUpdate(session, realmId, model, true);
+-                    }
+                     return;
+                 }
+                 session.getContext().setRealm(realm);
+ 
+                 if (model != null) {
+                     refreshScheduledTasks(session, model, removed);
+-                    notifyStoreSyncClusterUpdate(session, realmId, model, removed);
++                    notifyStoreSyncClusterUpdate(session, realm, model, removed);
+                 } else {
+                     getUserStorageProvidersStream(realm).forEachOrdered(fedProvider -> {
+                         refreshScheduledTasks(session, fedProvider, removed);
+-                        notifyStoreSyncClusterUpdate(session, realmId, fedProvider, removed);
++                        notifyStoreSyncClusterUpdate(session, realm, fedProvider, removed);
+                     });
+                 }
+             });
+@@ -130,7 +122,7 @@ public final class UserStorageEventListener implements ClusterListener, Provider
+     }
+ 
+     // Ensure all cluster nodes are notified
+-    private void notifyStoreSyncClusterUpdate(KeycloakSession session, String realmId, UserStorageProviderModel provider, boolean removed) {
++    private void notifyStoreSyncClusterUpdate(KeycloakSession session, RealmModel realm, UserStorageProviderModel provider, boolean removed) {
+         KeycloakSessionFactory sessionFactory = session.getKeycloakSessionFactory();
+         UserStorageProviderFactory<?> factory = (UserStorageProviderFactory<?>) sessionFactory.getProviderFactory(UserStorageProvider.class, provider.getProviderId());
+ 
+@@ -141,7 +133,7 @@ public final class UserStorageEventListener implements ClusterListener, Provider
+         ClusterProvider cp = session.getProvider(ClusterProvider.class);
+ 
+         if (cp != null) {
+-            UserStorageProviderClusterEvent event = UserStorageProviderClusterEvent.createEvent(removed, realmId, provider);
++            UserStorageProviderClusterEvent event = UserStorageProviderClusterEvent.createEvent(removed, realm.getId(), provider);
+             cp.notify(USER_STORAGE_TASK_KEY, event, true);
+         }
+     }
+diff --git a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java
+index 27228c77..662c7dde 100755
+--- a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java
++++ b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java
+@@ -798,9 +798,6 @@ public class UserStorageManager extends AbstractStorageManager<UserStorageProvid
+ 
+         consumeEnabledStorageProvidersWithTimeout(realm, UserStorageProvider.class,
+                 provider -> provider.preRemove(realm));
+-
+-        realm.getComponentsStream(realm.getId(), UserStorageProvider.class.getName())
+-                .forEach(component -> notifyStorageProviderRemoved(realm, component));
+     }
+ 
+     @Override
+@@ -1152,11 +1149,6 @@ public class UserStorageManager extends AbstractStorageManager<UserStorageProvid
+         if (!component.getProviderType().equals(UserStorageProvider.class.getName())) return;
+         localStorage().preRemove(realm, component);
+         if (getFederatedStorage() != null) getFederatedStorage().preRemove(realm, component);
+-
+-        notifyStorageProviderRemoved(realm, component);
+-    }
+-
+-    private void notifyStorageProviderRemoved(RealmModel realm, ComponentModel component) {
+         // enlistAfterCompletion(..) as we need to ensure that the realm is updated with the final settings
+         session.getTransactionManager().enlistAfterCompletion(new AbstractKeycloakTransaction() {
+             @Override
+diff --git a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java
+index 657aa5b1..33d2f87e 100644
+--- a/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java
++++ b/model/storage-private/src/main/java/org/keycloak/storage/UserStorageSyncTask.java
+@@ -121,8 +121,6 @@ final class UserStorageSyncTask implements ScheduledTask {
+         RealmModel realm = session.getContext().getRealm();
+ 
+         if (realm == null) {
+-            // The realm was removed, cancel the scheduled task to avoid running it again on the next period
+-            cancel(session);
+             throw new ModelIllegalStateException("Realm with id " + realmId + " not found");
+         }
+ 
+diff --git a/model/storage-private/src/test/java/org/keycloak/storage/UserStorageManagerTest.java b/model/storage-private/src/test/java/org/keycloak/storage/UserStorageManagerTest.java
+index b2f5ac98..96e9449e 100644
+--- a/model/storage-private/src/test/java/org/keycloak/storage/UserStorageManagerTest.java
++++ b/model/storage-private/src/test/java/org/keycloak/storage/UserStorageManagerTest.java
+@@ -17,23 +17,9 @@
+ 
+ package org.keycloak.storage;
+ 
+-import java.lang.reflect.InvocationHandler;
+-import java.lang.reflect.Proxy;
+-import java.util.ArrayList;
+-import java.util.List;
+-import java.util.concurrent.atomic.AtomicInteger;
+-import java.util.function.Consumer;
+ import java.util.stream.Stream;
+ 
+-import org.keycloak.component.ComponentModel;
+-import org.keycloak.models.KeycloakSession;
+-import org.keycloak.models.KeycloakSessionFactory;
+-import org.keycloak.models.KeycloakTransaction;
+-import org.keycloak.models.KeycloakTransactionManager;
+-import org.keycloak.models.RealmModel;
+ import org.keycloak.models.UserModel;
+-import org.keycloak.models.UserProvider;
+-import org.keycloak.storage.federated.UserFederatedStorageProvider;
+ 
+ import org.junit.Test;
+ 
+@@ -54,128 +40,6 @@ public class UserStorageManagerTest {
+ 
+     private static final RuntimeException FAILURE = new RuntimeException("simulated storage failure");
+ 
+-    @Test
+-    public void realmRemovalNotifiesAfterCommitWithoutRepeatingComponentCleanup() {
+-        assertRealmRemovalNotifications(true);
+-    }
+-
+-    @Test
+-    public void realmRemovalDoesNotNotifyAfterRollback() {
+-        assertRealmRemovalNotifications(false);
+-    }
+-
+-    private void assertRealmRemovalNotifications(boolean commit) {
+-        List<KeycloakTransaction> afterCompletion = new ArrayList<>();
+-        List<StoreSyncEvent> events = new ArrayList<>();
+-        AtomicInteger localRealmRemovals = new AtomicInteger();
+-        AtomicInteger federatedRealmRemovals = new AtomicInteger();
+-        AtomicInteger externalRealmRemovals = new AtomicInteger();
+-        ComponentModel first = new UserStorageProviderModel();
+-        first.setId("first");
+-        ComponentModel second = new UserStorageProviderModel();
+-        second.setId("second");
+-
+-        RealmModel realm = stub(RealmModel.class, (proxy, method, args) -> switch (method.getName()) {
+-            case "getId" -> "realm";
+-            case "getComponentsStream" -> {
+-                assertThat(args[0], is("realm"));
+-                assertThat(args[1], is(UserStorageProvider.class.getName()));
+-                yield Stream.of(first, second);
+-            }
+-            default -> throw new AssertionError("Unexpected realm call: " + method);
+-        });
+-        UserProvider localStorage = stub(UserProvider.class, (proxy, method, args) -> {
+-            assertThat(method.getName(), is("preRemove"));
+-            assertThat(args.length, is(1));
+-            assertSame(realm, args[0]);
+-            localRealmRemovals.incrementAndGet();
+-            return null;
+-        });
+-        UserFederatedStorageProvider federatedStorage = stub(UserFederatedStorageProvider.class, (proxy, method, args) -> {
+-            assertThat(method.getName(), is("preRemove"));
+-            assertThat(args.length, is(1));
+-            assertSame(realm, args[0]);
+-            federatedRealmRemovals.incrementAndGet();
+-            return null;
+-        });
+-        KeycloakTransactionManager transactionManager = stub(KeycloakTransactionManager.class, (proxy, method, args) -> {
+-            assertThat(method.getName(), is("enlistAfterCompletion"));
+-            KeycloakTransaction transaction = (KeycloakTransaction) args[0];
+-            transaction.begin();
+-            afterCompletion.add(transaction);
+-            return null;
+-        });
+-        KeycloakSessionFactory sessionFactory = stub(KeycloakSessionFactory.class, (proxy, method, args) -> {
+-            assertThat(method.getName(), is("publish"));
+-            events.add((StoreSyncEvent) args[0]);
+-            return null;
+-        });
+-        KeycloakSession session = stub(KeycloakSession.class, (proxy, method, args) -> switch (method.getName()) {
+-            case "getTransactionManager" -> transactionManager;
+-            case "getKeycloakSessionFactory" -> sessionFactory;
+-            case "getProvider" -> {
+-                assertSame(UserFederatedStorageProvider.class, args[0]);
+-                yield federatedStorage;
+-            }
+-            default -> throw new AssertionError("Unexpected session call: " + method);
+-        });
+-        UserStorageProvider externalStorage = new UserStorageProvider() {
+-            @Override
+-            public void preRemove(RealmModel removedRealm) {
+-                assertSame(realm, removedRealm);
+-                externalRealmRemovals.incrementAndGet();
+-            }
+-
+-            @Override
+-            public void close() {
+-            }
+-        };
+-        UserStorageManager manager = new UserStorageManager(session) {
+-            @Override
+-            protected UserProvider localStorage() {
+-                return localStorage;
+-            }
+-
+-            @Override
+-            protected <T> void consumeEnabledStorageProvidersWithTimeout(RealmModel removedRealm, Class<T> capabilityInterface,
+-                    Consumer<T> consumer) {
+-                consumer.accept(capabilityInterface.cast(externalStorage));
+-            }
+-        };
+-
+-        manager.preRemove(realm);
+-
+-        assertThat(localRealmRemovals.get(), is(1));
+-        assertThat(federatedRealmRemovals.get(), is(1));
+-        assertThat(externalRealmRemovals.get(), is(1));
+-        assertThat(events, empty());
+-        assertThat(afterCompletion.size(), is(2));
+-
+-        afterCompletion.forEach(transaction -> {
+-            if (commit) {
+-                transaction.commit();
+-            } else {
+-                transaction.rollback();
+-            }
+-        });
+-
+-        if (commit) {
+-            assertThat(events.size(), is(2));
+-            assertSame(first, events.get(0).getModel());
+-            assertSame(second, events.get(1).getModel());
+-            events.forEach(event -> {
+-                assertSame(realm, event.getRealm());
+-                assertThat(event.getRemoved(), is(true));
+-            });
+-        } else {
+-            assertThat(events, empty());
+-        }
+-    }
+-
+-    private static <T> T stub(Class<T> type, InvocationHandler handler) {
+-        return type.cast(Proxy.newProxyInstance(UserStorageManagerTest.class.getClassLoader(), new Class<?>[] { type }, handler));
+-    }
+-
+     @Test
+     public void queryWithGracefulDegradationPropagatesFailureForLocalStorage() {
+         // the local/federated provider does not implement UserStorageProvider
+diff --git a/model/storage-private/src/test/java/org/keycloak/storage/UserStorageSyncTaskTest.java b/model/storage-private/src/test/java/org/keycloak/storage/UserStorageSyncTaskTest.java
+deleted file mode 100644
+index fe1fd4bd..00000000
+--- a/model/storage-private/src/test/java/org/keycloak/storage/UserStorageSyncTaskTest.java
++++ /dev/null
+@@ -1,172 +0,0 @@
+-/*
+- * Copyright 2026 Red Hat, Inc. and/or its affiliates
+- * and other contributors as indicated by the @author tags.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- * http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-package org.keycloak.storage;
+-
+-import java.lang.reflect.InvocationHandler;
+-import java.lang.reflect.Method;
+-import java.lang.reflect.Proxy;
+-import java.util.concurrent.atomic.AtomicReference;
+-
+-import org.keycloak.cluster.ClusterProvider;
+-import org.keycloak.models.KeycloakContext;
+-import org.keycloak.models.KeycloakSession;
+-import org.keycloak.models.ModelIllegalStateException;
+-import org.keycloak.models.RealmModel;
+-import org.keycloak.models.RealmProvider;
+-import org.keycloak.timer.TimerProvider;
+-
+-import org.junit.Test;
+-
+-import static org.hamcrest.MatcherAssert.assertThat;
+-import static org.hamcrest.Matchers.is;
+-import static org.junit.Assert.assertThrows;
+-
+-/**
+- * Periodic user storage sync tasks must cancel themselves when the object they synchronize is gone,
+- * otherwise they keep failing once per period until the server is restarted.
+- *
+- * @see <a href="https://github.com/keycloak/keycloak/issues/54744">#54744</a>
+- */
+-public class UserStorageSyncTaskTest {
+-
+-    private static final String REALM_ID = "realm-id";
+-    private static final String PROVIDER_ID = "storage-id";
+-
+-    @Test
+-    public void runCancelsTaskWhenRealmIsRemoved() {
+-        // No realm found, simulating a deleted realm
+-        AtomicReference<String> cancelledTask = new AtomicReference<>();
+-        KeycloakSession session = createSession(null, cancelledTask);
+-
+-        UserStorageSyncTask task = createTask();
+-
+-        ModelIllegalStateException thrown = assertThrows(ModelIllegalStateException.class, () -> task.run(session));
+-
+-        assertThat(thrown.getMessage(), is("Realm with id " + REALM_ID + " not found"));
+-        assertThat(cancelledTask.get(), is(task.getTaskName()));
+-    }
+-
+-    @Test
+-    public void runCancelsTaskWhenComponentIsRemoved() {
+-        RealmModel realm = stub(RealmModel.class, (proxy, method, args) -> {
+-            switch (method.getName()) {
+-                case "getComponent":
+-                    return null;
+-                case "getName":
+-                    return REALM_ID;
+-                default:
+-                    return defaultReturn(method);
+-            }
+-        });
+-
+-        AtomicReference<String> cancelledTask = new AtomicReference<>();
+-        KeycloakSession session = createSession(realm, cancelledTask);
+-
+-        UserStorageSyncTask task = createTask();
+-
+-        ModelIllegalStateException thrown = assertThrows(ModelIllegalStateException.class, () -> task.run(session));
+-
+-        assertThat(thrown.getMessage(), is("User storage provider with id " + PROVIDER_ID + " not found in realm " + REALM_ID));
+-        assertThat(cancelledTask.get(), is(task.getTaskName()));
+-    }
+-
+-    private UserStorageSyncTask createTask() {
+-        UserStorageProviderModel provider = new UserStorageProviderModel();
+-        provider.setId(PROVIDER_ID);
+-        provider.setParentId(REALM_ID);
+-        provider.setName("test-storage");
+-        provider.setChangedSyncPeriod(30);
+-        return new UserStorageSyncTask(provider, UserStorageProviderModel.SyncMode.CHANGED);
+-    }
+-
+-    private KeycloakSession createSession(RealmModel realm, AtomicReference<String> cancelledTask) {
+-        KeycloakContext context = stub(KeycloakContext.class, (proxy, method, args) -> {
+-            switch (method.getName()) {
+-                case "setRealm":
+-                    return null;
+-                case "getRealm":
+-                    return realm;
+-                default:
+-                    return defaultReturn(method);
+-            }
+-        });
+-
+-        RealmProvider realms = stub(RealmProvider.class, (proxy, method, args) -> {
+-            if ("getRealm".equals(method.getName())) {
+-                return realm;
+-            }
+-            return defaultReturn(method);
+-        });
+-
+-        ClusterProvider cluster = stub(ClusterProvider.class, (proxy, method, args) -> {
+-            switch (method.getName()) {
+-                case "isPrimaryClusterSupported":
+-                case "isPrimaryCluster":
+-                    return true;
+-                default:
+-                    return defaultReturn(method);
+-            }
+-        });
+-
+-        TimerProvider timer = stub(TimerProvider.class, (proxy, method, args) -> {
+-            if ("cancelTask".equals(method.getName())) {
+-                cancelledTask.set((String) args[0]);
+-                return null;
+-            }
+-            return defaultReturn(method);
+-        });
+-
+-        return stub(KeycloakSession.class, (proxy, method, args) -> {
+-            switch (method.getName()) {
+-                case "getProvider":
+-                    if (TimerProvider.class.equals(args[0])) {
+-                        return timer;
+-                    }
+-                    if (ClusterProvider.class.equals(args[0])) {
+-                        return cluster;
+-                    }
+-                    return null;
+-                case "realms":
+-                    return realms;
+-                case "getContext":
+-                    return context;
+-                default:
+-                    return defaultReturn(method);
+-            }
+-        });
+-    }
+-
+-    @SuppressWarnings("unchecked")
+-    private static <T> T stub(Class<T> type, InvocationHandler handler) {
+-        return (T) Proxy.newProxyInstance(UserStorageSyncTaskTest.class.getClassLoader(), new Class<?>[] { type }, handler);
+-    }
+-
+-    private static Object defaultReturn(Method method) {
+-        Class<?> returnType = method.getReturnType();
+-        if (!returnType.isPrimitive()) {
+-            return null;
+-        }
+-        if (returnType == boolean.class) {
+-            return false;
+-        }
+-        if (returnType == long.class) {
+-            return 0L;
+-        }
+-        return 0;
+-    }
+-}
+diff --git a/tests/base/src/test/java/org/keycloak/tests/model/UserStorageSyncRealmRemovalTest.java b/tests/base/src/test/java/org/keycloak/tests/model/UserStorageSyncRealmRemovalTest.java
+deleted file mode 100644
+index 89eb320a..00000000
+--- a/tests/base/src/test/java/org/keycloak/tests/model/UserStorageSyncRealmRemovalTest.java
++++ /dev/null
+@@ -1,204 +0,0 @@
+-/*
+- * Copyright 2026 Red Hat, Inc. and/or its affiliates
+- * and other contributors as indicated by the @author tags.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- * http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-package org.keycloak.tests.model;
+-
+-import java.util.concurrent.atomic.AtomicReference;
+-
+-import org.keycloak.models.Constants;
+-import org.keycloak.models.KeycloakSession;
+-import org.keycloak.models.KeycloakSessionFactory;
+-import org.keycloak.models.RealmModel;
+-import org.keycloak.models.utils.KeycloakModelUtils;
+-import org.keycloak.storage.UserStorageEventListener;
+-import org.keycloak.storage.UserStorageProviderClusterEvent;
+-import org.keycloak.storage.UserStorageProviderModel;
+-import org.keycloak.storage.UserStorageProviderModel.SyncMode;
+-import org.keycloak.testframework.annotations.InjectRealm;
+-import org.keycloak.testframework.annotations.KeycloakIntegrationTest;
+-import org.keycloak.testframework.realm.ManagedRealm;
+-import org.keycloak.testframework.remote.annotations.TestOnServer;
+-import org.keycloak.tests.common.CustomProvidersServerConfig;
+-import org.keycloak.tests.providers.federation.DummyUserFederationProviderFactory;
+-import org.keycloak.timer.TimerProvider;
+-
+-import org.junit.jupiter.api.Assertions;
+-
+-/**
+- * Regression tests for the periodic user storage sync tasks when the realm providing them is removed:
+- * both the full and the changed sync timers must be cancelled once the realm removal commits, they
+- * must be preserved when the removal is rolled back, and the removal handling must not fail when the
+- * realm is already gone, e.g. when it was deleted on another cluster node.
+- */
+-@KeycloakIntegrationTest(config = CustomProvidersServerConfig.class)
+-public class UserStorageSyncRealmRemovalTest {
+-
+-    private static final String REALM_NAME = "storage-sync-removal";
+-    private static final int PERIOD = 60;
+-
+-    @InjectRealm(attachTo = "master")
+-    ManagedRealm masterRealm;
+-
+-    @TestOnServer
+-    public void testBothSyncTimersCancelledAfterRealmRemovalCommit(KeycloakSession session) {
+-        KeycloakSessionFactory sessionFactory = session.getKeycloakSessionFactory();
+-        TimerProvider timer = session.getProvider(TimerProvider.class);
+-        AtomicReference<String> realmId = new AtomicReference<>();
+-        AtomicReference<String> componentId = new AtomicReference<>();
+-
+-        createRealmWithSyncProvider(sessionFactory, realmId, componentId);
+-        String fullTaskName = taskName(componentId.get(), SyncMode.FULL);
+-        String changedTaskName = taskName(componentId.get(), SyncMode.CHANGED);
+-
+-        Assertions.assertTrue(timer.getTasks().containsKey(fullTaskName), "Full sync task should be scheduled");
+-        Assertions.assertTrue(timer.getTasks().containsKey(changedTaskName), "Changed sync task should be scheduled");
+-
+-        try {
+-            removeRealmCommitted(sessionFactory, realmId.get());
+-
+-            // after the removal is committed both periodic tasks must be cancelled, otherwise they keep
+-            // failing once per period for the now non-existent realm
+-            Assertions.assertFalse(timer.getTasks().containsKey(fullTaskName),
+-                    "Full sync task must be cancelled when the realm is removed");
+-            Assertions.assertFalse(timer.getTasks().containsKey(changedTaskName),
+-                    "Changed sync task must be cancelled when the realm is removed");
+-        } finally {
+-            removeRealmIfExists(sessionFactory, realmId.get());
+-        }
+-    }
+-
+-    @TestOnServer
+-    public void testBothSyncTimersPreservedWhenRealmRemovalIsRolledBack(KeycloakSession session) {
+-        KeycloakSessionFactory sessionFactory = session.getKeycloakSessionFactory();
+-        TimerProvider timer = session.getProvider(TimerProvider.class);
+-        AtomicReference<String> realmId = new AtomicReference<>();
+-        AtomicReference<String> componentId = new AtomicReference<>();
+-
+-        createRealmWithSyncProvider(sessionFactory, realmId, componentId);
+-        String fullTaskName = taskName(componentId.get(), SyncMode.FULL);
+-        String changedTaskName = taskName(componentId.get(), SyncMode.CHANGED);
+-
+-        Assertions.assertTrue(timer.getTasks().containsKey(fullTaskName), "Full sync task should be scheduled");
+-        Assertions.assertTrue(timer.getTasks().containsKey(changedTaskName), "Changed sync task should be scheduled");
+-
+-        try {
+-            // remove the realm in a transaction that fails and rolls back - the tasks must be preserved
+-            Assertions.assertThrows(RuntimeException.class, () -> KeycloakModelUtils.runJobInTransaction(sessionFactory, s -> {
+-                RealmModel realm = s.realms().getRealm(realmId.get());
+-                s.getContext().setRealm(realm);
+-                s.realms().removeRealm(realmId.get());
+-                throw new RuntimeException("Simulating a failure to roll the realm removal back");
+-            }));
+-
+-            Assertions.assertNotNull(session.realms().getRealm(realmId.get()), "The realm should still exist after the rollback");
+-            Assertions.assertTrue(timer.getTasks().containsKey(fullTaskName),
+-                    "Full sync task must be preserved when the realm removal is rolled back");
+-            Assertions.assertTrue(timer.getTasks().containsKey(changedTaskName),
+-                    "Changed sync task must be preserved when the realm removal is rolled back");
+-        } finally {
+-            removeRealmIfExists(sessionFactory, realmId.get());
+-        }
+-    }
+-
+-    @TestOnServer
+-    public void testRemovalEventForMissingRealmStillCancelsDanglingTimers(KeycloakSession session) {
+-        KeycloakSessionFactory sessionFactory = session.getKeycloakSessionFactory();
+-        TimerProvider timer = session.getProvider(TimerProvider.class);
+-        AtomicReference<String> realmId = new AtomicReference<>();
+-        AtomicReference<String> componentId = new AtomicReference<>();
+-
+-        createRealmWithSyncProvider(sessionFactory, realmId, componentId);
+-
+-        try {
+-            // remove the realm directly and register the task names as they would remain dangling on a node
+-            // that has not processed the removal yet, e.g. when the realm was deleted on another node
+-            removeRealmCommitted(sessionFactory, realmId.get());
+-
+-            String fullTaskName = taskName(componentId.get(), SyncMode.FULL);
+-            String changedTaskName = taskName(componentId.get(), SyncMode.CHANGED);
+-            timer.schedule(() -> { }, PERIOD * 1000L, fullTaskName);
+-            timer.schedule(() -> { }, PERIOD * 1000L, changedTaskName);
+-            Assertions.assertTrue(timer.getTasks().containsKey(fullTaskName), "Dangling full sync task should be registered");
+-            Assertions.assertTrue(timer.getTasks().containsKey(changedTaskName), "Dangling changed sync task should be registered");
+-
+-            // deliver the removal event as the cluster listener would when the realm is already gone;
+-            // this must cancel the tasks and must not fail with a missing realm error
+-            UserStorageProviderModel provider = new UserStorageProviderModel();
+-            provider.setId(componentId.get());
+-            provider.setParentId(realmId.get());
+-            provider.setName("removal-dummy");
+-            provider.setProviderId(DummyUserFederationProviderFactory.PROVIDER_NAME);
+-            provider.setFullSyncPeriod(PERIOD);
+-            provider.setChangedSyncPeriod(PERIOD);
+-
+-            UserStorageProviderClusterEvent event = UserStorageProviderClusterEvent.createEvent(true, realmId.get(), provider);
+-            new UserStorageEventListener(sessionFactory).eventReceived(event);
+-
+-            Assertions.assertFalse(timer.getTasks().containsKey(fullTaskName),
+-                    "Dangling full sync task must be cancelled when the removal event arrives for a missing realm");
+-            Assertions.assertFalse(timer.getTasks().containsKey(changedTaskName),
+-                    "Dangling changed sync task must be cancelled when the removal event arrives for a missing realm");
+-        } finally {
+-            removeRealmIfExists(sessionFactory, realmId.get());
+-        }
+-    }
+-
+-    private void createRealmWithSyncProvider(KeycloakSessionFactory sessionFactory, AtomicReference<String> realmId,
+-            AtomicReference<String> componentId) {
+-        KeycloakModelUtils.runJobInTransaction(sessionFactory, s -> {
+-            RealmModel realm = s.realms().createRealm(KeycloakModelUtils.generateId(), REALM_NAME + "-" + KeycloakModelUtils.generateId());
+-            realm.setDefaultRole(s.roles().addRealmRole(realm, Constants.DEFAULT_ROLES_ROLE_PREFIX + "-" + realm.getName()));
+-            s.getContext().setRealm(realm);
+-            realmId.set(realm.getId());
+-
+-            UserStorageProviderModel model = new UserStorageProviderModel();
+-            model.setName("removal-dummy");
+-            model.setProviderId(DummyUserFederationProviderFactory.PROVIDER_NAME);
+-            model.setParentId(realm.getId());
+-            model.setImportEnabled(true);
+-            model.setFullSyncPeriod(PERIOD);
+-            model.setChangedSyncPeriod(PERIOD);
+-            componentId.set(realm.addComponentModel(model).getId());
+-        });
+-    }
+-
+-    private void removeRealmIfExists(KeycloakSessionFactory sessionFactory, String realmId) {
+-        if (realmId == null) {
+-            return;
+-        }
+-        KeycloakModelUtils.runJobInTransaction(sessionFactory, s -> {
+-            RealmModel realm = s.realms().getRealm(realmId);
+-            if (realm != null) {
+-                s.getContext().setRealm(realm);
+-                s.realms().removeRealm(realmId);
+-            }
+-        });
+-    }
+-
+-    private static void removeRealmCommitted(KeycloakSessionFactory sessionFactory, String realmId) {
+-        KeycloakModelUtils.runJobInTransaction(sessionFactory, s -> {
+-            RealmModel realm = s.realms().getRealm(realmId);
+-            s.getContext().setRealm(realm);
+-            s.realms().removeRealm(realmId);
+-        });
+-    }
+-
+-    // mirrors UserStorageSyncTask#getTaskName(), which is "UserStorageSyncTask-<providerId>-<syncMode>"
+-    private static String taskName(String componentId, SyncMode syncMode) {
+-        return "UserStorageSyncTask-" + componentId + "-" + syncMode;
+-    }
+-}
