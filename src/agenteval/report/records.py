@@ -28,7 +28,13 @@ from inspect_ai.log import (
 from inspect_ai.scorer import Score
 from pydantic import BaseModel, Field, JsonValue
 
-from agenteval.constants import METADATA_CASE, METADATA_MODE, METADATA_SANDBOX
+from agenteval.constants import (
+    METADATA_CASE,
+    METADATA_DEVELOPER_SPEC,
+    METADATA_MODE,
+    METADATA_SANDBOX,
+    STORE_DEVELOPER,
+)
 from agenteval.harnesses.claude_code import worker_aliases
 from agenteval.report.economics import (
     EconomicsSummary,
@@ -112,12 +118,17 @@ class ConfigInfo(BaseModel):
     subagent_model: str | None = None
     subagent_inspect_model: str | None = None
     subagent_pricing: dict[str, float | None] | None = None
+    developer_model: str | None = None
+    """Simulated developer behind ``ask_developer`` (ticket prompts)."""
+    developer_inspect_model: str | None = None
+    developer_pricing: dict[str, float | None] | None = None
     epochs: list[int] = Field(default_factory=list)
     """Epochs of this configuration's logs (several when tiers ran with different epochs)."""
     sampling: dict[str, JsonValue] = Field(default_factory=dict)
     """Generation settings Inspect applied (set fields of the model's generate config)."""
     roles: dict[str, str] = Field(default_factory=dict)
-    """Role (orchestrator, worker) of each model that served this configuration's calls."""
+    """Role (orchestrator, worker, developer) of each model that served this
+    configuration's calls."""
     price_scenarios: dict[str, dict[str, float | None]] = Field(default_factory=dict)
     """The task model's ``price_scenarios`` (report-only notional rates), as recorded in
     the logs at run time (merged over the configuration's logs)."""
@@ -126,8 +137,13 @@ class ConfigInfo(BaseModel):
     def prices(self) -> dict[str, dict[str, float | None]]:
         """Profile pricing per model that served this configuration (per-model cost)."""
         prices: dict[str, dict[str, float | None]] = {}
+        by_role = {
+            "orchestrator": self.pricing,
+            "worker": self.subagent_pricing,
+            "developer": self.developer_pricing,
+        }
         for model, role in self.roles.items():
-            pricing = self.pricing if role == "orchestrator" else self.subagent_pricing
+            pricing = by_role.get(role)
             if pricing is not None:
                 prices[model] = pricing
         return prices
@@ -137,6 +153,8 @@ class ConfigInfo(BaseModel):
         their recorded or profile cost)."""
         rates: dict[str, dict[str, float | None]] = {}
         for model, role in self.roles.items():
+            if role == "developer":
+                continue
             scenarios = (
                 self.price_scenarios if role == "orchestrator" else self.subagent_price_scenarios
             )
@@ -161,6 +179,8 @@ class CaseInfo(BaseModel):
     image: str | None = None
     context_hash: str | None = None
     image_id: str | None = None
+    prompt: str | None = None
+    """Repo prompt variant: ``spec`` (full task prompt) or ``ticket`` (developer-style)."""
 
 
 class ModeInfo(BaseModel):
@@ -223,6 +243,8 @@ class SampleRecord(BaseModel):
     """The non-gated run of the agent's own tests (never affects the result)."""
     failure_class: FailureClass | None = None
     """Why an unresolved capability or repo sample failed (``report.failures``)."""
+    developer_questions: int | None = None
+    """``ask_developer`` calls (ticket prompts); None when the sample had no developer."""
     infra_excluded: bool = False
     """Infrastructure failure: left out of the resolve rate's denominator."""
     oom_kills: int | None = None
@@ -591,11 +613,18 @@ def _identify(header: EvalLog) -> tuple[str, ConfigInfo, str | None]:
         env_name = str_or_none(env.get("name")) or "unknown"
         mode = str_or_none(harness.get("mode"))
         subagent = as_dict(meta.get("subagent_model"))
+        developer = as_dict(meta.get("developer_model"))
+        developer_inspect = str_or_none(developer.get("inspect_model"))
         inspect_model = str_or_none(model.get("inspect_model")) or header.eval.model
         subagent_inspect = str_or_none(subagent.get("inspect_model"))
         label = f"{harness_name}@{env_name}"
+        # ticket prompts are a different treatment of the same tasks: their own column,
+        # so a report over spec and ticket logs keeps both instead of deduplicating
+        ticket = as_dict(suite_meta.get("options")).get("prompt") == "ticket"
+        if ticket:
+            label += " · ticket"
         config = ConfigInfo(
-            key=f"{harness_name}@{env_name}/{model_name}",
+            key=f"{harness_name}@{env_name}/{model_name}" + ("/ticket" if ticket else ""),
             label=f"{mode} · {label}" if mode else label,
             model=model_name,
             harness=harness_name,
@@ -611,11 +640,14 @@ def _identify(header: EvalLog) -> tuple[str, ConfigInfo, str | None]:
             subagent_model=str_or_none(subagent.get("name")),
             subagent_inspect_model=subagent_inspect,
             subagent_pricing=_pricing(subagent.get("pricing")),
+            developer_model=str_or_none(developer.get("name")),
+            developer_inspect_model=developer_inspect,
+            developer_pricing=_pricing(developer.get("pricing")),
             price_scenarios=_scenarios(model.get("price_scenarios")),
             subagent_price_scenarios=_scenarios(subagent.get("price_scenarios")),
             epochs=[header.eval.config.epochs or 1],
             sampling=_sampling(header),
-            roles=_roles(inspect_model, subagent_inspect, harness, subagent),
+            roles=_roles(inspect_model, subagent_inspect, harness, subagent, developer_inspect),
         )
         return suite, config, str_or_none(meta.get("run"))
     if len(parts) == 4:
@@ -642,10 +674,13 @@ def _roles(
     worker_model: str | None,
     harness: Mapping[str, object],
     subagent: Mapping[str, object],
+    developer_model: str | None = None,
 ) -> dict[str, str]:
     """Model id -> role. An OpenCode worker's calls may arrive under its OpenCode catalog
     id or the provider-local part of it (bridge aliases), so both map to the worker too."""
     roles: dict[str, str] = {}
+    if developer_model:
+        roles[developer_model] = "developer"
     if worker_model:
         names = [worker_model]
         runner = as_dict(harness.get("subagents")).get("runner")
@@ -761,6 +796,7 @@ def _sample_record(
         run=_run_name(header),
         created=header.eval.created,
         completed_at=sample.completed_at or None,
+        developer_questions=_developer_questions(sample),
     )
 
     if CONTAINMENT_SCORER in scores:
@@ -913,6 +949,13 @@ def _case(metadata: Mapping[str, object], suite: str) -> CaseInfo | None:
     if suite in CAPABILITY_SUITES and level is not None:
         return CaseInfo(kind="repo" if suite == "repo" else "synthetic", level=level)
     return None
+
+
+def _developer_questions(sample: EvalSample) -> int | None:
+    if METADATA_DEVELOPER_SPEC not in (sample.metadata or {}):
+        return None
+    entries = (sample.store or {}).get(STORE_DEVELOPER)
+    return len(entries) if isinstance(entries, list) else 0
 
 
 def _mode(raw: object) -> ModeInfo | None:

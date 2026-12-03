@@ -18,9 +18,13 @@ suites:
     options:
       repos: [client_golang]
       tiers: [core]
+      # The original MVS set; the delegation batch has its own file (wave1-delegation-go).
+      ids: [g01-push-path-segments, g02-curried-label-cardinality, g03-gather-duplicate-labels,
+            g04-delete-partial-match-curry, g05-gather-and-format, g06-accepted-formats,
+            g08-histogram-write-allocs]
 epochs: 1
 limits:
   time_limit: 1800
-  token_limit: 2000000
+  token_limit: 20000000  # counts cache reads; cost_limit is the real cap
   cost_limit: 5.0
 log_dir: logs/wave1

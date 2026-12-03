@@ -15,9 +15,13 @@ suites:
   - name: repo
     options:
       repos: [keycloak]
+      # The original MVS set; the delegation batch has its own file (wave1-delegation-keycloak).
+      ids: [k01-infinispan-node-name, k02-jboss-logging-quote, k03-property-replacer-dollar,
+            k04-xmltimeutil-dos, k05-group-membership-mapper, k06-ecdsa-trailing-bytes,
+            k08-ldap-sync-timers]
 epochs: 1
 limits:
   time_limit: 3600
-  token_limit: 2000000
+  token_limit: 20000000  # counts cache reads; cost_limit is the real cap
   cost_limit: 5.0
 log_dir: logs/wave1

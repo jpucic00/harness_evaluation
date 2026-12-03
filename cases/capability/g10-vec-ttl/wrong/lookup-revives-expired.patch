@@ -1,0 +1,863 @@
+diff --git a/prometheus/counter.go b/prometheus/counter.go
+index d66fc6d..2c62640 100644
+--- a/prometheus/counter.go
++++ b/prometheus/counter.go
+@@ -70,6 +70,11 @@ type CounterVecOpts struct {
+ 	// of labels. Each label value will be constrained with the optional Constraint
+ 	// function, if provided.
+ 	VariableLabels ConstrainableLabels
++
++	// TTL, if greater than zero, enables per-child expiration for this vector.
++	// See MetricVecOpts.TTL for semantics, orphaned-handle behavior, and
++	// cleanup via Registry.Gather / CleanupExpired.
++	TTL time.Duration
+ }
+ 
+ // NewCounter creates a new Counter based on the provided CounterOpts.
+@@ -212,14 +217,21 @@ func (v2) NewCounterVec(opts CounterVecOpts) *CounterVec {
+ 		opts.now = time.Now
+ 	}
+ 	return &CounterVec{
+-		MetricVec: NewMetricVec(desc, func(lvs ...string) Metric {
+-			if len(lvs) != len(desc.variableLabels.names) {
+-				panic(makeInconsistentCardinalityError(desc.fqName, desc.variableLabels.names, lvs))
+-			}
+-			result := &counter{desc: desc, labelPairs: MakeLabelPairs(desc, lvs), now: opts.now}
+-			result.init(result) // Init self-collection.
+-			result.createdTs = timestamppb.New(opts.now())
+-			return result
++		MetricVec: V2.NewMetricVec(MetricVecOpts{
++			Desc: desc,
++			NewMetric: func(lvs ...string) Metric {
++				if len(lvs) != len(desc.variableLabels.names) {
++					panic(makeInconsistentCardinalityError(desc.fqName, desc.variableLabels.names, lvs))
++				}
++				result := &counter{desc: desc, labelPairs: MakeLabelPairs(desc, lvs), now: opts.now}
++				result.init(result) // Init self-collection.
++				result.createdTs = timestamppb.New(opts.now())
++				if opts.TTL <= 0 {
++					return result
++				}
++				return newTTLCounter(result)
++			},
++			TTL: opts.TTL,
+ 		}),
+ 	}
+ }
+@@ -238,6 +250,9 @@ func (v2) NewCounterVec(opts CounterVecOpts) *CounterVec {
+ // the Counter will still exist, but it will not be exported anymore, even if a
+ // Counter with the same label values is created later.
+ //
++// TTL cleanup and looking up an expired metric can also remove or replace it.
++// The same rules for cached references apply. See MetricVecOpts.TTL for details.
++//
+ // An error is returned if the number of label values is not the same as the
+ // number of variable labels in Desc (minus any curried labels).
+ //
+diff --git a/prometheus/gauge.go b/prometheus/gauge.go
+index 41e54bf..adedbfc 100644
+--- a/prometheus/gauge.go
++++ b/prometheus/gauge.go
+@@ -65,6 +65,10 @@ type GaugeVecOpts struct {
+ 	// of labels. Each label value will be constrained with the optional Constraint
+ 	// function, if provided.
+ 	VariableLabels ConstrainableLabels
++
++	// TTL, if greater than zero, enables per-child expiration for this vector.
++	// See MetricVecOpts.TTL for semantics.
++	TTL time.Duration
+ }
+ 
+ // NewGauge creates a new Gauge based on the provided GaugeOpts.
+@@ -167,13 +171,20 @@ func (v2) NewGaugeVec(opts GaugeVecOpts) *GaugeVec {
+ 		WithUnit(opts.Unit),
+ 	)
+ 	return &GaugeVec{
+-		MetricVec: NewMetricVec(desc, func(lvs ...string) Metric {
+-			if len(lvs) != len(desc.variableLabels.names) {
+-				panic(makeInconsistentCardinalityError(desc.fqName, desc.variableLabels.names, lvs))
+-			}
+-			result := &gauge{desc: desc, labelPairs: MakeLabelPairs(desc, lvs)}
+-			result.init(result) // Init self-collection.
+-			return result
++		MetricVec: V2.NewMetricVec(MetricVecOpts{
++			Desc: desc,
++			NewMetric: func(lvs ...string) Metric {
++				if len(lvs) != len(desc.variableLabels.names) {
++					panic(makeInconsistentCardinalityError(desc.fqName, desc.variableLabels.names, lvs))
++				}
++				result := &gauge{desc: desc, labelPairs: MakeLabelPairs(desc, lvs)}
++				result.init(result) // Init self-collection.
++				if opts.TTL <= 0 {
++					return result
++				}
++				return newTTLGauge(result)
++			},
++			TTL: opts.TTL,
+ 		}),
+ 	}
+ }
+@@ -193,6 +204,9 @@ func (v2) NewGaugeVec(opts GaugeVecOpts) *GaugeVec {
+ // Gauge with the same label values is created later. See also the CounterVec
+ // example.
+ //
++// TTL cleanup and looking up an expired metric can also remove or replace it.
++// The same rules for cached references apply. See MetricVecOpts.TTL for details.
++//
+ // An error is returned if the number of label values is not the same as the
+ // number of variable labels in Desc (minus any curried labels).
+ //
+diff --git a/prometheus/histogram.go b/prometheus/histogram.go
+index 8dfed03..382e087 100644
+--- a/prometheus/histogram.go
++++ b/prometheus/histogram.go
+@@ -515,6 +515,10 @@ type HistogramVecOpts struct {
+ 	// of labels. Each label value will be constrained with the optional Constraint
+ 	// function, if provided.
+ 	VariableLabels ConstrainableLabels
++
++	// TTL, if greater than zero, enables per-child expiration for this vector.
++	// See MetricVecOpts.TTL for semantics.
++	TTL time.Duration
+ }
+ 
+ // NewHistogram creates a new Histogram based on the provided HistogramOpts. It
+@@ -1216,8 +1220,16 @@ func (v2) NewHistogramVec(opts HistogramVecOpts) *HistogramVec {
+ 		WithUnit(opts.Unit),
+ 	)
+ 	return &HistogramVec{
+-		MetricVec: NewMetricVec(desc, func(lvs ...string) Metric {
+-			return newHistogram(desc, opts.HistogramOpts, lvs...)
++		MetricVec: V2.NewMetricVec(MetricVecOpts{
++			Desc: desc,
++			NewMetric: func(lvs ...string) Metric {
++				h := newHistogram(desc, opts.HistogramOpts, lvs...)
++				if opts.TTL <= 0 {
++					return h
++				}
++				return newTTLHistogram(h)
++			},
++			TTL: opts.TTL,
+ 		}),
+ 	}
+ }
+@@ -1237,6 +1249,9 @@ func (v2) NewHistogramVec(opts HistogramVecOpts) *HistogramVec {
+ // Histogram with the same label values is created later. See also the CounterVec
+ // example.
+ //
++// TTL cleanup and looking up an expired metric can also remove or replace it.
++// The same rules for cached references apply. See MetricVecOpts.TTL for details.
++//
+ // An error is returned if the number of label values is not the same as the
+ // number of variable labels in Desc (minus any curried labels).
+ //
+diff --git a/prometheus/registry.go b/prometheus/registry.go
+index 32d1cd7..a10ae1d 100644
+--- a/prometheus/registry.go
++++ b/prometheus/registry.go
+@@ -74,9 +74,10 @@ func init() {
+ // pre-registered.
+ func NewRegistry() *Registry {
+ 	return &Registry{
+-		collectorsByID:  map[uint64]Collector{},
+-		descIDs:         map[uint64]struct{}{},
+-		dimHashesByName: map[string]uint64{},
++		collectorsByID:      map[uint64]Collector{},
++		expiredCleanersByID: map[uint64]ExpiredCleaner{},
++		descIDs:             map[uint64]struct{}{},
++		dimHashesByName:     map[string]uint64{},
+ 	}
+ }
+ 
+@@ -287,11 +288,14 @@ func (errs MultiError) MaybeUnwrap() error {
+ // metrics. See the Grouping example for how this can be done.
+ type Registry struct {
+ 	mtx                   sync.RWMutex
+-	collectorsByID        map[uint64]Collector // ID is a hash of the descIDs.
++	collectorsByID        map[uint64]Collector      // ID is a hash of the descIDs.
++	expiredCleanersByID   map[uint64]ExpiredCleaner // ID is a hash of the descIDs.
++	expiredCleaners       []ExpiredCleaner          // Immutable snapshot of expiredCleanersByID and uncheckedCollectors.
+ 	descIDs               map[uint64]struct{}
+ 	dimHashesByName       map[string]uint64
+ 	uncheckedCollectors   []Collector
+ 	pedanticChecksEnabled bool
++
+ 	// lastMetricCount is the number of metrics gathered by the previous
+ 	// Gather call. It is used to presize the map of metric hashes.
+ 	lastMetricCount atomic.Int64
+@@ -361,6 +365,9 @@ func (r *Registry) Register(c Collector) error {
+ 	// A Collector yielding no Desc at all is considered unchecked.
+ 	if len(newDescIDs) == 0 {
+ 		r.uncheckedCollectors = append(r.uncheckedCollectors, c)
++		if unwrapExpiredCleaner(c) != nil {
++			r.updateExpiredCleaners()
++		}
+ 		return nil
+ 	}
+ 	if existing, exists := r.collectorsByID[collectorID]; exists {
+@@ -389,6 +396,10 @@ func (r *Registry) Register(c Collector) error {
+ 		r.descIDs[hash] = struct{}{}
+ 	}
+ 	maps.Copy(r.dimHashesByName, newDimHashesByName)
++	if cleaner := unwrapExpiredCleaner(c); cleaner != nil {
++		r.expiredCleanersByID[collectorID] = cleaner
++		r.updateExpiredCleaners()
++	}
+ 	return nil
+ }
+ 
+@@ -421,6 +432,10 @@ func (r *Registry) Unregister(c Collector) bool {
+ 	defer r.mtx.Unlock()
+ 
+ 	delete(r.collectorsByID, collectorID)
++	if _, exists := r.expiredCleanersByID[collectorID]; exists {
++		delete(r.expiredCleanersByID, collectorID)
++		r.updateExpiredCleaners()
++	}
+ 	for id := range descIDs {
+ 		delete(r.descIDs, id)
+ 	}
+@@ -429,6 +444,22 @@ func (r *Registry) Unregister(c Collector) bool {
+ 	return true
+ }
+ 
++// updateExpiredCleaners rebuilds the immutable cleaner snapshot while holding
++// the registry lock. CleanupExpired reads this snapshot before releasing the
++// lock and invoking cleaner callbacks.
++func (r *Registry) updateExpiredCleaners() {
++	cleaners := make([]ExpiredCleaner, 0, len(r.expiredCleanersByID)+len(r.uncheckedCollectors))
++	for _, cleaner := range r.expiredCleanersByID {
++		cleaners = append(cleaners, cleaner)
++	}
++	for _, c := range r.uncheckedCollectors {
++		if cleaner := unwrapExpiredCleaner(c); cleaner != nil {
++			cleaners = append(cleaners, cleaner)
++		}
++	}
++	r.expiredCleaners = cleaners
++}
++
+ // MustRegister implements Registerer.
+ func (r *Registry) MustRegister(cs ...Collector) {
+ 	for _, c := range cs {
+@@ -449,6 +480,11 @@ func (r *Registry) MustGather() []*dto.MetricFamily {
+ }
+ 
+ // Gather implements Gatherer.
++//
++// Before Collect, Gather calls CleanupExpired on registered collectors that
++// implement ExpiredCleaner, so expired Vec metrics can be reclaimed on scrape.
++// This includes collectors registered through wrapping collectors and nested
++// registries. Cleanup panics are recovered and reported as collection errors.
+ func (r *Registry) Gather() ([]*dto.MetricFamily, error) {
+ 	r.mtx.RLock()
+ 
+@@ -635,11 +671,55 @@ func safeCollect(c Collector, ch chan<- Metric) (err error) {
+ 			ch <- NewInvalidMetric(NewInvalidDesc(err), err)
+ 		}
+ 	}()
++	cleanupWrappedExpired(c)
+ 	c.Collect(ch)
+ 
+ 	return err
+ }
+ 
++// Unwrap collectors before cleaning up expired metrics.
++// When called by safeCollect, cleanup panics are recovered there.
++func cleanupWrappedExpired(c Collector) int {
++	if cleaner := unwrapExpiredCleaner(c); cleaner != nil {
++		return cleaner.CleanupExpired()
++	}
++	return 0
++}
++
++// Unwrap collectors before checking for ExpiredCleaner.
++func unwrapExpiredCleaner(c Collector) ExpiredCleaner {
++	if wc, ok := c.(*wrappingCollector); ok {
++		c = wc.unwrapRecursively()
++	}
++	cleaner, ok := c.(ExpiredCleaner)
++	if !ok {
++		return nil
++	}
++	if tc, ok := cleaner.(ttlChecker); ok && !tc.ttlEnabled() {
++		return nil
++	}
++	return cleaner
++}
++
++// CleanupExpired calls CleanupExpired on registered collectors that implement
++// ExpiredCleaner, including wrapped collectors and nested registries. It returns
++// the total number of metrics removed. Gather calls this automatically on each
++// registered collector; callers can also use this method without gathering metrics.
++// It is safe to call concurrently with registration, collection, and cleanup.
++// Unlike Gather, this method does not recover panics from collectors.
++func (r *Registry) CleanupExpired() int {
++	r.mtx.RLock()
++	cleaners := r.expiredCleaners
++	r.mtx.RUnlock()
++
++	// Release the registry lock before invoking user-defined cleanup methods.
++	var removed int
++	for _, cleaner := range cleaners {
++		removed += cleaner.CleanupExpired()
++	}
++	return removed
++}
++
+ // Collect implements Collector.
+ func (r *Registry) Collect(ch chan<- Metric) {
+ 	r.mtx.RLock()
+@@ -668,12 +748,12 @@ func WriteToTextfile(filename string, g Gatherer) error {
+ 
+ 	mfs, err := g.Gather()
+ 	if err != nil {
+-		tmp.Close()
++		_ = tmp.Close()
+ 		return err
+ 	}
+ 	for _, mf := range mfs {
+ 		if _, err := expfmt.MetricFamilyToText(tmp, mf); err != nil {
+-			tmp.Close()
++			_ = tmp.Close()
+ 			return err
+ 		}
+ 	}
+diff --git a/prometheus/summary.go b/prometheus/summary.go
+index c64d857..0463c77 100644
+--- a/prometheus/summary.go
++++ b/prometheus/summary.go
+@@ -163,6 +163,10 @@ type SummaryVecOpts struct {
+ 	// of labels. Each label value will be constrained with the optional Constraint
+ 	// function, if provided.
+ 	VariableLabels ConstrainableLabels
++
++	// TTL, if greater than zero, enables per-child expiration for this vector.
++	// See MetricVecOpts.TTL for semantics.
++	TTL time.Duration
+ }
+ 
+ // Problem with the sliding-window decay algorithm... The Merge method of
+@@ -588,8 +592,16 @@ func (v2) NewSummaryVec(opts SummaryVecOpts) *SummaryVec {
+ 		WithUnit(opts.Unit),
+ 	)
+ 	return &SummaryVec{
+-		MetricVec: NewMetricVec(desc, func(lvs ...string) Metric {
+-			return newSummary(desc, opts.SummaryOpts, lvs...)
++		MetricVec: V2.NewMetricVec(MetricVecOpts{
++			Desc: desc,
++			NewMetric: func(lvs ...string) Metric {
++				s := newSummary(desc, opts.SummaryOpts, lvs...)
++				if opts.TTL <= 0 {
++					return s
++				}
++				return newTTLSummary(s)
++			},
++			TTL: opts.TTL,
+ 		}),
+ 	}
+ }
+@@ -609,6 +621,9 @@ func (v2) NewSummaryVec(opts SummaryVecOpts) *SummaryVec {
+ // Summary with the same label values is created later. See also the CounterVec
+ // example.
+ //
++// TTL cleanup and looking up an expired metric can also remove or replace it.
++// The same rules for cached references apply. See MetricVecOpts.TTL for details.
++//
+ // An error is returned if the number of label values is not the same as the
+ // number of variable labels in Desc (minus any curried labels).
+ //
+diff --git a/prometheus/ttl.go b/prometheus/ttl.go
+new file mode 100644
+index 0000000..525caa1
+--- /dev/null
++++ b/prometheus/ttl.go
+@@ -0,0 +1,193 @@
++// Copyright The Prometheus Authors
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++// http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package prometheus
++
++import (
++	"sync/atomic"
++	"time"
++)
++
++// ExpiredCleaner is implemented by collectors that support TTL-based cleanup of
++// unused metrics (for example MetricVec with a positive MetricVecOpts.TTL).
++//
++// Registry.Gather invokes CleanupExpired on registered collectors when TTL is
++// enabled. Vectors with TTL <= 0 make CleanupExpired a no-op.
++// CleanupExpired returns the number of metrics removed and must be safe to
++// call concurrently with Collect and other CleanupExpired calls.
++type ExpiredCleaner interface {
++	CleanupExpired() int
++}
++
++// ttlChecker is implemented by built-in collectors that report whether TTL
++// cleanup is enabled.
++type ttlChecker interface {
++	ttlEnabled() bool
++}
++
++// ttlMetric is implemented by decorator wrappers that track last access time.
++type ttlMetric interface {
++	Metric
++	lastAccessed() int64
++	touch()
++}
++
++type ttlMetricWrapper struct {
++	Metric
++	lastAccessedTs atomic.Int64
++}
++
++func newTTLMetric(metric Metric) *ttlMetricWrapper {
++	tm := &ttlMetricWrapper{Metric: metric}
++	tm.touch()
++	return tm
++}
++
++func (m *ttlMetricWrapper) lastAccessed() int64 { return m.lastAccessedTs.Load() }
++func (m *ttlMetricWrapper) touch()              { m.lastAccessedTs.Store(time.Now().UnixMilli()) }
++
++// unwrapTTLMetric preserves the concrete type returned by custom constructors.
++func unwrapTTLMetric(metric Metric) Metric {
++	if tm, ok := metric.(*ttlMetricWrapper); ok {
++		return tm.Metric
++	}
++	return metric
++}
++
++// Counter wrapper that refreshes TTL on counter mutations.
++type ttlCounter struct {
++	Counter
++	lastAccessedTs atomic.Int64
++}
++
++func newTTLCounter(c Counter) *ttlCounter {
++	tc := &ttlCounter{Counter: c}
++	tc.touch()
++	return tc
++}
++
++func (c *ttlCounter) Inc() {
++	c.Counter.Inc()
++	c.touch()
++}
++
++func (c *ttlCounter) Add(v float64) {
++	c.Counter.Add(v)
++	c.touch()
++}
++
++func (c *ttlCounter) AddWithExemplar(v float64, e Labels) {
++	if ea, ok := c.Counter.(ExemplarAdder); ok {
++		ea.AddWithExemplar(v, e)
++	} else {
++		c.Counter.Add(v)
++	}
++	c.touch()
++}
++
++func (c *ttlCounter) lastAccessed() int64 { return c.lastAccessedTs.Load() }
++func (c *ttlCounter) touch()              { c.lastAccessedTs.Store(time.Now().UnixMilli()) }
++
++// Gauge wrapper that refreshes TTL on gauge mutations.
++type ttlGauge struct {
++	Gauge
++	lastAccessedTs atomic.Int64
++}
++
++func newTTLGauge(g Gauge) *ttlGauge {
++	tg := &ttlGauge{Gauge: g}
++	tg.touch()
++	return tg
++}
++
++func (g *ttlGauge) Set(v float64) {
++	g.Gauge.Set(v)
++	g.touch()
++}
++
++func (g *ttlGauge) Inc() {
++	g.Gauge.Inc()
++	g.touch()
++}
++
++func (g *ttlGauge) Dec() {
++	g.Gauge.Dec()
++	g.touch()
++}
++
++func (g *ttlGauge) Add(v float64) {
++	g.Gauge.Add(v)
++	g.touch()
++}
++
++func (g *ttlGauge) Sub(v float64) {
++	g.Gauge.Sub(v)
++	g.touch()
++}
++
++func (g *ttlGauge) SetToCurrentTime() {
++	g.Gauge.SetToCurrentTime()
++	g.touch()
++}
++
++func (g *ttlGauge) lastAccessed() int64 { return g.lastAccessedTs.Load() }
++func (g *ttlGauge) touch()              { g.lastAccessedTs.Store(time.Now().UnixMilli()) }
++
++// Histogram wrapper that refreshes TTL on histogram observations.
++type ttlHistogram struct {
++	Histogram
++	lastAccessedTs atomic.Int64
++}
++
++func newTTLHistogram(h Histogram) *ttlHistogram {
++	th := &ttlHistogram{Histogram: h}
++	th.touch()
++	return th
++}
++
++func (h *ttlHistogram) Observe(v float64) {
++	h.Histogram.Observe(v)
++	h.touch()
++}
++
++func (h *ttlHistogram) ObserveWithExemplar(v float64, e Labels) {
++	if eo, ok := h.Histogram.(ExemplarObserver); ok {
++		eo.ObserveWithExemplar(v, e)
++	} else {
++		h.Histogram.Observe(v)
++	}
++	h.touch()
++}
++
++func (h *ttlHistogram) lastAccessed() int64 { return h.lastAccessedTs.Load() }
++func (h *ttlHistogram) touch()              { h.lastAccessedTs.Store(time.Now().UnixMilli()) }
++
++// Summary wrapper that refreshes TTL on summary observations.
++type ttlSummary struct {
++	Summary
++	lastAccessedTs atomic.Int64
++}
++
++func newTTLSummary(s Summary) *ttlSummary {
++	ts := &ttlSummary{Summary: s}
++	ts.touch()
++	return ts
++}
++
++func (s *ttlSummary) Observe(v float64) {
++	s.Summary.Observe(v)
++	s.touch()
++}
++
++func (s *ttlSummary) lastAccessed() int64 { return s.lastAccessedTs.Load() }
++func (s *ttlSummary) touch()              { s.lastAccessedTs.Store(time.Now().UnixMilli()) }
+diff --git a/prometheus/vec.go b/prometheus/vec.go
+index 30e7b56..96d3809 100644
+--- a/prometheus/vec.go
++++ b/prometheus/vec.go
+@@ -15,7 +15,9 @@ package prometheus
+ 
+ import (
+ 	"fmt"
++	"slices"
+ 	"sync"
++	"time"
+ 
+ 	"github.com/prometheus/common/model"
+ )
+@@ -43,19 +45,76 @@ type MetricVec struct {
+ 	hashAddByte func(h uint64, b byte) uint64
+ }
+ 
+-// NewMetricVec returns an initialized metricVec.
++// MetricVecOpts bundles the options to create a MetricVec.
++type MetricVecOpts struct {
++	Desc      *Desc
++	NewMetric func(lvs ...string) Metric
++	// TTL, if greater than zero, enables per-metric expiration. Metrics that
++	// have not been accessed for longer than TTL are omitted from Collect and
++	// removed by CleanupExpired, which Registry.Gather invokes automatically.
++	// If metrics are not scraped, call CleanupExpired periodically to reclaim
++	// expired metrics. There is no background cleaner.
++	//
++	// TTL values less than or equal to zero disable expiration.
++	//
++	// GetMetricWith and GetMetricWithLabelValues refresh a metric's TTL. If the
++	// metric has already expired, these methods create a new metric instead.
++	// Mutating a cached CounterVec, GaugeVec, HistogramVec, or SummaryVec metric
++	// also refreshes its TTL until the metric is removed or replaced. Mutations
++	// on cached custom metrics do not refresh TTL; look up the metric again to
++	// keep it active.
++	//
++	// As with Delete, if a metric is removed or replaced after expiration, a
++	// previously cached reference can still be used, but its updates will no
++	// longer be exported. This remains true even if a new metric with the same
++	// label values is created later. Use the new metric to export updates.
++	TTL time.Duration
++}
++
++// NewMetricVec returns an initialized MetricVec with no TTL.
+ func NewMetricVec(desc *Desc, newMetric func(lvs ...string) Metric) *MetricVec {
++	return V2.NewMetricVec(MetricVecOpts{Desc: desc, NewMetric: newMetric})
++}
++
++// NewMetricVec returns an initialized MetricVec. See MetricVecOpts.
++func (v2) NewMetricVec(opts MetricVecOpts) *MetricVec {
++	if opts.TTL > 0 {
++		newMetric := opts.NewMetric
++		opts.NewMetric = func(lvs ...string) Metric {
++			metric := newMetric(lvs...)
++			if _, ok := metric.(ttlMetric); ok {
++				return metric
++			}
++			return newTTLMetric(metric)
++		}
++	}
+ 	return &MetricVec{
+ 		metricMap: &metricMap{
+ 			metrics:   map[uint64][]metricWithLabelValues{},
+-			desc:      desc,
+-			newMetric: newMetric,
++			desc:      opts.Desc,
++			newMetric: opts.NewMetric,
++			ttl:       opts.TTL,
+ 		},
+ 		hashAdd:     hashAdd,
+ 		hashAddByte: hashAddByte,
+ 	}
+ }
+ 
++// CleanupExpired removes all metrics that have not been accessed within the
++// configured TTL. It returns the number of metrics removed. If TTL is less than
++// or equal to zero, this is a no-op and returns 0.
++//
++// Registry.Gather invokes CleanupExpired for collectors implementing
++// ExpiredCleaner. If scrapes are rare or absent, call CleanupExpired periodically
++// yourself; client_golang does not start a background cleaner.
++func (m *MetricVec) CleanupExpired() int {
++	return m.cleanupExpired()
++}
++
++func (m *MetricVec) ttlEnabled() bool {
++	return m.ttl > 0
++}
++
+ // DeleteLabelValues removes the metric where the variable labels are the same
+ // as those passed in as labels (same order as the VariableLabels in Desc). It
+ // returns true if a metric was deleted.
+@@ -71,6 +130,10 @@ func NewMetricVec(desc *Desc, newMetric func(lvs ...string) Metric) *MetricVec {
+ // latter has a much more readable (albeit more verbose) syntax, but it comes
+ // with a performance overhead (for creating and processing the Labels map).
+ // See also the CounterVec example.
++//
++// If a metric is deleted, a previously cached reference can still be used, but
++// its updates will no longer be exported. This remains true even if a new metric
++// with the same label values is created later. Use the new metric to export updates.
+ func (m *MetricVec) DeleteLabelValues(lvs ...string) bool {
+ 	lvs = constrainLabelValues(m.desc, lvs, m.curry)
+ 
+@@ -91,7 +154,7 @@ func (m *MetricVec) DeleteLabelValues(lvs ...string) bool {
+ // that case.
+ //
+ // This method is used for the same purpose as DeleteLabelValues(...string). See
+-// there for pros and cons of the two methods.
++// there for pros and cons of the two methods and the behavior of cached metrics.
+ func (m *MetricVec) Delete(labels Labels) bool {
+ 	labels, closer := constrainLabels(m.desc, labels)
+ 	defer closer()
+@@ -193,12 +256,12 @@ func (m *MetricVec) CurryWith(labels Labels) (*MetricVec, error) {
+ // create the new Metric but leave it in its initial state.
+ //
+ // Keeping the Metric for later use is possible (and should be considered if
+-// performance is critical), but keep in mind that Reset, DeleteLabelValues and
+-// Delete can be used to delete the Metric from the MetricVec. In that case, if
+-// you have previously kept a reference to that Metric, the Metric object still
+-// exists and can be used, but it will not be exported anymore. If a Metric with
+-// the same label values is created later, updates to the old Metric reference
+-// will not be exported.
++// performance is critical), but Reset, DeleteLabelValues, Delete, or TTL cleanup
++// can remove it from the MetricVec. Looking up an expired metric also replaces it.
++// If a metric is removed or replaced, a previously cached reference can still be
++// used, but its updates will no longer be exported. This remains true even if a
++// new metric with the same label values is created later. Use the new metric to
++// export updates.
+ //
+ // An error is returned if the number of label values is not the same as the
+ // number of variable labels in Desc (minus any curried labels).
+@@ -322,6 +385,7 @@ type metricMap struct {
+ 	metrics   map[uint64][]metricWithLabelValues
+ 	desc      *Desc
+ 	newMetric func(labelValues ...string) Metric
++	ttl       time.Duration // 0 disables TTL; see MetricVecOpts.TTL.
+ }
+ 
+ // Describe implements Collector. It will send exactly one Desc to the provided
+@@ -338,9 +402,18 @@ func (m *metricMap) Collect(ch chan<- Metric) {
+ 		total += len(metrics)
+ 	}
+ 	snapshot := make([]Metric, 0, total)
++	var deadline int64
++	if m.ttl > 0 {
++		deadline = time.Now().Add(-m.ttl).UnixMilli()
++	}
+ 	for _, metrics := range m.metrics {
+ 		for _, metric := range metrics {
+-			snapshot = append(snapshot, metric.metric)
++			if m.ttl > 0 {
++				if tm, ok := metric.metric.(ttlMetric); ok && tm.lastAccessed() < deadline {
++					continue
++				}
++			}
++			snapshot = append(snapshot, unwrapTTLMetric(metric.metric))
+ 		}
+ 	}
+ 	m.mtx.RUnlock()
+@@ -350,6 +423,43 @@ func (m *metricMap) Collect(ch chan<- Metric) {
+ 	}
+ }
+ 
++func (m *metricMap) cleanupExpired() int {
++	if m.ttl <= 0 {
++		return 0
++	}
++	deadline := time.Now().Add(-m.ttl).UnixMilli()
++	m.mtx.Lock()
++	defer m.mtx.Unlock()
++
++	var numDeleted int
++	for h, metrics := range m.metrics {
++		origLen := len(metrics)
++		remaining := slices.DeleteFunc(metrics, func(metric metricWithLabelValues) bool {
++			tm, ok := metric.metric.(ttlMetric)
++			return ok && tm.lastAccessed() < deadline
++		})
++		numDeleted += origLen - len(remaining)
++		if len(remaining) == 0 {
++			delete(m.metrics, h)
++		} else if len(remaining) < origLen {
++			m.metrics[h] = remaining
++		}
++	}
++	return numDeleted
++}
++
++// Refresh a live metric or return false if it has expired.
++// The caller must hold m.mtx for reading or writing.
++func (m *metricMap) keepOrTouch(metric Metric) (Metric, bool) {
++	if m.ttl <= 0 {
++		return metric, true
++	}
++	if tm, ok := metric.(ttlMetric); ok {
++		tm.touch()
++	}
++	return unwrapTTLMetric(metric), true
++}
++
+ // Reset deletes all metrics in this vector.
+ func (m *metricMap) Reset() {
+ 	m.mtx.Lock()
+@@ -368,7 +478,12 @@ func (m *metricMap) deleteByHashWithLabelValues(
+ ) bool {
+ 	m.mtx.Lock()
+ 	defer m.mtx.Unlock()
++	return m.deleteByHashWithLabelValuesLocked(h, lvs, curry)
++}
+ 
++func (m *metricMap) deleteByHashWithLabelValuesLocked(
++	h uint64, lvs []string, curry []curriedLabelValue,
++) bool {
+ 	metrics, ok := m.metrics[h]
+ 	if !ok {
+ 		return false
+@@ -397,7 +512,12 @@ func (m *metricMap) deleteByHashWithLabels(
+ ) bool {
+ 	m.mtx.Lock()
+ 	defer m.mtx.Unlock()
++	return m.deleteByHashWithLabelsLocked(h, labels, curry)
++}
+ 
++func (m *metricMap) deleteByHashWithLabelsLocked(
++	h uint64, labels Labels, curry []curriedLabelValue,
++) bool {
+ 	metrics, ok := m.metrics[h]
+ 	if !ok {
+ 		return false
+@@ -499,6 +619,9 @@ func (m *metricMap) getOrCreateMetricWithLabelValues(
+ ) Metric {
+ 	m.mtx.RLock()
+ 	metric, ok := m.getMetricWithHashAndLabelValues(hash, lvs, curry)
++	if ok {
++		metric, ok = m.keepOrTouch(metric)
++	}
+ 	m.mtx.RUnlock()
+ 	if ok {
+ 		return metric
+@@ -507,12 +630,16 @@ func (m *metricMap) getOrCreateMetricWithLabelValues(
+ 	m.mtx.Lock()
+ 	defer m.mtx.Unlock()
+ 	metric, ok = m.getMetricWithHashAndLabelValues(hash, lvs, curry)
+-	if !ok {
+-		inlinedLVs := inlineLabelValues(lvs, curry)
+-		metric = m.newMetric(inlinedLVs...)
+-		m.metrics[hash] = append(m.metrics[hash], metricWithLabelValues{values: inlinedLVs, metric: metric})
++	if ok {
++		if metric, ok = m.keepOrTouch(metric); ok {
++			return metric
++		}
++		m.deleteByHashWithLabelValuesLocked(hash, lvs, curry)
+ 	}
+-	return metric
++	inlinedLVs := inlineLabelValues(lvs, curry)
++	metric = m.newMetric(inlinedLVs...)
++	m.metrics[hash] = append(m.metrics[hash], metricWithLabelValues{values: inlinedLVs, metric: metric})
++	return unwrapTTLMetric(metric)
+ }
+ 
+ // getOrCreateMetricWithLabels retrieves the metric by hash and label value
+@@ -524,6 +651,9 @@ func (m *metricMap) getOrCreateMetricWithLabels(
+ ) Metric {
+ 	m.mtx.RLock()
+ 	metric, ok := m.getMetricWithHashAndLabels(hash, labels, curry)
++	if ok {
++		metric, ok = m.keepOrTouch(metric)
++	}
+ 	m.mtx.RUnlock()
+ 	if ok {
+ 		return metric
+@@ -532,12 +662,16 @@ func (m *metricMap) getOrCreateMetricWithLabels(
+ 	m.mtx.Lock()
+ 	defer m.mtx.Unlock()
+ 	metric, ok = m.getMetricWithHashAndLabels(hash, labels, curry)
+-	if !ok {
+-		lvs := extractLabelValues(m.desc, labels, curry)
+-		metric = m.newMetric(lvs...)
+-		m.metrics[hash] = append(m.metrics[hash], metricWithLabelValues{values: lvs, metric: metric})
++	if ok {
++		if metric, ok = m.keepOrTouch(metric); ok {
++			return metric
++		}
++		m.deleteByHashWithLabelsLocked(hash, labels, curry)
+ 	}
+-	return metric
++	lvs := extractLabelValues(m.desc, labels, curry)
++	metric = m.newMetric(lvs...)
++	m.metrics[hash] = append(m.metrics[hash], metricWithLabelValues{values: lvs, metric: metric})
++	return unwrapTTLMetric(metric)
+ }
+ 
+ // getMetricWithHashAndLabelValues gets a metric while handling possible

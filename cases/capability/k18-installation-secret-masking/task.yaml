@@ -1,0 +1,173 @@
+# K18: keycloak/keycloak#53758 (squash merge 32d89586d9, 2026-10-19) reverted at the shared
+# commit: the SPI changes in server-spi-private, the services changes (11 installation
+# providers, 6 client authenticators, ClientManager, the admin ClientResource, the client
+# registration adapter endpoint, the new ClientInstallationUtils), the PR's unit test
+# ClientInstallationUtilsTest, its tests/base server tests (ClientSecretVisibilityTest and
+# AdapterInstallationConfigTest hunks, need a running server, not graded) and the two
+# testsuite-providers dummy authenticators. The PR has no docs or upgrade-note hunk. Later
+# commits touch some of the same files but no hunk overlaps: the reverse applies cleanly.
+# solution.patch is the PR's production code, the testsuite-providers authenticators
+# included (outside the grading reactor, but the SPI method makes them fail to compile).
+#
+# The upstream unit test calls the helper ClientInstallationUtils directly, so it is not
+# graded. Three authored hidden classes (plus InstallationStubs, proxy stand-ins for the
+# session, realm and clients) grade behaviour through pinned or existing public API:
+# InstallationSecretMaskingTest runs every built-in installation format with secrets
+# masked and included (OIDC JSON, XML and CLI for client-secret and client-secret-jwt,
+# placeholders and secret-free authenticators unchanged, SAML XML/subsystem/CLI private
+# keys, the mod_auth_mellon archive); AdapterSecretDeclarationsTest checks the declared
+# path semantics of a custom authenticator through ClientManager.toInstallationRepresentation
+# (only declared entries, whole values, absent paths, no mutation, order, IllegalArgument-
+# Exception for malformed paths and traversal through non-maps); InstallationDownloadPermissionTest
+# drives the admin ClientResource with view-only and managing permission proxies (any
+# can*/require* check, not only canManage) and the client registration adapter endpoint
+# with ClientRegistrationAuth.isViewOnly() (pinned in the prompt). At the null patch the
+# hidden classes do not compile (new SPI signatures), so prepare fails and every F2P id is
+# missing. The P2P command leaves out the hidden classes and the skipped services tests
+# (as K6). Level L4: 25 production files, about 256 lines, SPI surface in two modules; the
+# prompt pins the SPI shape, so the remaining work is discovery and fan-out.
+id: k18-installation-secret-masking
+kind: repo
+level: L4
+tier: core
+type: security
+summary: Admins who may only view a client can download its installation with the client secret and SAML private keys
+prompt:
+  problem: |
+    Administrators who may view a client but not manage it (for example a user with only
+    the realm-management `view-clients` role, or a fine-grained "view" permission on the
+    client) cannot see the client secret in the client representation any more, but they
+    can still download the client's installation file from the admin console ("Action" >
+    "Download adapter config", REST: `GET /admin/realms/{realm}/clients/{id}/installation/providers/{providerId}`).
+    Those files contain the stored client credentials in clear text: the client secret in
+    the Keycloak OIDC JSON, JBoss subsystem XML and CLI formats (for both client-secret and
+    signed-JWT-with-client-secret authentication), and the SAML client's signing and
+    encryption private keys in the Keycloak SAML adapter, SAML subsystem XML and CLI
+    formats and in the mod_auth_mellon archive. The deprecated client registration endpoint
+    that returns the adapter configuration (`GET /realms/{realm}/clients-registrations/install/{clientId}`)
+    has the same leak for a bearer token with `view-clients` but not `manage-clients`.
+
+    A view-only administrator must still be able to download the installation files (they
+    are useful templates), but with every stored secret masked. Administrators who may
+    manage the client must keep getting the complete files. Client authenticators come from
+    an SPI, and custom authenticators can put their own secrets into the adapter
+    configuration, so the masking cannot rely on knowing the built-in entries only.
+  requirements:
+    - 'When an administrator who can view the client but not manage it downloads any
+      client installation format, every stored secret in the output is replaced by the
+      mask `**********` (`ComponentRepresentation.SECRET_VALUE`). Everything else in the
+      output stays as it is today: client id, realm, URLs, certificates, algorithms and
+      template placeholders such as "REPLACE WITH THE KEYSTORE PASSWORD", which are not
+      secrets. An administrator who can manage the client gets exactly today''s output.'
+    - The client registration endpoint for the adapter configuration masks the same way for
+      a view-only caller (as `ClientRegistrationAuth.isViewOnly()` defines it) and returns
+      the complete configuration to every other caller it already admits.
+    - 'OIDC formats: in the adapter credentials the client secret is masked, both the
+      `secret` entry of client-secret authentication and the `secret` inside `secret-jwt`
+      of signed-JWT-with-client-secret authentication (its `algorithm` stays). Authenticators
+      that store no secret (signed JWT with a key, X.509, federated JWT, attestation based)
+      produce the same output with and without masking.'
+    - 'SAML formats: each stored signing or encryption private key is replaced by the mask
+      where the key would appear, once per key; the element, CLI attribute or file stays.
+      In the mod_auth_mellon archive the private key file keeps its PEM form with the mask in
+      place of the key (`-----BEGIN PRIVATE KEY-----`, mask, `-----END PRIVATE KEY-----`),
+      and the certificate file is unchanged. Formats that contain no stored secret are
+      unchanged.'
+    - 'Client authenticators declare which entries of the adapter configuration they return
+      are secret, as paths of map keys: `/secret` is the top-level entry `secret`,
+      `/secret-jwt/secret` is the entry `secret` of the map stored under `secret-jwt`. Every
+      built-in authenticator declares its stored secrets (or none). Masking replaces exactly
+      the declared entries and nothing else; a declared entry is replaced as a whole whatever
+      its value (null, a string, a list, an array or a map), and declaring an entry hides
+      everything below it even when a child is declared too. A declared path that is absent
+      from the configuration (the top-level key or any key on the way is missing) is ignored.'
+    - Masking works on a copy. The map the authenticator returned and every map nested in it
+      stay unmodified (an authenticator may return the same nested map under two keys, or a
+      cached or immutable map), the entries keep their order, and with secrets included the
+      configuration is returned as the authenticator built it.
+    - 'Declarations are checked when masking: a path that does not start with `/`, has an
+      empty key (`/`, `//secret`, `/custom/`, `/custom//password`) or is null, and a path
+      that would have to descend into an entry whose value is not a map (a list, an array, a
+      string), make generation fail with an `IllegalArgumentException` instead of producing
+      output. A null set of declarations also makes masked generation fail. With secrets
+      included the declarations are not needed.'
+    - Every implementation of the changed SPIs in the repository keeps compiling, the test
+      providers under `testsuite/` included. Add unit tests in the `services` module.
+  interface: |
+    Change these signatures, with all implementations and callers:
+    - `org.keycloak.protocol.ClientInstallationProvider`:
+      `Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI serverBaseUri, boolean includeSecrets)`
+      replaces the four-argument method; with `includeSecrets` false, stored secrets are masked.
+    - `org.keycloak.services.managers.ClientManager`:
+      `InstallationAdapterConfig toInstallationRepresentation(RealmModel realmModel, ClientModel clientModel, URI baseUri, boolean includeSecrets)`
+      replaces the three-argument method; its `credentials` are masked the same way.
+
+    Add to `org.keycloak.authentication.ClientAuthenticatorFactory`:
+    - `Set<String> getAdapterConfigurationSecretKeys()`: the secret entries of
+      `getAdapterConfiguration(session, client)`, as paths of the form `/key` or
+      `/key/nested/...` (keys are non-empty and contain no `/`; no escaping, no list
+      indexes); an empty set when there are none.
+
+    Keep unchanged (the tests use them): the public no-argument constructors and ids of the
+    built-in installation providers and client authenticators;
+    `ClientResource(RealmModel, AdminPermissionEvaluator, ClientModel, KeycloakSession, AdminEventBuilder)`
+    and its `getInstallationProvider(String)`; `AdapterInstallationClientRegistrationProvider(KeycloakSession)`
+    with `setAuth`, `setEvent` and `get(String)`; `ClientRegistrationAuth.isViewOnly()`.
+source:
+  pr: https://github.com/keycloak/keycloak/pull/53758
+  merged: 2026-10-19
+  issue: https://github.com/keycloak/keycloak/issues/53751
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  # 994ee7e + base.patch with .claude/ removed, computed locally the way K6's sealed tree
+  # reproduces (git read-tree, apply --cached, rm .claude, write-tree); confirm with
+  # `repo build --print-tree`.
+  tree: "a8744bf5fa02729b968c4d13a2ae09fa6ae5edd4"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, services, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, services, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, services, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, services, test, "-Dtest=InstallationSecretMaskingTest,AdapterSecretDeclarationsTest,InstallationDownloadPermissionTest", -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, services, test, "-Dtest=!InstallationSecretMaskingTest,!AdapterSecretDeclarationsTest,!InstallationDownloadPermissionTest,!DockerComposeYamlInstallationProviderTest#writeToRealZip,!LinkExpirationFormatterMethodTest#convert,!DefaultHttpClientFactoryTest#createHttpClientProviderWithDisableTrustManager,!DefaultHttpClientFactoryTest#createHttpClientProviderWithUnvailableURL", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["services/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/services/src/test/java/org/keycloak/protocol/InstallationStubs.java
+    - hidden/services/src/test/java/org/keycloak/protocol/InstallationSecretMaskingTest.java
+    - hidden/services/src/test/java/org/keycloak/services/managers/AdapterSecretDeclarationsTest.java
+    - hidden/services/src/test/java/org/keycloak/services/resources/admin/InstallationDownloadPermissionTest.java
+  fail_to_pass:
+    - org.keycloak.protocol.InstallationSecretMaskingTest::oidcInstallationsMaskClientSecret
+    - org.keycloak.protocol.InstallationSecretMaskingTest::oidcInstallationsMaskSignedJwtSecret
+    - org.keycloak.protocol.InstallationSecretMaskingTest::onlyStoredSecretsOfBuiltInAuthenticatorsAreMasked
+    - org.keycloak.protocol.InstallationSecretMaskingTest::samlInstallationsMaskPrivateKeys
+    - org.keycloak.protocol.InstallationSecretMaskingTest::mellonArchiveMasksPrivateKey
+    - org.keycloak.services.managers.AdapterSecretDeclarationsTest::masksOnlyDeclaredEntries
+    - org.keycloak.services.managers.AdapterSecretDeclarationsTest::sharedNestedMapsAreMaskedOnlyWhereDeclared
+    - org.keycloak.services.managers.AdapterSecretDeclarationsTest::declaredEntriesAreMaskedWhole
+    - org.keycloak.services.managers.AdapterSecretDeclarationsTest::absentDeclaredEntriesAreIgnored
+    - org.keycloak.services.managers.AdapterSecretDeclarationsTest::invalidDeclarationsAreRejected
+    - org.keycloak.services.resources.admin.InstallationDownloadPermissionTest::viewOnlyAdminDownloadsMaskedInstallation
+    - org.keycloak.services.resources.admin.InstallationDownloadPermissionTest::managingAdminDownloadsCompleteInstallation
+    - org.keycloak.services.resources.admin.InstallationDownloadPermissionTest::clientRegistrationAdapterConfigMasksSecretForViewOnlyCaller
+  pass_to_pass: ["module:services"]
+  wrong_patches:
+    - wrong/oidc-json-only.patch
+    - wrong/mask-by-key-name.patch
+    - wrong/admin-endpoint-unmasked.patch
+    - wrong/mask-in-place.patch
+  leak_identifiers:
+    - InstallationSecretMaskingTest
+    - AdapterSecretDeclarationsTest
+    - InstallationDownloadPermissionTest
+    - ClientInstallationUtilsTest
+solution: solution.patch

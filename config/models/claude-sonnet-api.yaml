@@ -9,8 +9,8 @@ agent_models:
   # With an opencode harness: Anthropic's request format instead of the OpenAI-style
   # default (inspect_swe's own default id, which OpenCode's catalog knows).
   opencode: anthropic/claude-sonnet-4-5
-pricing:  # USD per 1M tokens, list price per third-party summaries 2026-10-18; verify on platform.claude.com/pricing
+pricing:  # USD per 1M tokens, Anthropic list price checked 2026-12-01; verify on platform.claude.com/pricing
   input: 2.00
   output: 10.00
-  input_cache_read: 0.20
+  input_cache_read: 0.10
   input_cache_write: 2.50

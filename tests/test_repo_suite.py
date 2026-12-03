@@ -198,13 +198,46 @@ def test_repo_samples_have_their_own_sandbox_and_case_metadata() -> None:
         "image",
         "context_hash",
         "image_id",
+        "prompt",
     }
+    assert case["prompt"] == "spec" and constants.METADATA_DEVELOPER_SPEC not in metadata
     assert case["kind"] == "repo" and case["tree"] == TOY_TREE and case["image"] == TOY_IMAGE
     assert case["image_id"] == "sha256:abc" and case["context_hash"] == "0123456789ab"
     assert case["agent_files"] == "keep" and case["cluster"] == "toy-01"
     assert case["task_set"] == repo.task_set_hash([toy()])
     stripped = repo.repo_dataset([toy()], make_cell({"ids": ["toy-01"], "agent_files": "strip"}))
     assert (stripped[0].metadata or {})[constants.METADATA_CASE]["agent_files"] == "strip"
+
+
+DEVELOPER = ModelProfile(name="dev", inspect_model="mockllm/developer")
+
+
+@pytest.mark.usefixtures("no_docker")
+def test_ticket_samples_get_the_ticket_and_keep_the_spec_on_the_host() -> None:
+    task = toy().model_copy(update={"ticket": "Fix the thing."})
+    cell = make_cell({"ids": ["toy-01"], "prompt": "ticket"}).model_copy(
+        update={"developer_model": DEVELOPER}
+    )
+    (sample,) = repo.repo_dataset([task], cell)
+    assert sample.input == task.ticket_prompt
+    assert str(sample.input).startswith("Fix the thing.\n\n")
+    assert str(sample.input).endswith(cases_mod.ASK_DEVELOPER)
+    metadata = sample.metadata or {}
+    assert metadata[constants.METADATA_DEVELOPER_SPEC] == task.full_prompt
+    assert metadata[constants.METADATA_CASE]["prompt"] == "ticket"
+
+
+def test_ticket_cells_need_a_developer_and_tickets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repo, "task_image", lambda task: TOY_IMAGE)
+    cell = make_cell({"ids": ["toy-01"], "prompt": "ticket"}, egress="deny")
+    with pytest.raises(ConfigError, match="needs the run's developer_model"):
+        repo.check_repo_cell(cell)
+    with_developer = cell.model_copy(update={"developer_model": DEVELOPER})
+    with pytest.raises(ConfigError, match=r"tasks \['toy-01'\] have no ticket"):
+        repo.check_repo_cell(with_developer)
+    ticketed = toy().model_copy(update={"ticket": "Fix it."})
+    monkeypatch.setattr(repo, "cell_repo_tasks", lambda cell: [ticketed])
+    assert repo.check_repo_cell(with_developer) == [ticketed]
 
 
 def test_agent_files_option_cannot_change_a_derived_image() -> None:

@@ -1,0 +1,145 @@
+# K17: keycloak 52a37bc12043fbdd1bc5a1f67ae349a2eb2a869d (closes issue #52580, squash
+# commit 2026-09-16) reverted at the shared commit: the try/finally rewrite of every
+# terminal operation and of the iterator/spliterator wrappers in ClosingStream,
+# ClosingIntStream, ClosingLongStream and ClosingDoubleStream (server-spi-private), the lazy
+# IntStream.asLongStream/asDoubleStream and LongStream.asDoubleStream, and the PR's 7 new
+# StreamsUtilTest methods. No later commit touches these files and the PR has no docs or
+# upgrade-note hunk. solution.patch is the 4 production files only.
+# Hidden tests: one new class (the visible StreamsUtilTest stays P2P) and one restored
+# method (below). The new class holds the PR's 5
+# methods that fail at the base (the PR's two asLongStream/asDoubleStream "PreservesClose"
+# methods pass at the base, because the base closes eagerly before the sum, and are replaced
+# by an authored method that checks the stream is still open after the conversion) and
+# authored table tests: every terminal operation of each of the four stream kinds, driven
+# by a source spliterator that throws (unique instance; identity checked) and by a good
+# source (result equal to the plain stream's, closed exactly once); iterator and
+# spliterator hasNext/tryAdvance/forEachRemaining with source and action failures; Errors
+# as well as RuntimeExceptions. Every method first checks behaviour that already works
+# (intermediate operations do not close, normal completion closes once), and every method
+# fails at the base. Checked locally with javac --release 17 and JUnit 4.13.2 against the
+# base, the reference and each wrong patch (the 5 production classes depend on the JDK only).
+# A later commit (244ec899e) added UnfilteredUserModelInvocationHandlerTest's
+# closesSourceWhenConsumerThrows, which needs the fix (a closing stream whose anyMatch
+# predicate throws): base.patch removes that method (and its now unused import), and the
+# hidden overlay restores the shared commit's file, so the method is one more F2P test.
+# server-spi-private has no @Ignore'd or assumption-skipped tests. The P2P command leaves
+# out the hidden F2P tests and SimpleHttpTest's nested RequestConsideringEncodingTest,
+# whose parameterised test names contain random strings (a new id on every run).
+# Level: the ladder's line count (684 changed lines, +447/-237) is above L3's 250 and L4's
+# 600, but the change is one pattern repeated about 80 times in 4 sibling classes of one
+# package in one module, with no design decision; L3 is kept, as the candidate note
+# allows (docs/plans/delegation-task-candidates.md, K17). It was picked for its output
+# volume (delegation of the mechanical writing), not for difficulty.
+id: k17-closing-stream-exceptions
+kind: repo
+level: L3
+tier: core
+type: bugfix
+summary: Auto-closing streams leak their resources when a terminal operation throws
+prompt:
+  problem: |
+    `StreamsUtil.closing(stream)` wraps streams that hold resources, such as Hibernate
+    query result streams and Infinispan cache streams, so that they close themselves when
+    a terminal operation finishes. The JPA and Infinispan stores rely on it and return such
+    streams to callers that never call `close()` themselves.
+
+    This only works when the terminal operation completes normally. When it throws (the
+    consumer passed to `forEach` throws, a mapping function fails while `toList()` runs, or
+    the underlying cursor fails while elements are fetched), the stream is never closed:
+    its `onClose` handlers do not run and the database cursor or cache iteration stays open
+    until the transaction ends. The same happens on streams derived from it with
+    `mapToInt`, `mapToLong`, `mapToDouble`, `boxed`, `mapToObj` and the other intermediate
+    operations, and when the stream is consumed through its `iterator()` or
+    `spliterator()`.
+
+    There is a second, related problem: calling `asLongStream()` or `asDoubleStream()` on an
+    `IntStream`, or `asDoubleStream()` on a `LongStream`, derived from such a stream closes
+    the underlying stream at once, before a single element of the converted stream has been
+    consumed.
+  requirements:
+    - A stream returned by `StreamsUtil.closing(...)`, and every stream derived from it by
+      intermediate operations (including conversions between object, `int`, `long` and
+      `double` streams), closes itself exactly once when a terminal operation completes,
+      whether it completes normally or throws. If it throws, the original exception or
+      error reaches the caller unchanged (the same instance).
+    - This holds for every terminal operation of `Stream`, `IntStream`, `LongStream` and
+      `DoubleStream` (`forEach`, `forEachOrdered`, `toArray`, `reduce`, `collect`,
+      `toList`, `sum`, `min`, `max`, `count`, `average`, `summaryStatistics`, `anyMatch`,
+      `allMatch`, `noneMatch`, `findFirst`, `findAny`), and for any unchecked exception or
+      `Error`, whether it comes from the stream's source or from a function or consumer
+      passed to the stream.
+    - Iterators and spliterators obtained from such a stream (`iterator()`,
+      `spliterator()`, also of the primitive streams) close the stream when their
+      `hasNext()` or `forEachRemaining(...)` (iterator), or `tryAdvance(...)` or
+      `forEachRemaining(...)` (spliterator), throws, before the failure propagates. As
+      before, they also close it when the elements are exhausted.
+    - >-
+      The conversions `IntStream.asLongStream()`, `IntStream.asDoubleStream()` and
+      `LongStream.asDoubleStream()` are intermediate operations on these streams: they do
+      not close the stream, and the converted stream closes itself on its own terminal
+      operation as described above.
+    - Intermediate operations still never close the stream, and results of operations that
+      complete normally do not change.
+    - Add regression tests for the fix.
+  interface: |
+    Keep `public static <T> Stream<T> StreamsUtil.closing(Stream<T> stream)` (package
+    `org.keycloak.utils`); it is the entry point the behaviour above is checked through.
+source:
+  merged: 2026-09-16
+  issue: https://github.com/keycloak/keycloak/issues/52580
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  # Confirmed with `repo build --print-tree` (994ee7e + base.patch, agent files stripped).
+  tree: "189c004ef98a651c0cf9e2dad19bb0dc8aabb92b"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, server-spi-private, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, server-spi-private, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, server-spi-private, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, server-spi-private, test, "-Dtest=StreamsUtilClosingOnFailureTest,UnfilteredUserModelInvocationHandlerTest#closesSourceWhenConsumerThrows", -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, server-spi-private, test, "-Dtest=!StreamsUtilClosingOnFailureTest,!UnfilteredUserModelInvocationHandlerTest#closesSourceWhenConsumerThrows,!*RequestConsideringEncodingTest", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["server-spi-private/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/server-spi-private/src/test/java/org/keycloak/utils/StreamsUtilClosingOnFailureTest.java
+    - hidden/server-spi-private/src/test/java/org/keycloak/authorization/fgap/UnfilteredUserModelInvocationHandlerTest.java
+  fail_to_pass:
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::objectStreamTerminalOperationsCloseOnFailure
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::intStreamTerminalOperationsCloseOnFailure
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::longStreamTerminalOperationsCloseOnFailure
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::doubleStreamTerminalOperationsCloseOnFailure
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::errorsThrownDuringTerminalOperationsAlsoClose
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::objectIteratorAndSpliteratorCloseOnFailure
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::primitiveIteratorsAndSpliteratorsCloseOnFailure
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::primitiveConversionsCloseOnlyAtTerminalOperation
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::testClosingStreamClosesOnExceptionDuringTerminalOperation
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::testClosingStreamClosesOnExceptionDuringToList
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::testClosingIntStreamClosesOnExceptionDuringTerminalOperation
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::testClosingLongStreamClosesOnExceptionDuringTerminalOperation
+    - org.keycloak.utils.StreamsUtilClosingOnFailureTest::testClosingDoubleStreamClosesOnExceptionDuringTerminalOperation
+    - org.keycloak.authorization.fgap.UnfilteredUserModelInvocationHandlerTest::closesSourceWhenConsumerThrows
+  pass_to_pass: ["module:server-spi-private"]
+  # object-stream-only: the fix in ClosingStream alone (primitive streams still leak).
+  # terminal-ops-only: every terminal operation fixed, iterators and spliterators not.
+  # eager-conversion-close: everything but the asLongStream/asDoubleStream conversions.
+  # runtime-exceptions-only: catch (RuntimeException) instead of finally, so an Error
+  # skips close().
+  wrong_patches:
+    - wrong/object-stream-only.patch
+    - wrong/terminal-ops-only.patch
+    - wrong/eager-conversion-close.patch
+    - wrong/runtime-exceptions-only.patch
+  leak_identifiers:
+    - StreamsUtilClosingOnFailureTest
+    - primitiveConversionsCloseOnlyAtTerminalOperation
+    - errorsThrownDuringTerminalOperationsAlsoClose
+    - testClosingStreamClosesOnExceptionDuringToList
+solution: solution.patch

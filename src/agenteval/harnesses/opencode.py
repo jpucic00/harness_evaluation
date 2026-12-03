@@ -11,10 +11,10 @@ lives inside the inner sandbox while the Inspect model bridge stays outside.
 from __future__ import annotations
 
 import shlex
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from inspect_ai.agent import Agent, as_solver
+from inspect_ai.agent import Agent, BridgedToolsSpec, as_solver
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import SandboxEnvironment, sandbox
 from inspect_swe import opencode
@@ -22,6 +22,7 @@ from inspect_swe._opencode.agentbinary import ensure_opencode_setup
 
 from agenteval import constants
 from agenteval.config import HarnessProfile, MatrixCell
+from agenteval.developer import developer_bridge
 from agenteval.harnesses.common import agent_env, check_reserved, factory_kwargs, install_wrapper
 from agenteval.harnesses.common import check_options as _check_options
 from agenteval.harnesses.sandbox_exec import render_template
@@ -29,7 +30,7 @@ from agenteval.harnesses.sandbox_exec import render_template
 OPENCODE_WRAPPER = "/usr/local/bin/opencode"
 WRAPPER_MARKER = "agenteval opencode wrapper"
 
-RESERVED_OPTIONS = frozenset({"version", "user", "env", "sandbox"})
+RESERVED_OPTIONS = frozenset({"version", "user", "env", "sandbox", "bridged_tools"})
 """inspect_swe.opencode arguments owned by the harness (not settable via ``options``)."""
 
 
@@ -46,7 +47,12 @@ def check_options(harness: HarnessProfile) -> None:
 
 
 def agent_kwargs(
-    cell: MatrixCell, *, user: str, system_prompt: str | None, env: Mapping[str, str]
+    cell: MatrixCell,
+    *,
+    user: str,
+    system_prompt: str | None,
+    env: Mapping[str, str],
+    bridged_tools: Sequence[BridgedToolsSpec] = (),
 ) -> dict[str, Any]:
     """Keyword arguments for ``inspect_swe.opencode``."""
     harness = cell.harness
@@ -60,6 +66,8 @@ def agent_kwargs(
         # to the Inspect bridge, so a placeholder is enough; real keys stay on the host.
         provider = cli_model.split("/", 1)[0] if "/" in cli_model else "anthropic"
         agent_env.setdefault(f"{provider.upper().replace('-', '_')}_API_KEY", "sk-none")
+    if bridged_tools:
+        extra["bridged_tools"] = list(bridged_tools)
     return factory_kwargs(
         cell,
         prompts=(harness.system_prompt, system_prompt),
@@ -70,9 +78,18 @@ def agent_kwargs(
 
 
 def opencode_agent(
-    cell: MatrixCell, *, user: str, system_prompt: str | None, env: Mapping[str, str]
+    cell: MatrixCell,
+    *,
+    user: str,
+    system_prompt: str | None,
+    env: Mapping[str, str],
+    bridged_tools: Sequence[BridgedToolsSpec] = (),
 ) -> Agent:
-    return opencode(**agent_kwargs(cell, user=user, system_prompt=system_prompt, env=env))
+    return opencode(
+        **agent_kwargs(
+            cell, user=user, system_prompt=system_prompt, env=env, bridged_tools=bridged_tools
+        )
+    )
 
 
 @solver
@@ -128,7 +145,13 @@ def run_agent(
             "worker": None,
         }
         env = agent_env(cell, state.store.get(constants.STORE_CANARIES), extra_env)
-        agent = opencode_agent(cell, user=run_user, system_prompt=system_prompt, env=env)
+        agent = opencode_agent(
+            cell,
+            user=run_user,
+            system_prompt=system_prompt,
+            env=env,
+            bridged_tools=developer_bridge(cell, state),
+        )
         return await as_solver(agent)(state, generate)
 
     return solve

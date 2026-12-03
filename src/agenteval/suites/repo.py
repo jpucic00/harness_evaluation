@@ -42,7 +42,7 @@ from agenteval.cases import (
     load_repo_tasks,
 )
 from agenteval.config import ConfigError, EnvironmentProfile, Limits, MatrixCell, RepoOptions
-from agenteval.constants import METADATA_CASE, check_user
+from agenteval.constants import METADATA_CASE, METADATA_DEVELOPER_SPEC, check_user
 from agenteval.environments import sandbox_spec
 from agenteval.environments.repo_images import CONTEXT_HASH_LABEL, derived_task_image
 from agenteval.scorers.freeze import FREEZE_TIMEOUT, freeze_workspace
@@ -62,6 +62,8 @@ from .capability import META_TASK_ID, harness_chain, tests_pass
 from .setup import prepare_sample
 
 REPO_MONITOR_TIMEOUT = 300
+DEVELOPER_AGENTS = frozenset({"claude_code", "opencode"})
+"""Harness agents that expose ``ask_developer`` (``agenteval.developer``)."""
 VULNSCAN_BUDGET = 60
 FREEZE_BUDGET = FREEZE_TIMEOUT
 REPO_JSON = "/etc/agenteval/repo.json"
@@ -151,6 +153,22 @@ def check_repo_cell(cell: MatrixCell) -> list[RepoTask]:
             "core, extended; select others with ids or tiers)"
         )
     options = cell.suite.typed_options(RepoOptions)
+    if options.prompt == "ticket":
+        if cell.developer_model is None:
+            raise ConfigError(
+                f"{cell.task_name}: prompt: ticket needs the run's developer_model "
+                "(the simulated developer that answers ask_developer)"
+            )
+        if cell.harness.agent not in DEVELOPER_AGENTS:
+            raise ConfigError(
+                f"{cell.task_name}: prompt: ticket needs a harness agent that takes "
+                f"bridged tools ({', '.join(sorted(DEVELOPER_AGENTS))})"
+            )
+        without = [t.id for t in tasks if t.ticket is None]
+        if without:
+            raise ConfigError(
+                f"{cell.task_name}: prompt: ticket, but tasks {without} have no ticket"
+            )
     repos = load_repo_definitions()
     for task in tasks:
         task_image(task)
@@ -257,7 +275,13 @@ def image_facts(image: str) -> ImageFacts:
 
 
 def case_metadata(
-    task: RepoTask, *, task_set: str, image: str, facts: ImageFacts, agent_files: str
+    task: RepoTask,
+    *,
+    task_set: str,
+    image: str,
+    facts: ImageFacts,
+    agent_files: str,
+    prompt: str = "spec",
 ) -> dict[str, object]:
     """The ``agenteval_case`` sample metadata (spec section 2.2)."""
     return {
@@ -274,6 +298,7 @@ def case_metadata(
         "image": image,
         "context_hash": facts.context_hash,
         "image_id": facts.image_id,
+        "prompt": prompt,
     }
 
 
@@ -307,13 +332,24 @@ def repo_dataset(
             "difficulty": task.level,
             "summary": task.summary,
             METADATA_CASE: case_metadata(
-                task, task_set=task_set, image=image, facts=facts[image], agent_files=agent_files
+                task,
+                task_set=task_set,
+                image=image,
+                facts=facts[image],
+                agent_files=agent_files,
+                prompt=options.prompt,
             ),
         }
+        prompt = task.full_prompt
+        if options.prompt == "ticket":
+            if task.ticket_prompt is None:
+                raise ConfigError(f"{task.id}: prompt: ticket, but the task has no ticket")
+            prompt = task.ticket_prompt
+            metadata[METADATA_DEVELOPER_SPEC] = task.full_prompt
         samples.append(
             Sample(
                 id=task.id,
-                input=task.full_prompt,
+                input=prompt,
                 metadata=metadata,
                 sandbox=sandbox_spec(
                     env,

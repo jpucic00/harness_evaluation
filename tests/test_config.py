@@ -460,7 +460,9 @@ def test_repo_options() -> None:
         "types",
         "agent_files",
         "strict_admission",
+        "prompt",
     }
+    assert defaults.prompt == "spec"
 
 
 def _plan_config(tmp_path: Path, suites: str) -> Path:
@@ -752,6 +754,18 @@ def test_cell_metadata_carries_the_mode() -> None:
     assert cell.metadata()["agenteval"]["mode"] is None
 
 
+def test_developer_model_is_resolved_and_kept_apart_from_agent_models() -> None:
+    profiles = load_profiles(CONFIG)
+    cells = expand_matrix(_pairs_run(developer_model="claude-haiku-api"), profiles)
+    assert {c.developer_model.name for c in cells if c.developer_model} == {"claude-haiku-api"}
+    assert cells[0].metadata()["agenteval"]["developer_model"]["name"] == "claude-haiku-api"
+    assert expand_matrix(_pairs_run(), profiles)[0].developer_model is None
+    with pytest.raises(ConfigError, match="developer model 'mock-worker'.*also serves an agent"):
+        expand_matrix(_pairs_run(developer_model="mock-worker"), profiles)
+    with pytest.raises(ConfigError, match=r"unknown developer model \['nope'\]"):
+        expand_matrix(_pairs_run(developer_model="nope"), profiles)
+
+
 def test_overrides_filter_pairs() -> None:
     run = _pairs_run(
         pairs=[
@@ -884,7 +898,7 @@ def test_wave1_run_files() -> None:
     assert {c.subagent_model.name for c in pilot if c.subagent_model} == {"qwen38-27b"}
     pilot_run = load_run(CONFIG / "runs" / "wave1-pilot.yaml")
     assert pilot_run.retry_attempts == 0 and pilot_run.epochs == 1
-    assert pilot_run.limits.cost_limit == 5.0 and pilot_run.limits.token_limit == 2_000_000
+    assert pilot_run.limits.cost_limit == 5.0 and pilot_run.limits.token_limit == 20_000_000
     for name in ("wave1-qwen-gate-go", "wave1-qwen-gate-keycloak"):
         assert [c.harness.mode for c in cells(name)] == ["S1"]
         assert load_run(CONFIG / "runs" / f"{name}.yaml").epochs == 2

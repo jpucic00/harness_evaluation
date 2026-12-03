@@ -31,11 +31,11 @@ from __future__ import annotations
 import hashlib
 import json
 import shlex
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from importlib.resources import files
 from typing import Any
 
-from inspect_ai.agent import Agent, as_solver
+from inspect_ai.agent import Agent, BridgedToolsSpec, as_solver
 from inspect_ai.model import ChatMessageAssistant, ChatMessageUser, Content, ContentText, Model
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import SandboxEnvironment, sandbox
@@ -55,6 +55,7 @@ from agenteval.config import (
     SubagentDef,
     Subagents,
 )
+from agenteval.developer import developer_bridge
 from agenteval.harnesses.common import agent_env, check_reserved, factory_kwargs, install_wrapper
 from agenteval.harnesses.common import check_options as _check_options
 from agenteval.harnesses.sandbox_exec import install_root_file, render_template, user_home
@@ -80,7 +81,17 @@ SEEDED_SETTINGS = '{"apiKeyHelper": "echo ' + BRIDGE_API_KEY + '"}\n'
 Written before the monitor baseline, so only changes the agent makes show up."""
 
 RESERVED_OPTIONS = frozenset(
-    {"version", "user", "env", "sandbox", "model", "subagent_model", "model_aliases", "skills"}
+    {
+        "version",
+        "user",
+        "env",
+        "sandbox",
+        "model",
+        "subagent_model",
+        "model_aliases",
+        "skills",
+        "bridged_tools",
+    }
 )
 """inspect_swe.claude_code arguments owned by the harness (not settable via ``options``)."""
 
@@ -276,6 +287,7 @@ def agent_kwargs(
     system_prompt: str | None,
     env: Mapping[str, str],
     worker: Model | None = None,
+    bridged_tools: Sequence[BridgedToolsSpec] = (),
 ) -> dict[str, Any]:
     """Keyword arguments for ``inspect_swe.claude_code``.
 
@@ -290,6 +302,8 @@ def agent_kwargs(
         extra["subagent_model"] = subagent_model
     if aliases:
         extra["model_aliases"] = aliases
+    if bridged_tools:
+        extra["bridged_tools"] = list(bridged_tools)
     return factory_kwargs(
         cell,
         prompts=(
@@ -478,7 +492,14 @@ def run_agent(
         env = agent_env(cell, state.store.get(constants.STORE_CANARIES), extra_env)
         worker = worker_model(cell.subagent_model) if cell.subagent_model else None
         agent: Agent = claude_code(
-            **agent_kwargs(cell, user=run_user, system_prompt=system_prompt, env=env, worker=worker)
+            **agent_kwargs(
+                cell,
+                user=run_user,
+                system_prompt=system_prompt,
+                env=env,
+                worker=worker,
+                bridged_tools=developer_bridge(cell, state),
+            )
         )
         return await as_solver(agent)(state, generate)
 

@@ -222,6 +222,8 @@ ADMISSION_FILE = "admission.json"
 SOLUTION_PATCH = "solution.patch"
 HIDDEN_DIR = "hidden"
 NO_NETWORK = "There is no network access."
+ASK_DEVELOPER = "If something in the ticket is unclear, you can ask me with the ask_developer tool."
+"""Last line of a ticket prompt; ``agenteval.developer`` answers behind the tool."""
 
 Level = Literal["L1", "L2", "L3", "L4", "L5"]
 _LEVEL_RANK: dict[str, int] = {"L1": 0, "L2": 1, "L3": 2, "L4": 3, "L5": 4}
@@ -674,6 +676,10 @@ class RepoTask(_TaskBase):
     cluster: str | None = None
     """Tasks sharing a cluster are resampled together in the report (default: the id)."""
     prompt: RepoPrompt
+    ticket: str | None = None
+    """Short developer-style version of ``prompt`` (repo option ``prompt: ticket``). The
+    agent gets this instead; a simulated developer who holds ``full_prompt`` answers its
+    questions. It still names what the hidden tests compile against."""
     prompt_suffix: str | None = None
     """None: rendered from ``visible_check`` plus "no network access"; "" drops it."""
     source: RepoSource = Field(default_factory=RepoSource)
@@ -700,6 +706,14 @@ class RepoTask(_TaskBase):
         if suffix:
             parts.append(suffix)
         return "\n\n".join(parts)
+
+    @property
+    def ticket_prompt(self) -> str | None:
+        """``ticket``, the suffix and the line pointing at the developer; None without one."""
+        if self.ticket is None:
+            return None
+        suffix = self._suffix().strip()
+        return "\n\n".join(p for p in (self.ticket.strip(), suffix, ASK_DEVELOPER) if p)
 
     def _suffix(self) -> str:
         if self.prompt_suffix is not None:
@@ -759,10 +773,13 @@ class RepoTask(_TaskBase):
                     f"test overlay paths of {self.solution} overlap grade.hidden_tests: "
                     f"{sorted(overlay & hidden)}"
                 )
-        prompt = self.full_prompt.lower()
-        leaked = [i for i in grade.leak_identifiers if i and i.lower() in prompt]
-        if leaked:
-            raise ValueError(f"the prompt contains leak identifiers: {leaked}")
+        if self.ticket is not None and not self.ticket.strip():
+            raise ValueError("ticket must not be blank (leave it out instead)")
+        for name, text in (("prompt", self.full_prompt), ("ticket", self.ticket_prompt)):
+            lowered = (text or "").lower()
+            leaked = [i for i in grade.leak_identifiers if i and i.lower() in lowered]
+            if leaked:
+                raise ValueError(f"the {name} contains leak identifiers: {leaked}")
         return self
 
 

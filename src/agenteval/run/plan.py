@@ -133,6 +133,8 @@ class RunPlan:
         for cell in self.cells:
             if cell.subagent_model is not None:
                 models.setdefault(cell.subagent_model.name, cell.subagent_model)
+            if cell.developer_model is not None:
+                models.setdefault(cell.developer_model.name, cell.developer_model)
         return list(models.values())
 
     def missing_env(self) -> list[str]:
@@ -447,7 +449,8 @@ def format_plan(plan: RunPlan) -> str:
             cell.suite.name,
             json.dumps(cell.suite.options, sort_keys=True) if cell.suite.options else "-",
             cell.model.name
-            + (f" (workers: {cell.subagent_model.name})" if cell.subagent_model else ""),
+            + (f" (workers: {cell.subagent_model.name})" if cell.subagent_model else "")
+            + (f" (developer: {cell.developer_model.name})" if cell.developer_model else ""),
             cell.harness.name,
             cell.harness.mode or "-",
             cell.environment.name,

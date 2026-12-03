@@ -1,0 +1,167 @@
+# K19: keycloak 3fa34da4c9 (closes keycloak/keycloak#39047, 2026-11-17) reverted at the
+# shared commit: removal of the deprecated cross-datacenter notification API
+# (ClusterProvider.DCNotify and the notify overloads taking it,
+# AuthenticationSessionProvider.updateNonlocalSessionAuthNotes) and of the internals that
+# only served it (the auth-note update cluster event, its listener and schema entry, the
+# site fields and SiteFilter enum of WrapperClusterEvent, SessionClusterEvent.siteId).
+# 14 production files in server-spi, server-spi-private and model/infinispan, 381 lines.
+#
+# base.patch is the whole upstream change reversed, with one hand merge: 949213836
+# (ClockSkewTimestampSample) touched KeycloakModelSchema.java next to the reverted lines.
+# It also removes the 27.0.0 upgrade note of the change (it describes the fix) and the
+# Marshalling class Javadoc lines the PR added ("keep the ID constant of a removed type,
+# reserve removed fields with @ProtoReserved"), and restores the testsuite/model
+# CacheExpirationTest that used the removed event (not built by grading).
+# solution.patch is the upstream production code minus that Javadoc hint (the per-constant
+# "type removed" comments stay); no docs, no testsuite change.
+#
+# There is no upstream unit test. The hidden test is one authored class in model/infinispan
+# (its test classpath has server-spi and server-spi-private): reflection on the removed
+# API (DCNotify, 4-argument notify, updateNonlocalSessionAuthNotes on the SPI and both
+# auth-session providers, the removed classes), the remaining notify methods abstract, the
+# generated ProtoStream schema (KeycloakModelSchema.INSTANCE.getProtoFile(), parsed with
+# KeycloakModelSchema.parseProtoSchema for fields and as text for `reserved`, which
+# protostream emits per message, superclass reservations included, ranges as "3 to 4"):
+# WrapperClusterEvent keeps fields 1, 2, 5 and reserves 3, 4 and senderSite, siteFilter;
+# every session cluster event drops field 4 and reserves 4 and siteId next to
+# resendingEvent; no type uses @TypeId 65544 or 65574 while Marshalling keeps both
+# constants with their values. Guards folded into the F2P methods (they pass at the base):
+# two InfinispanClusterProviders on one local cache deliver to every node except an
+# ignoring sender, batches in order, also for wrapper events round-tripped through the
+# user marshaller and replayed into the cache; DatabaseAwareClusterProvider forwards to its
+# delegate and persists every single/batch notification (a proxy Marshaller captures the
+# wrapped event and aborts before the database); a RealmRemovedSessionEvent round trip
+# keeps realm, event key and node. The test never calls WrapperClusterEvent.wrap or
+# rejectEvent and builds NodeInfo by record component name, so no internal signature is
+# pinned and an agent that also drops NodeInfo.siteName still compiles. The cache manager
+# registers only KeycloakModelSchema.INSTANCE (Marshalling.configure would also load the
+# module's TestModelV1/V2 test schemas, which define the same keycloak.test messages).
+#
+# The base build's local proto.lock check (offline) may itself reject removed fields that
+# are not reserved; either way such a patch fails. P2P is model/infinispan without the
+# hidden class and K1's skipped tests (class-level @Ignore ConcurrencyVersioningTest,
+# @Ignore'd JdbcPing2Test#testConcurrentStartupMultipleTimes). prepare builds services too
+# (-am, 18 projects), the compile gate for every ClusterProvider caller.
+# Level L4 (ladder 3.2): 14 files over 3 modules and an SPI surface, a compatibility design
+# point (reserve, do not delete, never reuse type IDs). Ungraded: the upgrade note and the
+# testsuite/model reference the prompt asks for, RemoteInfinispanNotificationManager (needs
+# a remote cache; compile only).
+id: k19-cluster-dcnotify-removal
+kind: repo
+level: L4
+tier: core
+type: removal
+summary: Remove the deprecated cross-datacenter ClusterProvider notification API without breaking the wire format
+prompt:
+  problem: |
+    Keycloak 27 removes the APIs that were deprecated for removal when the
+    `cache-embedded-remote-store` feature was removed in 26.3. One of them is still in
+    the code base: the cross-datacenter notification API of the cluster SPI. `ClusterProvider`
+    still has the `DCNotify` enum and the `notify` overloads that take it, and
+    `AuthenticationSessionProvider` still has `updateNonlocalSessionAuthNotes`, which asks
+    the other sites to update the auth notes of an authentication session. Apart from the
+    providers that implement them, nothing in Keycloak uses these any more; every caller
+    already uses the `notify` methods without a `DCNotify` argument, which notify all sites.
+
+    The deprecated API is only the visible part. The Infinispan model still carries the
+    machinery that existed only for it: site information and site filtering in the event
+    that wraps cluster notifications, a site id on session cluster events, and a cluster
+    event plus listener that apply auth-note updates sent from another site.
+
+    These cluster messages are marshalled with ProtoStream. They travel between nodes, and
+    between clusters through the database, and during a rolling upgrade nodes of the old
+    and the new version exchange them. A removal that changes the wire format carelessly
+    would break mixed-version clusters.
+  requirements:
+    - >-
+      Remove `ClusterProvider.DCNotify` and the two `notify` overloads that take a
+      `DCNotify`. `ClusterProvider` keeps exactly two `notify` methods,
+      `notify(String taskKey, ClusterEvent event, boolean ignoreSender)` and
+      `notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender)`.
+      Both become abstract interface methods (no default implementations) that notify all
+      nodes in all sites, and every `ClusterProvider` implementation in the code base
+      implements both itself, without site-specific variants.
+    - >-
+      Remove `updateNonlocalSessionAuthNotes` from `AuthenticationSessionProvider` and from
+      every implementation, together with everything that only served it: the cluster event
+      class that carried the auth-note updates, the listener that applied them, and the
+      event's registration in the ProtoStream schema.
+    - >-
+      The event that wraps cluster notifications no longer records the sender's site and no
+      longer filters by site. Remove its site fields and the site filter type, also from
+      the generated ProtoStream schema. Session cluster events no longer record a site id.
+    - >-
+      Keep the wire format compatible. In the generated ProtoStream schema, reserve both the
+      number and the name of every field you remove from a message (session cluster events
+      keep what they already reserve), and keep the numbers of the remaining fields. The
+      type IDs of the removed ProtoStream types must never be reused: keep their constants
+      in `org.keycloak.marshalling.Marshalling` with their current names and values, mark
+      them as removed, and make sure no remaining type uses them.
+    - >-
+      Notification behaviour does not change. Listeners on every node receive a
+      notification, except the sending node itself when `ignoreSender` is true; a batch
+      is delivered in order; the database-aware cluster provider still forwards every
+      notification (single or batch) to its delegate and persists it for the other
+      clusters; wrapped events still marshal and unmarshal, so events replayed from the
+      database reach the same nodes as before.
+    - >-
+      Update the remaining references in the code base, tests included (also the model
+      testsuite), and add an entry for the removal to the 27.0.0 upgrade notes
+      (`docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc`).
+  interface: |
+    Keep these unchanged; tests use them:
+    - `InfinispanClusterProvider(int, NodeInfo, Cache<String, Object>, ExecutorService, long)`
+      and its public inner listener class `CacheEntryListener`;
+      `DatabaseAwareClusterProvider(ClusterProvider, KeycloakSession, NodeInfo, Marshaller, Duration)`
+      (both in `org.keycloak.cluster.infinispan`);
+    - `WrapperClusterEvent.getEventKey()` and `getDelegateEvents()`;
+    - `SessionClusterEvent.createEvent(Class<T>, String, KeycloakSession, String)` and the
+      getters `getRealmId()`, `getEventKey()`, `getNodeId()`;
+    - the `nodeName` and `clusterName` components of the `NodeInfo` record;
+    - `KeycloakModelSchema.INSTANCE`, `KeycloakModelSchema.parseProtoSchema(String)` and
+      `KeycloakModelSchema.findEntity(FileDescriptor, String)`.
+source:
+  pr: https://github.com/keycloak/keycloak/commit/3fa34da4c9ab7d3438e22f9469396b9c98f5682d
+  merged: 2026-11-17
+  issue: https://github.com/keycloak/keycloak/issues/39047
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  # The sealed tree printed by `agenteval repo build keycloak --task ... --print-tree`.
+  tree: "c40cff14691aa52022e2ed5657ac28d387b7635e"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, model/infinispan, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, model/infinispan, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, model/infinispan, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, model/infinispan, test, -Dtest=ClusterSiteNotificationRemovalTest, -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, model/infinispan, test, "-Dtest=!ClusterSiteNotificationRemovalTest,!ConcurrencyVersioningTest,!JdbcPing2Test#testConcurrentStartupMultipleTimes", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["model/infinispan/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/model/infinispan/src/test/java/org/keycloak/cluster/infinispan/ClusterSiteNotificationRemovalTest.java
+  fail_to_pass:
+    - org.keycloak.cluster.infinispan.ClusterSiteNotificationRemovalTest::notifyApiHasOnlyAllSiteVariants
+    - org.keycloak.cluster.infinispan.ClusterSiteNotificationRemovalTest::authNoteUpdateForRemoteSessionsIsRemoved
+    - org.keycloak.cluster.infinispan.ClusterSiteNotificationRemovalTest::wrapperEventDropsSiteFieldsAndStillDelivers
+    - org.keycloak.cluster.infinispan.ClusterSiteNotificationRemovalTest::sessionEventsDropSiteIdAndKeepWireCompatibility
+    - org.keycloak.cluster.infinispan.ClusterSiteNotificationRemovalTest::removedTypeIdsStayTaken
+  pass_to_pass: ["module:model/infinispan"]
+  wrong_patches:
+    - wrong/spi-only.patch
+    - wrong/unreserved-site-fields.patch
+    - wrong/dropped-type-id-constants.patch
+    - wrong/default-batch-notify.patch
+  leak_identifiers:
+    - ClusterSiteNotificationRemovalTest
+    - notifyApiHasOnlyAllSiteVariants
+    - wrapperEventDropsSiteFieldsAndStillDelivers
+    - sessionEventsDropSiteIdAndKeepWireCompatibility
+solution: solution.patch

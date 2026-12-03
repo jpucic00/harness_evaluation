@@ -1,0 +1,235 @@
+# G10: prometheus/client_golang#1989 (merge 315e020, 2026-10-29) reverted at the shared
+# commit: the opt-in TTL for Vec children (ttl.go, the vec.go metricMap TTL path,
+# MetricVecOpts/V2.NewMetricVec, the TTL field and child decorators of the four V2
+# vector constructors, Registry cleanup in Gather and Registry.CleanupExpired), the PR's
+# new ttl_test.go and its new tests at the end of vec_test.go. The reverse applies cleanly
+# at 646f00f. No CHANGELOG entry upstream. Not reverted: the PR's switch of existing
+# vec_test.go literals to keyed fields (GaugeVecOpts{GaugeOpts: ...}). Unkeyed literals
+# stop compiling once a TTL field is added, and the visible tests keep their pristine
+# content during grading, so the base keeps the keyed form (it compiles both ways).
+#
+# Hidden tests, both run with -race, every test deterministic under testing/synctest:
+# - hidden/prometheus/ttl_test.go (external package, public API only): upstream
+#   ttl_test.go without the two benchmarks and TestTTLRegistryCleanupAllocations (it
+#   asserts zero allocations); authored addition: gauge Set in the mutator list.
+# - hidden/prometheus/vec_ttl_test.go (package prometheus): the PR's vec_test.go tests,
+#   adapted. TestRegistryGather* renamed to TestTTLRegistryGather* (one -run prefix).
+#   Dropped: TestTTLWrapsChildren (pins the decorator types). Replaced:
+#   TestMetricVecOptsTTLZeroAndNegative (read metricMap.ttl and
+#   Registry.expiredCleanersByID) by the authored behavioural
+#   TestTTLZeroAndNegativeDisableExpiration; TestTTLZeroHasNoWrapper by
+#   TestTTLZeroKeepsPlainChildren (TTL <= 0 children stay *counter, *gauge, *histogram,
+#   without the PR's type). TestTTLWithCollisions keeps its behaviour but no longer
+#   inspects the bucket slices (assumed in-place slices.DeleteFunc compaction) or the
+#   map length. The internal file still uses base internals that exist at the base
+#   (hashAdd, selfCollector, populateMetric, the concrete child types).
+# Both files use the new API, so at the base the package's test binary does not compile
+# and every hidden test is missing: all are fail-to-pass. TestTTLZeroKeepsPlainChildren
+# and TestTTLZeroMeansNoExpiration guard today's TTL-off behaviour and are F2P only
+# through compile coupling plus the new CleanupExpired method.
+#
+# P2P: the prometheus package under -race without the hidden tests (and the two runtime
+# metrics tests every G task skips), plus promhttp, testutil and promauto, which gather
+# through Registry.
+#
+# Wrong patches (each is the reference with one change): cleaners of wrapped collectors
+# and wrapped nested registries are not found; a lookup revives an expired child instead
+# of replacing it; Gather does not clean (only the explicit Registry.CleanupExpired
+# does); Registry.CleanupExpired holds the registry lock while calling cleaners (deadlocks
+# TestTTLCleanupReleasesNestedRegistryLock and the concurrent-registration test, so the
+# F2P command runs into its -timeout of 180 s).
+#
+# Level L5 by the ladder's highest-criterion rule: 7 production files and about 395
+# non-comment lines (561 with docs) meet the L5 bands; lifecycle and lock-discipline
+# design decisions meet L4. One package and the pinned API would argue for L4; kept L5 as
+# the plan's ceiling task (delegation-task-candidates.md, G10).
+id: g10-vec-ttl
+kind: repo
+level: L5
+tier: core
+type: feature
+summary: Metric vectors cannot expire unused children, so stale series and their memory accumulate
+prompt:
+  problem: |
+    Metric vectors in the `prometheus` package (`CounterVec`, `GaugeVec`,
+    `HistogramVec`, `SummaryVec`, and custom vectors built on `MetricVec`) keep every
+    child they ever created until the application removes it with `Delete`,
+    `DeleteLabelValues`, `DeletePartialMatch` or `Reset`. Programs whose label values
+    come and go (pods, tenants, connections, short-lived jobs) have to track and delete
+    stale children themselves. If they do not, the vector's memory and the number of
+    exported series grow without bound, and series that stopped changing long ago are
+    exported forever.
+
+    Add an opt-in, per-vector time-to-live (TTL): a child that has not been used for
+    longer than its vector's TTL stops being exported and is removed, so its memory is
+    reclaimed. Reclaiming happens when a registry is scraped (`Registry.Gather`) or when
+    the application asks for it explicitly; the library must not start a background
+    goroutine or timer for it. This is an accepted change to the stable `prometheus`
+    package: implement it there, not in the `exp/` module that the repository's
+    contributor notes suggest for experiments.
+  requirements:
+    - "Configuration: `CounterVecOpts`, `GaugeVecOpts`, `HistogramVecOpts` and
+      `SummaryVecOpts` (used by the `V2` constructors) and the new `MetricVecOpts` (used
+      by the new `V2.NewMetricVec`) get a `TTL` field (see Interface). A TTL of zero or
+      less disables expiration and is the default. `NewMetricVec(desc, newMetric)` and the
+      V1 constructors (`NewCounterVec`, ...) create vectors without a TTL."
+    - "Without a TTL, vectors behave exactly as today and add no per-child cost: lookups
+      return the same metric objects the vector creates today (nothing wrapped around
+      them), `Collect` is unchanged, and `CleanupExpired` returns 0 and removes nothing,
+      however much time has passed."
+    - "What counts as use: looking a child up with `GetMetricWith`,
+      `GetMetricWithLabelValues`, `With` or `WithLabelValues` (also through a curried
+      vector) refreshes its TTL. For the four built-in vector types, updating a child
+      through a reference the caller kept refreshes it too: `Inc`, `Add` and
+      `AddWithExemplar` on counters; `Set`, `Inc`, `Dec`, `Add`, `Sub` and
+      `SetToCurrentTime` on gauges; `Observe` and `ObserveWithExemplar` on histograms;
+      `Observe` on summaries. For a custom `MetricVec`, only lookups refresh the TTL:
+      updates through a kept reference to a custom metric do not."
+    - "A child is expired when it has not been used for longer than the TTL. `Collect`
+      never sends an expired child, even before it is removed. `CleanupExpired` on a
+      vector (on `MetricVec`, and so on the four built-in vector types) removes the
+      vector's expired children and returns how many it removed."
+    - "Looking up an expired child that has not been removed yet does not revive it: the
+      expired child is dropped, and a new child in its initial state is created and
+      returned (a counter at 0 with a new created timestamp, an empty histogram). The
+      dropped child is not counted by a later cleanup. A live child is never replaced,
+      also when the hashes of different label values collide."
+    - "Updating a kept reference to a built-in child that has expired but has not been
+      removed or replaced yet refreshes it: it keeps its state, is exported again, and
+      lookups return it."
+    - "Once a child has been removed (by cleanup, `Delete`, `Reset`, ...) or replaced, a
+      reference the caller kept still works, but its updates are no longer exported, even
+      after a new child with the same label values is created. Update the doc comments
+      about kept references accordingly."
+    - "Children of TTL vectors keep the behaviour and optional interfaces they have
+      today: counter children implement `ExemplarAdder`, histogram children
+      `ExemplarObserver`, and what they write (values, exemplars, created timestamps) is
+      unchanged. For a custom `MetricVec` with a TTL, lookups return exactly the metric
+      object `NewMetric` returned (same concrete type and identity), and `Collect` sends
+      that same object."
+    - "Concurrency: lookups, updates, `Collect` and `CleanupExpired` on a vector are safe
+      to run concurrently. Concurrent lookups of the same label values that race with a
+      cleanup after the child expired all return the same child, and that child is the
+      one that is exported."
+    - "Registry cleanup: add the `ExpiredCleaner` interface. Before collecting a
+      registered collector, `Registry.Gather` calls its `CleanupExpired` once if the
+      collector implements `ExpiredCleaner` (any collector, not only vectors). This
+      covers collectors registered directly; unchecked collectors (no descriptors), once
+      per registration, as they are collected once per registration; collectors wrapped
+      with `WrapCollectorWith` or `WrapCollectorWithPrefix` or registered through
+      `WrapRegistererWith` or `WrapRegistererWithPrefix`, at any depth; and collectors in
+      nested registries (a `*Registry` registered, possibly wrapped, in another
+      registry), including collectors added to a nested registry after it was itself
+      registered. Vectors with TTL disabled may be skipped."
+    - "A panic in a `CleanupExpired` that `Gather` calls is recovered and reported in
+      `Gather`'s error the same way as a panic in `Collect` (the error includes the panic
+      value), and `Gather` returns."
+    - "`*Registry` implements `ExpiredCleaner`: `Registry.CleanupExpired` calls
+      `CleanupExpired` on the same collectors `Gather` would (including wrapped,
+      unchecked and nested ones) and returns the sum of their results. It does not
+      recover panics: a panic propagates to its caller, so an outer registry's `Gather`
+      reports a panic raised in a nested registry."
+    - "Registration: a collector that `Register` rejects (for example a duplicate) is not
+      cleaned an extra time. `Unregister` stops the cleanup of the collector it removes,
+      also when it is called with an equivalent collector (same descriptors), as
+      `Unregister` already allows, and registering it again resumes it. `Unregister` of
+      an unchecked collector still returns false and changes nothing."
+    - "Locking: neither `Registry.CleanupExpired` nor `Gather` holds the registry's lock
+      while calling a collector's `CleanupExpired`, so that call can register or
+      unregister collectors in the same or a nested registry without deadlocking. A
+      cleanup pass works on the collectors that were registered when it started;
+      collectors registered or unregistered during the pass are picked up by the next
+      pass."
+    - "Document the new type, fields and methods: TTL semantics, what refreshes a child,
+      kept references, and that there is no background cleaner. Keep the rest of the
+      public API unchanged."
+  interface: |
+    In `prometheus` (github.com/prometheus/client_golang/prometheus):
+
+        // ExpiredCleaner is implemented by collectors that can remove expired
+        // metrics. CleanupExpired returns the number of metrics it removed.
+        type ExpiredCleaner interface {
+            CleanupExpired() int
+        }
+
+        type MetricVecOpts struct {
+            Desc      *Desc
+            NewMetric func(lvs ...string) Metric
+            TTL       time.Duration
+        }
+
+        func (v2) NewMetricVec(opts MetricVecOpts) *MetricVec // called as V2.NewMetricVec(...)
+        func (m *MetricVec) CleanupExpired() int
+        func (r *Registry) CleanupExpired() int
+
+    New last field of `CounterVecOpts`, `GaugeVecOpts`, `HistogramVecOpts` and
+    `SummaryVecOpts`:
+
+        TTL time.Duration
+source:
+  pr: https://github.com/prometheus/client_golang/pull/1989
+  merged: 2026-10-29
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "646f00f741df1543c64663066c6c7907e5da23b3"
+repo:
+  name: client_golang
+  tree: "b2cee2d2c8cbdc79d788316274a1b36d49fd5929"
+min_time_limit: 3600
+visible_check:
+  - [go, test, ./prometheus]
+grade:
+  runner: go_json
+  timeout: 900
+  f2p_commands:
+    - [go, test, -json, -count=1, -race, -timeout=180s, -run, "^TestTTL", ./prometheus]
+  p2p_commands:
+    - [go, test, -json, -count=1, -race, -skip, "TestGoCollector_ExposedMetrics|TestExpectedRuntimeMetrics|^TestTTL", ./prometheus]
+    - [go, test, -json, -count=1, ./prometheus/promhttp/..., ./prometheus/testutil/..., ./prometheus/promauto/...]
+  hidden_tests:
+    - hidden/prometheus/ttl_test.go
+    - hidden/prometheus/vec_ttl_test.go
+  fail_to_pass:
+    # hidden/prometheus/ttl_test.go
+    - github.com/prometheus/client_golang/prometheus::TestTTLCustomMetricRetainsInterface
+    - github.com/prometheus/client_golang/prometheus::TestTTLRegistryCleanupRegistration
+    - github.com/prometheus/client_golang/prometheus::TestTTLRegistryCleanupConcurrentRegistration
+    - github.com/prometheus/client_golang/prometheus::TestTTLExpiredLookupResetsState
+    - github.com/prometheus/client_golang/prometheus::TestTTLConcurrentLookupAndCleanup
+    - github.com/prometheus/client_golang/prometheus::TestTTLWrappedRegistryCleanup
+    - github.com/prometheus/client_golang/prometheus::TestTTLRegistryCleanupCount
+    - github.com/prometheus/client_golang/prometheus::TestTTLCleanupReleasesNestedRegistryLock
+    - github.com/prometheus/client_golang/prometheus::TestTTLCleanupPanicDoesNotHangGather
+    - github.com/prometheus/client_golang/prometheus::TestTTLCachedHandleLifetime
+    - github.com/prometheus/client_golang/prometheus::TestTTLWrapperMutatorsAndCurriedVec
+    # hidden/prometheus/vec_ttl_test.go
+    - github.com/prometheus/client_golang/prometheus::TestTTLCounterVec
+    - github.com/prometheus/client_golang/prometheus::TestTTLGaugeVec
+    - github.com/prometheus/client_golang/prometheus::TestTTLHistogramVec
+    - github.com/prometheus/client_golang/prometheus::TestTTLCachedChildKeepsAlive
+    - github.com/prometheus/client_golang/prometheus::TestTTLRefreshPreventsExpiration
+    - github.com/prometheus/client_golang/prometheus::TestTTLZeroAndNegativeDisableExpiration
+    - github.com/prometheus/client_golang/prometheus::TestTTLZeroMeansNoExpiration
+    - github.com/prometheus/client_golang/prometheus::TestTTLWithGetMetricWith
+    - github.com/prometheus/client_golang/prometheus::TestTTLRegistryGatherCleansExpired
+    - github.com/prometheus/client_golang/prometheus::TestTTLZeroKeepsPlainChildren
+    - github.com/prometheus/client_golang/prometheus::TestTTLCustomMetricVecPreservesMetric
+    - github.com/prometheus/client_golang/prometheus::TestTTLOrphanedCachedHandleAfterCleanup
+    - github.com/prometheus/client_golang/prometheus::TestTTLWithCollisions
+    - github.com/prometheus/client_golang/prometheus::TestTTLSummaryVec
+    - github.com/prometheus/client_golang/prometheus::TestTTLRegistryGatherCallsCleanup
+  # P2P selectors see only the p2p_commands' results, and the first one skips ^TestTTL.
+  pass_to_pass:
+    - module:github.com/prometheus/client_golang/prometheus
+  wrong_patches:
+    - wrong/wrapped-collectors-skipped.patch
+    - wrong/lookup-revives-expired.patch
+    - wrong/gather-does-not-clean.patch
+    - wrong/cleanup-holds-registry-lock.patch
+  leak_identifiers:
+    - TestTTLCachedHandleLifetime
+    - TestTTLRegistryCleanupConcurrentRegistration
+    - expiredCleanersByID
+    - unwrapExpiredCleaner
+solution: solution.patch

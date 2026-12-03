@@ -476,6 +476,16 @@
           "description": "Refuse tasks whose ``admission.json`` does not match the image (default: warn).",
           "title": "Strict Admission",
           "type": "boolean"
+        },
+        "prompt": {
+          "default": "spec",
+          "description": "``spec``: the full task prompt. ``ticket``: the task's short developer-style\n``ticket``, with a simulated developer (the run's ``developer_model``, holding the\nfull prompt) answering questions through an ``ask_developer`` tool. Every selected\ntask needs a ``ticket``.",
+          "enum": [
+            "spec",
+            "ticket"
+          ],
+          "title": "Prompt",
+          "type": "string"
         }
       },
       "title": "RepoOptions",
@@ -589,6 +599,19 @@
       "default": null,
       "description": "Model profile that serves the subagents of every harness that has them,\nreplacing each harness's ``subagents.model`` (e.g. a mock model for smoke runs).",
       "title": "Subagent Model"
+    },
+    "developer_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Model profile of the simulated developer that answers ``ask_developer`` questions\n(repo option ``prompt: ticket``). Its inspect model must differ from every agent and\nsubagent model of the run, so its cost stays separate in the report.",
+      "title": "Developer Model"
     },
     "limits": {
       "$ref": "#/$defs/Limits"

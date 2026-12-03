@@ -1,0 +1,646 @@
+diff --git a/server-spi-private/src/main/java/org/keycloak/authentication/ClientAuthenticatorFactory.java b/server-spi-private/src/main/java/org/keycloak/authentication/ClientAuthenticatorFactory.java
+index bdb4740a1..41cc059e4 100644
+--- a/server-spi-private/src/main/java/org/keycloak/authentication/ClientAuthenticatorFactory.java
++++ b/server-spi-private/src/main/java/org/keycloak/authentication/ClientAuthenticatorFactory.java
+@@ -50,11 +50,24 @@ public interface ClientAuthenticatorFactory extends ProviderFactory<ClientAuthen
+     /**
+      * Get configuration, which needs to be used for adapter ( keycloak.json ) of particular client. Some implementations
+      * may return just template and user needs to edit the values according to his environment (For example fill the location of keystore file)
++     * Sensitive entries must be declared by {@link #getAdapterConfigurationSecretKeys()}.
+      *
+      * @return
+      */
+     Map<String, Object> getAdapterConfiguration(KeycloakSession session, ClientModel client);
+ 
++    /**
++     * Declare all sensitive entries in the map returned by {@link #getAdapterConfiguration(KeycloakSession, ClientModel)}.
++     * Paths are slash-separated map keys with a leading slash, for example {@code /secret} or {@code /secret-jwt/secret}.
++     * Keys must be non-empty and cannot contain slashes. No escaping is supported.
++     * Only nested maps can be traversed; array traversal is not supported.
++     * Missing paths are permitted for optional configuration entries. An entry declared sensitive is masked in its
++     * entirety, including when its value is a map or collection. Non-sensitive template placeholders need not be declared.
++     *
++     * @return a non-null set of secret paths, or an empty set if the configuration contains no secrets
++     */
++    Set<String> getAdapterConfigurationSecretKeys();
++
+     /**
+      * Get authentication methods for the specified protocol
+      *
+diff --git a/server-spi-private/src/main/java/org/keycloak/protocol/ClientInstallationProvider.java b/server-spi-private/src/main/java/org/keycloak/protocol/ClientInstallationProvider.java
+index b6a459ae7..4436405d2 100755
+--- a/server-spi-private/src/main/java/org/keycloak/protocol/ClientInstallationProvider.java
++++ b/server-spi-private/src/main/java/org/keycloak/protocol/ClientInstallationProvider.java
+@@ -35,7 +35,11 @@ import org.keycloak.provider.ProviderFactory;
+  * @version $Revision: 1 $
+  */
+ public interface ClientInstallationProvider extends Provider, ProviderFactory<ClientInstallationProvider> {
+-    Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI serverBaseUri);
++    /**
++     * Generates installation configuration, masking stored secrets when {@code includeSecrets} is false.
++     */
++    Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI serverBaseUri, boolean includeSecrets);
++
+     String getProtocol();
+     String getDisplayType();
+     String getHelpText();
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java
+index caef8ca4e..8845115ac 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java
+@@ -186,6 +186,11 @@ public class AttestationBasedClientAuthenticator extends AbstractClientAuthentic
+         return Map.of();
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of();
++    }
++
+     @Override
+     public boolean isSupported(Config.Scope config) {
+         return Profile.isFeatureEnabled(Profile.Feature.CLIENT_AUTH_ABCA);
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/ClientIdAndSecretAuthenticator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/ClientIdAndSecretAuthenticator.java
+index c214e2c8d..e1222f078 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/ClientIdAndSecretAuthenticator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/ClientIdAndSecretAuthenticator.java
+@@ -208,6 +208,11 @@ public class ClientIdAndSecretAuthenticator extends AbstractClientAuthenticator
+         return result;
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of("/secret");
++    }
++
+     @Override
+     public String getId() {
+         return PROVIDER_ID;
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/FederatedJWTClientAuthenticator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/FederatedJWTClientAuthenticator.java
+index 3f2762d58..3828752a5 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/FederatedJWTClientAuthenticator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/FederatedJWTClientAuthenticator.java
+@@ -166,6 +166,11 @@ public class FederatedJWTClientAuthenticator extends AbstractClientAuthenticator
+         return Collections.emptyMap();
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of();
++    }
++
+     @Override
+     public Set<String> getProtocolAuthenticatorMethods(String loginProtocol) {
+         return Collections.emptySet();
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java
+index ef1c5a118..cb660ba63 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java
+@@ -199,6 +199,11 @@ public class JWTClientAuthenticator extends AbstractClientAuthenticator {
+         return config;
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of();
++    }
++
+     @Override
+     public String getId() {
+         return PROVIDER_ID;
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientSecretAuthenticator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientSecretAuthenticator.java
+index da776cb8a..ec09d7c7c 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientSecretAuthenticator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientSecretAuthenticator.java
+@@ -170,6 +170,11 @@ public class JWTClientSecretAuthenticator extends AbstractClientAuthenticator {
+         return config;
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of("/secret-jwt/secret");
++    }
++
+     @Override
+     public Set<String> getProtocolAuthenticatorMethods(String loginProtocol) {
+         if (loginProtocol.equals(OIDCLoginProtocol.LOGIN_PROTOCOL)) {
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/X509ClientAuthenticator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/X509ClientAuthenticator.java
+index 2f0c76147..4e4e7a4a5 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/X509ClientAuthenticator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/X509ClientAuthenticator.java
+@@ -214,6 +214,11 @@ public class X509ClientAuthenticator extends AbstractClientAuthenticator {
+         return Collections.emptyMap();
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of();
++    }
++
+    @Override
+     public Set<String> getProtocolAuthenticatorMethods(String loginProtocol) {
+         if (loginProtocol.equals(OIDCLoginProtocol.LOGIN_PROTOCOL)) {
+diff --git a/services/src/main/java/org/keycloak/protocol/docker/installation/DockerComposeYamlInstallationProvider.java b/services/src/main/java/org/keycloak/protocol/docker/installation/DockerComposeYamlInstallationProvider.java
+index 5bfa4209d..8fd82a5a0 100644
+--- a/services/src/main/java/org/keycloak/protocol/docker/installation/DockerComposeYamlInstallationProvider.java
++++ b/services/src/main/java/org/keycloak/protocol/docker/installation/DockerComposeYamlInstallationProvider.java
+@@ -55,7 +55,7 @@ public class DockerComposeYamlInstallationProvider implements ClientInstallation
+     }
+ 
+     @Override
+-    public Response generateInstallation(final KeycloakSession session, final RealmModel realm, final ClientModel client, final URI serverBaseUri) {
++    public Response generateInstallation(final KeycloakSession session, final RealmModel realm, final ClientModel client, final URI serverBaseUri, boolean includeSecrets) {
+         final ByteArrayOutputStream byteStream = new ByteArrayOutputStream();
+         final ZipOutputStream zipOutput = new ZipOutputStream(byteStream);
+ 
+diff --git a/services/src/main/java/org/keycloak/protocol/docker/installation/DockerRegistryConfigFileInstallationProvider.java b/services/src/main/java/org/keycloak/protocol/docker/installation/DockerRegistryConfigFileInstallationProvider.java
+index 4cc9dbdcc..cd4a8f19d 100644
+--- a/services/src/main/java/org/keycloak/protocol/docker/installation/DockerRegistryConfigFileInstallationProvider.java
++++ b/services/src/main/java/org/keycloak/protocol/docker/installation/DockerRegistryConfigFileInstallationProvider.java
+@@ -41,7 +41,7 @@ public class DockerRegistryConfigFileInstallationProvider implements ClientInsta
+     }
+ 
+     @Override
+-    public Response generateInstallation(final KeycloakSession session, final RealmModel realm, final ClientModel client, final URI serverBaseUri) {
++    public Response generateInstallation(final KeycloakSession session, final RealmModel realm, final ClientModel client, final URI serverBaseUri, boolean includeSecrets) {
+         final StringBuilder responseString = new StringBuilder("auth:\n")
+                 .append("  token:\n")
+                 .append("    realm: ").append(serverBaseUri).append("/realms/").append(realm.getName()).append("/protocol/").append(DockerAuthV2Protocol.LOGIN_PROTOCOL).append("/auth\n")
+diff --git a/services/src/main/java/org/keycloak/protocol/docker/installation/DockerVariableOverrideInstallationProvider.java b/services/src/main/java/org/keycloak/protocol/docker/installation/DockerVariableOverrideInstallationProvider.java
+index c486c45dc..1df163a61 100644
+--- a/services/src/main/java/org/keycloak/protocol/docker/installation/DockerVariableOverrideInstallationProvider.java
++++ b/services/src/main/java/org/keycloak/protocol/docker/installation/DockerVariableOverrideInstallationProvider.java
+@@ -42,7 +42,7 @@ public class DockerVariableOverrideInstallationProvider implements ClientInstall
+ 
+     // TODO "auth" is not guaranteed to be the endpoint, fix it
+     @Override
+-    public Response generateInstallation(final KeycloakSession session, final RealmModel realm, final ClientModel client, final URI serverBaseUri) {
++    public Response generateInstallation(final KeycloakSession session, final RealmModel realm, final ClientModel client, final URI serverBaseUri, boolean includeSecrets) {
+         final StringBuilder builder = new StringBuilder()
+                 .append("-e REGISTRY_AUTH_TOKEN_REALM=").append(serverBaseUri).append("/realms/").append(realm.getName()).append("/protocol/").append(DockerAuthV2Protocol.LOGIN_PROTOCOL).append("/auth \\\n")
+                 .append("-e REGISTRY_AUTH_TOKEN_SERVICE=").append(client.getClientId()).append(" \\\n")
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCClientInstallation.java b/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCClientInstallation.java
+index 6299dbc33..21cc299e0 100755
+--- a/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCClientInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCClientInstallation.java
+@@ -27,8 +27,6 @@ import jakarta.ws.rs.core.MediaType;
+ import jakarta.ws.rs.core.Response;
+ 
+ import org.keycloak.Config;
+-import org.keycloak.authentication.ClientAuthenticator;
+-import org.keycloak.authentication.ClientAuthenticatorFactory;
+ import org.keycloak.authorization.admin.AuthorizationService;
+ import org.keycloak.common.Profile;
+ import org.keycloak.models.ClientModel;
+@@ -41,6 +39,7 @@ import org.keycloak.protocol.ClientInstallationProvider;
+ import org.keycloak.protocol.oidc.OIDCLoginProtocol;
+ import org.keycloak.protocol.oidc.mappers.AudienceProtocolMapper;
+ import org.keycloak.representations.adapters.config.PolicyEnforcerConfig;
++import org.keycloak.services.managers.ClientInstallationUtils;
+ import org.keycloak.services.managers.ClientManager;
+ import org.keycloak.util.JsonSerialization;
+ 
+@@ -51,7 +50,7 @@ import org.keycloak.util.JsonSerialization;
+ public class KeycloakOIDCClientInstallation implements ClientInstallationProvider {
+ 
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, boolean includeSecrets) {
+         ClientManager.InstallationAdapterConfig rep = new ClientManager.InstallationAdapterConfig();
+         rep.setAuthServerUrl(baseUri.toString());
+         rep.setRealm(realm.getName());
+@@ -64,7 +63,7 @@ public class KeycloakOIDCClientInstallation implements ClientInstallationProvide
+         rep.setResource(client.getClientId());
+ 
+         if (showClientCredentialsAdapterConfig(client)) {
+-            Map<String, Object> adapterConfig = getClientCredentialsAdapterConfig(session, client);
++            Map<String, Object> adapterConfig = getClientCredentialsAdapterConfig(session, client, includeSecrets);
+             rep.setCredentials(adapterConfig);
+         }
+ 
+@@ -83,10 +82,8 @@ public class KeycloakOIDCClientInstallation implements ClientInstallationProvide
+         return Response.ok(json, MediaType.TEXT_PLAIN_TYPE).build();
+     }
+ 
+-    public static Map<String, Object> getClientCredentialsAdapterConfig(KeycloakSession session, ClientModel client) {
+-        String clientAuthenticator = client.getClientAuthenticatorType();
+-        ClientAuthenticatorFactory authenticator = (ClientAuthenticatorFactory) session.getKeycloakSessionFactory().getProviderFactory(ClientAuthenticator.class, clientAuthenticator);
+-        return authenticator.getAdapterConfiguration(session, client);
++    public static Map<String, Object> getClientCredentialsAdapterConfig(KeycloakSession session, ClientModel client, boolean includeSecrets) {
++        return ClientInstallationUtils.getClientCredentialsAdapterConfig(session, client, includeSecrets);
+     }
+ 
+ 
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientCliInstallation.java b/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientCliInstallation.java
+index e224fee76..5cbd6a30b 100644
+--- a/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientCliInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientCliInstallation.java
+@@ -36,7 +36,7 @@ import static org.keycloak.protocol.util.ClientCliInstallationUtil.quote;
+ public class KeycloakOIDCJbossSubsystemClientCliInstallation implements ClientInstallationProvider {
+ 
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, boolean includeSecrets) {
+         String deploymentName = "WAR MODULE NAME.war";
+         StringBuilder builder = new StringBuilder();
+         
+@@ -62,7 +62,7 @@ public class KeycloakOIDCJbossSubsystemClientCliInstallation implements ClientIn
+ 
+ 
+         if (KeycloakOIDCClientInstallation.showClientCredentialsAdapterConfig(client)) {
+-            Map<String, Object> adapterConfig = KeycloakOIDCClientInstallation.getClientCredentialsAdapterConfig(session, client);
++            Map<String, Object> adapterConfig = KeycloakOIDCClientInstallation.getClientCredentialsAdapterConfig(session, client, includeSecrets);
+             for (Map.Entry<String, Object> entry : adapterConfig.entrySet()) {
+                 builder.append("/subsystem=keycloak/secure-deployment=").append(quote(deploymentName)).append("/")
+                        .append("credential=").append(entry.getKey()).append(":add(value=").append(entry.getValue())
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientInstallation.java b/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientInstallation.java
+index 9e1bc0a43..c98166256 100755
+--- a/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/installation/KeycloakOIDCJbossSubsystemClientInstallation.java
+@@ -37,7 +37,7 @@ import org.keycloak.protocol.oidc.OIDCLoginProtocol;
+  */
+ public class KeycloakOIDCJbossSubsystemClientInstallation implements ClientInstallationProvider {
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, boolean includeSecrets) {
+         StringBuffer buffer = new StringBuffer();
+         buffer.append("<secure-deployment name=\"WAR MODULE NAME.war\">\n");
+         buffer.append("    <realm>").append(realm.getName()).append("</realm>\n");
+@@ -56,7 +56,7 @@ public class KeycloakOIDCJbossSubsystemClientInstallation implements ClientInsta
+         }
+ 
+         if (KeycloakOIDCClientInstallation.showClientCredentialsAdapterConfig(client)) {
+-            Map<String, Object> adapterConfig = KeycloakOIDCClientInstallation.getClientCredentialsAdapterConfig(session, client);
++            Map<String, Object> adapterConfig = KeycloakOIDCClientInstallation.getClientCredentialsAdapterConfig(session, client, includeSecrets);
+             for (Map.Entry<String, Object> entry : adapterConfig.entrySet()) {
+                 buffer.append("    <credential name=\"" + entry.getKey() + "\">");
+ 
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlClientInstallation.java b/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlClientInstallation.java
+index 9dc31fe25..91129a653 100755
+--- a/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlClientInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlClientInstallation.java
+@@ -31,6 +31,7 @@ import org.keycloak.models.RealmModel;
+ import org.keycloak.protocol.ClientInstallationProvider;
+ import org.keycloak.protocol.saml.SamlClient;
+ import org.keycloak.protocol.saml.SamlProtocol;
++import org.keycloak.representations.idm.ComponentRepresentation;
+ import org.keycloak.services.resources.RealmsResource;
+ 
+ /**
+@@ -40,16 +41,16 @@ import org.keycloak.services.resources.RealmsResource;
+ public class KeycloakSamlClientInstallation implements ClientInstallationProvider {
+ 
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, boolean includeSecrets) {
+         SamlClient samlClient = new SamlClient(client);
+         StringBuilder buffer = new StringBuilder();
+         buffer.append("<keycloak-saml-adapter>\n");
+-        baseXml(session, realm, client, baseUri, samlClient, buffer);
++        baseXml(session, realm, client, baseUri, samlClient, buffer, includeSecrets);
+         buffer.append("</keycloak-saml-adapter>\n");
+         return Response.ok(buffer.toString(), MediaType.TEXT_PLAIN_TYPE).build();
+     }
+ 
+-    public static void baseXml(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, SamlClient samlClient, StringBuilder buffer) {
++    public static void baseXml(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, SamlClient samlClient, StringBuilder buffer, boolean includeSecrets) {
+         buffer.append("    <SP entityID=\"").append(client.getBaseUrl() == null ? "SPECIFY YOUR entityID!" : client.getBaseUrl()).append("\"\n");
+         buffer.append("        sslPolicy=\"").append(realm.getSslRequired().name()).append("\"\n");
+         buffer.append("        logoutPage=\"SPECIFY YOUR LOGOUT PAGE!\">\n");
+@@ -61,7 +62,7 @@ public class KeycloakSamlClientInstallation implements ClientInstallationProvide
+                 if (samlClient.getClientSigningPrivateKey() == null) {
+                     buffer.append("                    PRIVATE KEY NOT STORED ON SERVER - REPLACE WITH YOUR OWN PRIVATE KEY\n");
+                 } else {
+-                    buffer.append("                    ").append(samlClient.getClientSigningPrivateKey()).append("\n");
++                    buffer.append("                    ").append(includeSecrets ? samlClient.getClientSigningPrivateKey() : ComponentRepresentation.SECRET_VALUE).append("\n");
+                 }
+                 buffer.append("                </PrivateKeyPem>\n");
+                 buffer.append("                <CertificatePem>\n");
+@@ -79,7 +80,7 @@ public class KeycloakSamlClientInstallation implements ClientInstallationProvide
+                 if (samlClient.getClientEncryptingPrivateKey() == null) {
+                     buffer.append("                    PRIVATE KEY NOT STORED ON SERVER - REPLACE WITH YOUR OWN PRIVATE KEY\n");
+                 } else {
+-                    buffer.append("                    ").append(samlClient.getClientEncryptingPrivateKey()).append("\n");
++                    buffer.append("                    ").append(includeSecrets ? samlClient.getClientEncryptingPrivateKey() : ComponentRepresentation.SECRET_VALUE).append("\n");
+                 }
+                 buffer.append("                </PrivateKeyPem>\n");
+                 buffer.append("            </Key>\n");
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemCliInstallation.java b/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemCliInstallation.java
+index d026c6226..8e9865876 100644
+--- a/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemCliInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemCliInstallation.java
+@@ -31,6 +31,7 @@ import org.keycloak.models.RealmModel;
+ import org.keycloak.protocol.ClientInstallationProvider;
+ import org.keycloak.protocol.saml.SamlClient;
+ import org.keycloak.protocol.saml.SamlProtocol;
++import org.keycloak.representations.idm.ComponentRepresentation;
+ import org.keycloak.services.resources.RealmsResource;
+ 
+ import static org.keycloak.protocol.util.ClientCliInstallationUtil.quote;
+@@ -38,7 +39,7 @@ import static org.keycloak.protocol.util.ClientCliInstallationUtil.quote;
+ public class KeycloakSamlSubsystemCliInstallation implements ClientInstallationProvider {
+ 
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, boolean includeSecrets) {
+         SamlClient samlClient = new SamlClient(client);
+         StringBuilder builder = new StringBuilder();
+         String entityId = client.getBaseUrl() == null ? "SPECIFY YOUR entityID!" : client.getBaseUrl();
+@@ -57,7 +58,7 @@ public class KeycloakSamlSubsystemCliInstallation implements ClientInstallationP
+             builder.append("/subsystem=keycloak-saml/secure-deployment=YOUR-WAR.war/SP=")
+                     .append(quote(entityId))
+                     .append("/Key=KEY1:add(signing=true, \\\nPrivateKeyPem=")
+-                    .append(quote(samlClient.getClientSigningPrivateKey() == null ? "PRIVATE KEY NOT STORED ON SERVER - REPLACE WITH YOUR OWN PRIVATE KEY" : samlClient.getClientSigningPrivateKey()))
++                    .append(quote(samlClient.getClientSigningPrivateKey() == null ? "PRIVATE KEY NOT STORED ON SERVER - REPLACE WITH YOUR OWN PRIVATE KEY" : includeSecrets ? samlClient.getClientSigningPrivateKey() : ComponentRepresentation.SECRET_VALUE))
+                     .append(", \\\nCertificatePem=")
+                     .append(quote(samlClient.getClientSigningCertificate() == null ? "YOU MUST CONFIGURE YOUR_CLIENT's SIGNING CERTIFICATE" : samlClient.getClientSigningCertificate()))
+                     .append(")\n\n");
+@@ -66,7 +67,7 @@ public class KeycloakSamlSubsystemCliInstallation implements ClientInstallationP
+             builder.append("/subsystem=keycloak-saml/secure-deployment=YOUR-WAR.war/SP=")
+                     .append(quote(entityId))
+                     .append("/Key=KEY2:add(encryption=true,PrivateKeyPem=")
+-                    .append(quote(samlClient.getClientEncryptingPrivateKey() == null ? "PRIVATE KEY NOT STORED ON SERVER - REPLACE WITH YOUR OWN PRIVATE KEY" : samlClient.getClientEncryptingPrivateKey()))
++                    .append(quote(samlClient.getClientEncryptingPrivateKey() == null ? "PRIVATE KEY NOT STORED ON SERVER - REPLACE WITH YOUR OWN PRIVATE KEY" : includeSecrets ? samlClient.getClientEncryptingPrivateKey() : ComponentRepresentation.SECRET_VALUE))
+                     .append(")\n\n");
+         }
+         
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemInstallation.java b/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemInstallation.java
+index 63483d23b..b8f998d1e 100755
+--- a/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/saml/installation/KeycloakSamlSubsystemInstallation.java
+@@ -38,11 +38,11 @@ import org.keycloak.protocol.saml.SamlProtocol;
+ public class KeycloakSamlSubsystemInstallation implements ClientInstallationProvider {
+ 
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI baseUri, boolean includeSecrets) {
+         SamlClient samlClient = new SamlClient(client);
+         StringBuilder buffer = new StringBuilder();
+         buffer.append("<secure-deployment name=\"YOUR-WAR.war\">\n");
+-        KeycloakSamlClientInstallation.baseXml(session, realm, client, baseUri, samlClient, buffer);
++        KeycloakSamlClientInstallation.baseXml(session, realm, client, baseUri, samlClient, buffer, includeSecrets);
+         buffer.append("</secure-deployment>\n");
+         return Response.ok(buffer.toString(), MediaType.TEXT_PLAIN_TYPE).build();
+     }
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/installation/ModAuthMellonClientInstallation.java b/services/src/main/java/org/keycloak/protocol/saml/installation/ModAuthMellonClientInstallation.java
+index a6433743c..4ad44ac18 100755
+--- a/services/src/main/java/org/keycloak/protocol/saml/installation/ModAuthMellonClientInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/saml/installation/ModAuthMellonClientInstallation.java
+@@ -39,6 +39,7 @@ import org.keycloak.protocol.ClientInstallationProvider;
+ import org.keycloak.protocol.saml.SamlClient;
+ import org.keycloak.protocol.saml.SamlProtocol;
+ import org.keycloak.protocol.saml.SamlService;
++import org.keycloak.representations.idm.ComponentRepresentation;
+ 
+ /**
+  * @author <a href="mailto:bill@burkecentral.com">Bill Burke</a>
+@@ -46,7 +47,7 @@ import org.keycloak.protocol.saml.SamlService;
+  */
+ public class ModAuthMellonClientInstallation implements ClientInstallationProvider {
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI serverBaseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI serverBaseUri, boolean includeSecrets) {
+         SamlClient samlClient = new SamlClient(client);
+         ByteArrayOutputStream baos = new ByteArrayOutputStream();
+         ZipOutputStream zip = new ZipOutputStream(baos);
+@@ -65,7 +66,7 @@ public class ModAuthMellonClientInstallation implements ClientInstallationProvid
+             if (samlClient.requiresClientSignature()) {
+                 if (samlClient.getClientSigningPrivateKey() != null) {
+                     zip.putNextEntry(new ZipEntry(clientDirName + "/client-private-key.pem"));
+-                    zip.write(createClientSigningPrivateKeyRfc7468Representation(samlClient.getClientSigningPrivateKey()));
++                    zip.write(createClientSigningPrivateKeyRfc7468Representation(includeSecrets ? samlClient.getClientSigningPrivateKey() : ComponentRepresentation.SECRET_VALUE));
+                     zip.closeEntry();
+                 }
+                 if (samlClient.getClientSigningCertificate() != null) {
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/installation/SamlSPDescriptorClientInstallation.java b/services/src/main/java/org/keycloak/protocol/saml/installation/SamlSPDescriptorClientInstallation.java
+index 7e8bc7cfc..eb30bd1de 100755
+--- a/services/src/main/java/org/keycloak/protocol/saml/installation/SamlSPDescriptorClientInstallation.java
++++ b/services/src/main/java/org/keycloak/protocol/saml/installation/SamlSPDescriptorClientInstallation.java
+@@ -123,7 +123,7 @@ public class SamlSPDescriptorClientInstallation implements ClientInstallationPro
+     }
+ 
+     @Override
+-    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI serverBaseUri) {
++    public Response generateInstallation(KeycloakSession session, RealmModel realm, ClientModel client, URI serverBaseUri, boolean includeSecrets) {
+         String descriptor = getSPDescriptorForClient(client);
+         return Response.ok(descriptor, MediaType.TEXT_PLAIN_TYPE).build();
+     }
+diff --git a/services/src/main/java/org/keycloak/services/clientregistration/AdapterInstallationClientRegistrationProvider.java b/services/src/main/java/org/keycloak/services/clientregistration/AdapterInstallationClientRegistrationProvider.java
+index 17c486b81..96a1a6067 100644
+--- a/services/src/main/java/org/keycloak/services/clientregistration/AdapterInstallationClientRegistrationProvider.java
++++ b/services/src/main/java/org/keycloak/services/clientregistration/AdapterInstallationClientRegistrationProvider.java
+@@ -60,7 +60,8 @@ public class AdapterInstallationClientRegistrationProvider implements ClientRegi
+         auth.requireView(client, true);
+ 
+         ClientManager clientManager = new ClientManager(new RealmManager(session));
+-        Object rep = clientManager.toInstallationRepresentation(session.getContext().getRealm(), client, session.getContext().getUri().getBaseUri());
++        Object rep = clientManager.toInstallationRepresentation(session.getContext().getRealm(), client,
++                session.getContext().getUri().getBaseUri(), !auth.isViewOnly());
+ 
+         event.client(client.getClientId()).success();
+         return Response.ok(rep).build();
+diff --git a/services/src/main/java/org/keycloak/services/managers/ClientInstallationUtils.java b/services/src/main/java/org/keycloak/services/managers/ClientInstallationUtils.java
+new file mode 100644
+index 000000000..43c565ee5
+--- /dev/null
++++ b/services/src/main/java/org/keycloak/services/managers/ClientInstallationUtils.java
+@@ -0,0 +1,60 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.services.managers;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++import org.keycloak.authentication.ClientAuthenticator;
++import org.keycloak.authentication.ClientAuthenticatorFactory;
++import org.keycloak.models.ClientModel;
++import org.keycloak.models.KeycloakSession;
++import org.keycloak.representations.idm.ComponentRepresentation;
++
++public final class ClientInstallationUtils {
++
++    private static final String SECRET_KEY = "secret";
++
++    private ClientInstallationUtils() {
++    }
++
++    public static Map<String, Object> getClientCredentialsAdapterConfig(KeycloakSession session, ClientModel client,
++            boolean includeSecrets) {
++        String clientAuthenticator = client.getClientAuthenticatorType();
++        ClientAuthenticatorFactory authenticator = (ClientAuthenticatorFactory) session.getKeycloakSessionFactory()
++                .getProviderFactory(ClientAuthenticator.class, clientAuthenticator);
++        Map<String, Object> adapterConfig = authenticator.getAdapterConfiguration(session, client);
++        if (includeSecrets) {
++            return adapterConfig;
++        }
++        return maskSecrets(adapterConfig);
++    }
++
++    private static <K> Map<K, Object> maskSecrets(Map<K, ?> adapterConfig) {
++        Map<K, Object> masked = new LinkedHashMap<>();
++        adapterConfig.forEach((key, value) -> {
++            if (SECRET_KEY.equals(key)) {
++                masked.put(key, ComponentRepresentation.SECRET_VALUE);
++            } else if (value instanceof Map<?, ?> nested) {
++                masked.put(key, maskSecrets(nested));
++            } else {
++                masked.put(key, value);
++            }
++        });
++        return masked;
++    }
++}
+diff --git a/services/src/main/java/org/keycloak/services/managers/ClientManager.java b/services/src/main/java/org/keycloak/services/managers/ClientManager.java
+index 381130e21..249388204 100644
+--- a/services/src/main/java/org/keycloak/services/managers/ClientManager.java
++++ b/services/src/main/java/org/keycloak/services/managers/ClientManager.java
+@@ -27,8 +27,6 @@ import java.util.TreeSet;
+ import java.util.stream.Collectors;
+ 
+ import org.keycloak.Config;
+-import org.keycloak.authentication.ClientAuthenticator;
+-import org.keycloak.authentication.ClientAuthenticatorFactory;
+ import org.keycloak.common.Profile;
+ import org.keycloak.common.constants.ServiceAccountConstants;
+ import org.keycloak.common.util.Time;
+@@ -334,8 +332,8 @@ public class ClientManager {
+         }
+     }
+ 
+-
+-    public InstallationAdapterConfig toInstallationRepresentation(RealmModel realmModel, ClientModel clientModel, URI baseUri) {
++    public InstallationAdapterConfig toInstallationRepresentation(RealmModel realmModel, ClientModel clientModel, URI baseUri,
++            boolean includeSecrets) {
+         InstallationAdapterConfig rep = new InstallationAdapterConfig();
+         rep.setAuthServerUrl(baseUri.toString());
+         rep.setRealm(realmModel.getName());
+@@ -348,52 +346,14 @@ public class ClientManager {
+         rep.setResource(clientModel.getClientId());
+ 
+         if (showClientCredentialsAdapterConfig(clientModel)) {
+-            Map<String, Object> adapterConfig = getClientCredentialsAdapterConfig(clientModel);
++            Map<String, Object> adapterConfig = ClientInstallationUtils.getClientCredentialsAdapterConfig(
++                    realmManager.getSession(), clientModel, includeSecrets);
+             rep.setCredentials(adapterConfig);
+         }
+ 
+         return rep;
+     }
+ 
+-    public String toJBossSubsystemConfig(RealmModel realmModel, ClientModel clientModel, URI baseUri) {
+-        StringBuffer buffer = new StringBuffer();
+-        buffer.append("<secure-deployment name=\"WAR MODULE NAME.war\">\n");
+-        buffer.append("    <realm>").append(realmModel.getName()).append("</realm>\n");
+-        buffer.append("    <auth-server-url>").append(baseUri.toString()).append("</auth-server-url>\n");
+-        if (clientModel.isBearerOnly()){
+-            buffer.append("    <bearer-only>true</bearer-only>\n");
+-
+-        } else if (clientModel.isPublicClient()) {
+-            buffer.append("    <public-client>true</public-client>\n");
+-        }
+-        buffer.append("    <ssl-required>").append(realmModel.getSslRequired().name()).append("</ssl-required>\n");
+-        buffer.append("    <resource>").append(clientModel.getClientId()).append("</resource>\n");
+-        String cred = clientModel.getSecret();
+-        if (showClientCredentialsAdapterConfig(clientModel)) {
+-            Map<String, Object> adapterConfig = getClientCredentialsAdapterConfig(clientModel);
+-            for (Map.Entry<String, Object> entry : adapterConfig.entrySet()) {
+-                buffer.append("    <credential name=\"" + entry.getKey() + "\">");
+-
+-                Object value = entry.getValue();
+-                if (value instanceof Map) {
+-                    buffer.append("\n");
+-                    Map<String, Object> asMap = (Map<String, Object>) value;
+-                    for (Map.Entry<String, Object> credEntry : asMap.entrySet()) {
+-                        buffer.append("        <" + credEntry.getKey() + ">" + credEntry.getValue().toString() + "</" + credEntry.getKey() + ">\n");
+-                    }
+-                    buffer.append("    </credential>\n");
+-                } else {
+-                    buffer.append(value.toString()).append("</credential>\n");
+-                }
+-            }
+-        }
+-        if (clientModel.getRolesStream().count() > 0) {
+-            buffer.append("    <use-resource-role-mappings>true</use-resource-role-mappings>\n");
+-        }
+-        buffer.append("</secure-deployment>\n");
+-        return buffer.toString();
+-    }
+-
+     private boolean showClientCredentialsAdapterConfig(ClientModel client) {
+         if (client.isPublicClient()) {
+             return false;
+@@ -406,13 +366,6 @@ public class ClientManager {
+         return true;
+     }
+ 
+-    private Map<String, Object> getClientCredentialsAdapterConfig(ClientModel client) {
+-        String clientAuthenticator = client.getClientAuthenticatorType();
+-        KeycloakSession session = realmManager.getSession();
+-        ClientAuthenticatorFactory authenticator = (ClientAuthenticatorFactory) session.getKeycloakSessionFactory().getProviderFactory(ClientAuthenticator.class, clientAuthenticator);
+-        return authenticator.getAdapterConfiguration(session, client);
+-    }
+-
+     private boolean isInternalClient(String realmName, String clientId) {
+         if (defaultClients.contains(clientId)) return true;
+ 
+diff --git a/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java b/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java
+index dd38e231a..1dc9683d9 100755
+--- a/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java
++++ b/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java
+@@ -265,7 +265,8 @@ public class ClientResource {
+ 
+         ClientInstallationProvider provider = session.getProvider(ClientInstallationProvider.class, providerId);
+         if (provider == null) throw new NotFoundException("Unknown Provider");
+-        return provider.generateInstallation(session, realm, client, session.getContext().getUri().getBaseUri());
++        return provider.generateInstallation(session, realm, client, session.getContext().getUri().getBaseUri(),
++                auth.clients().canManage(client));
+     }
+ 
+     /**
+diff --git a/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/DummyClientAuthenticator.java b/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/DummyClientAuthenticator.java
+index 74fd1504d..7f92a33a9 100755
+--- a/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/DummyClientAuthenticator.java
++++ b/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/DummyClientAuthenticator.java
+@@ -100,6 +100,11 @@ public class DummyClientAuthenticator extends AbstractClientAuthenticator {
+         return Collections.emptyMap();
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of();
++    }
++
+     @Override
+     public String getId() {
+         return PROVIDER_ID;
+diff --git a/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/PassThroughClientAuthenticator.java b/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/PassThroughClientAuthenticator.java
+index 98e923404..4177d9404 100755
+--- a/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/PassThroughClientAuthenticator.java
++++ b/testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/forms/PassThroughClientAuthenticator.java
+@@ -123,6 +123,11 @@ public class PassThroughClientAuthenticator extends AbstractClientAuthenticator
+         return config;
+     }
+ 
++    @Override
++    public Set<String> getAdapterConfigurationSecretKeys() {
++        return Set.of();
++    }
++
+     @Override
+     public String getId() {
+         return PROVIDER_ID;

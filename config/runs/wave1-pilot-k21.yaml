@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# Delegation sample: Claude Code alone (S2) against Sonnet delegating implementation to
+# Qwen (O1-implement) on K21, one sample each, to see whether delegation saves money on a
+# higher-volume task before running the whole delegation batch. Needs the K21 task image,
+# ANTHROPIC_API_KEY and OPENROUTER_API_KEY. Cost first:
+#   agenteval run wave1-pilot-k21 --dry-run
+description: "K21 delegation sample: S2 vs O1-implement, one sample each (real models)"
+pairs:
+  - {model: claude-sonnet-api, harness: claude-code-s2-none}
+  - {model: claude-sonnet-api, harness: claude-code-o1-implement-none}
+subagent_model: qwen38-27b
+environments: [docker-ubuntu-repo]
+suites:
+  - name: repo
+    options:
+      ids: [k21-client-node-hostname-executor]
+      limit: 1
+epochs: 1
+limits:
+  time_limit: 3600
+  token_limit: 20000000  # counts cache reads; cost_limit is the real cap
+  cost_limit: 5.0
+retry_attempts: 0
+log_dir: logs/wave1

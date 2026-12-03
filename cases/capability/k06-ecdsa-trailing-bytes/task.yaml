@@ -48,6 +48,24 @@ prompt:
     - Signatures of the correct length must verify exactly as before.
     - Add regression tests that cover the default and the Elytron crypto providers.
   interface: ""
+# Developer-style version of the prompt (repo option prompt: ticket); the simulated
+# developer answers questions from the full prompt above. It states the contracts the
+# hidden tests check that a reader could not infer: verify returns false rather than
+# throwing, and the services verifier contexts need the fix too.
+ticket: |
+  Security report on our Keycloak build: ES256/ES384/ES512 JWS signatures still verify
+  when extra bytes are appended to the signature. RFC 7518 section 3.4 says the signature
+  is exactly R and S concatenated, so anyone holding one valid token can mint any number
+  of different token strings that all verify. That breaks replay detection and revocation
+  lists keyed on the token string.
+
+  Please fix it for every crypto provider we ship and add regression tests. Keep in mind:
+  - A signature of the wrong length (too long, too short or empty) is just an invalid
+    signature: `verify` should return false, as it does for a signature that doesn't
+    match, not throw. Short ones currently blow up with an internal error.
+  - Realm-signed tokens and client assertions signed with the client's own key go
+    through their own verifier contexts in services, so those need the fix as well, not
+    only core.
 source:
   pr: https://github.com/keycloak/keycloak/pull/53928
   merged: 2026-11-06

@@ -370,6 +370,31 @@ def test_default_suffix_without_visible_check(tmp_path: Path) -> None:
     )
 
 
+def test_ticket_prompt_is_the_ticket_suffix_and_developer_line(tmp_path: Path) -> None:
+    repo_task(tmp_path, prompt={"problem": "P."}, ticket="  Fix it.\n", visible_check=[])
+    task = cases.load_repo_tasks(tmp_path)[0]
+    assert task.ticket_prompt == (
+        "Fix it.\n\nThe project is in the current working directory. There is no network "
+        f"access.\n\n{cases.ASK_DEVELOPER}"
+    )
+    assert task.full_prompt.startswith("## Problem\n\nP.")
+
+
+def test_without_ticket_there_is_no_ticket_prompt(tmp_path: Path) -> None:
+    repo_task(tmp_path)
+    assert cases.load_repo_tasks(tmp_path)[0].ticket_prompt is None
+
+
+def test_blank_ticket_is_rejected(tmp_path: Path) -> None:
+    repo_task(tmp_path, ticket="  ")
+    assert "ticket must not be blank" in load_error(tmp_path)
+
+
+def test_leak_identifiers_must_not_be_in_the_ticket(tmp_path: Path) -> None:
+    repo_task(tmp_path, ticket="See SecretTestName.", grade__leak_identifiers=["SecretTestName"])
+    assert "the ticket contains leak identifiers: ['SecretTestName']" in load_error(tmp_path)
+
+
 # --------------------------------------------------------------------------- admission
 
 

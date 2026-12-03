@@ -1,0 +1,266 @@
+# K21: keycloak 4a19f6ea7002b4759cef945be44359c9daf503e7 (closes issue #52167, committed
+# 2026-09-29) reverted at the shared commit: the new client policy executor
+# secure-client-node-hostname (executor, factory, service registration), the REGISTER_NODE
+# client policy event and ClientNodeRegistrationContext, the policy calls at the node
+# registration entry points (adapter register-node, admin nodes endpoint, admin client
+# create and update, dynamic client registration create and update), the IPv6 bracket
+# normalisation (adapter register/unregister, RepresentationToModel import and update,
+# ClientHostUtils matching, management and logout URLs built from node hosts), the PR's unit
+# tests (SecureClientNodeExecutorTest, new; the ClientHostUtilsTest changes), its tests/base
+# server test (needs a running server, not graded), and its release note and upgrade note
+# (both describe the fix and are in the shared tree, so base.patch removes them).
+# Hand merges: 7 later commits touched AbstractClientRegistrationProvider, ClientResource
+# and ClientsResource; their policy hunks and the imports only the PR used were reverted by
+# hand (ClientResource keeps java.util.Set and ClientsResource keeps Set/Collectors, which
+# later commits use), and the release-note section was removed from its current place.
+# solution.patch is the shared commit's production code (12 files in server-spi,
+# server-spi-private and services), without docs and tests.
+# Hidden tests (all in services):
+# - NodeHostnameAllowlistExecutorTest: the upstream executor test adapted to be
+#   design-neutral: the executor is found by provider id among the registered
+#   ClientPolicyExecutorProviderFactory services and configured the way client policies do
+#   it (JSON mapped onto getExecutorConfigurationClass()), so the executor and factory class
+#   names are not pinned; error details are not compared (error code invalid_request is).
+#   Added: unanchored pattern (full match), empty host list, tab, IPv4 with port, a 300-char
+#   pattern kept and a 301-char pattern skipped, the factory's config property.
+# - ClusterNodeRegistrationPolicyTest (authored): proxy fakes for the session, realm,
+#   client and context; the session's ClientPolicyManager runs a real configured executor
+#   on every event. Adapter register-node (subclass overrides the protected
+#   authorizeClient()): rejection gives 400 and stores nothing, port rejected, bracketed
+#   IPv6 stored bare, unregister of the bracketed form, blank host 400. Admin nodes
+#   endpoint: rejection 400, blank or missing node 400. Admin client update with a
+#   disallowed new node: 400 before RepresentationToModel runs.
+# - ClientHostUtilsTest: the shared commit's version replaces the visible base version (3
+#   assertions flip for bare IPv6, 6 methods added, including formatAsUriHost). The whole
+#   class is F2P by glob: at the null patch every hidden class fails to compile (the
+#   executor test needs ClientNodeRegistrationContext and REGISTER_NODE), so all of its
+#   methods are missing there; the 25 methods that also pass at the base are regression
+#   guards. The P2P command leaves the class out (its new methods do not exist at base).
+# Ungraded parts of the requirements: dynamic client registration and admin client
+# create, import normalisation, existing nodes not re-validated on update, URL bracketing
+# in ResourceAdminManager (formatAsUriHost itself is graded).
+# P2P: services, leaving out the hidden classes and the 4 tests skipped at the base
+# (same list as K2, K5, K6). Compile-checked locally with javac --release 17 (attribution
+# forced; external dependencies missing, so only errors in the hidden files were read)
+# against the reference sources; wrong patches checked the same way (no new errors).
+# Level: 12 production files, 3 modules, about 580 changed lines, an SPI event and
+# compatibility decisions (opt-in, fail closed) => L4, as in the candidate note.
+id: k21-client-node-hostname-executor
+kind: repo
+level: L4
+tier: core
+type: security
+summary: Clients can register arbitrary cluster-node hostnames that Keycloak later calls (SSRF)
+prompt:
+  problem: |
+    Keycloak still supports the legacy adapter cluster-node registration: a confidential
+    client calls `POST /realms/{realm}/clients-managements/register-node` with a
+    `client_cluster_host` form parameter, and Keycloak stores that host in the client's
+    registered nodes. Keycloak later sends management callbacks (logout propagation,
+    not-before push) to every registered node, and it trusts a token request's
+    `client_session_host` when it matches a registered node. Nothing restricts the host,
+    so any confidential client can make Keycloak send requests to an attacker-chosen
+    destination, for example `169.254.169.254` or an internal service (server-side request
+    forgery). Administrators can add nodes the same way through the admin API (the client's
+    `nodes` endpoint, or `registeredNodes` in a client representation on create, update or
+    import, and in dynamic client registration).
+
+    We want administrators to be able to restrict these hostnames with a client policy:
+    a new client policy executor holding a list of allowed hostname patterns, checked
+    whenever a node is about to be registered. The protection is opt-in: without a policy
+    that uses the executor, node registration keeps working as it does today.
+
+    IPv6 node hosts are handled inconsistently as well. The adapter may send an IPv6
+    address with or without brackets (`[2001:db8::1]` or `2001:db8::1`), and the stored
+    key differs accordingly, so unregistering with the other form does nothing. A bare IPv6
+    `client_session_host` never matches anything, and management or logout URLs built from
+    a bare IPv6 node host are not valid URLs.
+  requirements:
+    - Add a client policy executor with provider id `secure-client-node-hostname`,
+      registered like the built-in executors. Its configuration property
+      `hostname-allowed-patterns` is a list of Java regular expressions, shown in the admin
+      console as a multivalued string.
+    - Add a client policy event for node registration. The executor acts only on that event
+      (with the node registration context below) and ignores every other event. It checks
+      every host of the registration; if any host fails, the whole registration is rejected
+      with a `ClientPolicyException` whose error is `invalid_request`. An empty list of
+      hosts is rejected too.
+    - A host is rejected when it is null, empty or blank, or has leading or trailing
+      whitespace (it is not trimmed). It must be a DNS hostname, an IPv4 address or an IPv6
+      address, bare (`2001:db8::1`) or in brackets (`[2001:db8::1]`). Reject anything else,
+      in particular a host with a port (`app.example.com:8443`, `[::1]:8443`), even when a
+      pattern would match it, a value with URI syntax around the host (path, query,
+      fragment or user info, such as `a.example.com/x`, `a.example.com?x=1`,
+      `169.254.169.254#a.example.com`, `169.254.169.254@a.example.com`), and malformed
+      values such as `[malformed` or `2001:zzzz::1`. A bare IPv6 address whose last group
+      looks like a port (`2001:db8::1:8443`) is an IPv6 address. Hosts longer than 253
+      characters (without brackets) are rejected.
+    - A valid host is accepted only if, lowercased and without IPv6 brackets, it matches at
+      least one configured pattern completely (a pattern matching only part of the host
+      does not count). Patterns are written without brackets; a pattern containing brackets
+      never matches an IPv6 address.
+    - Pattern entries that are null, are not valid regular expressions, or are longer than
+      300 characters are ignored. If no usable pattern remains (none configured, an empty
+      list, or all ignored), every node registration is rejected (fail closed).
+    - Run the client policies with the new event before a node is stored, at every place
+      nodes can be added; a rejection answers HTTP 400 and stores nothing. This covers the
+      adapter `register-node` endpoint (OAuth2 error body), the admin `nodes` endpoint,
+      admin client create and update and dynamic client registration create and update
+      when the representation has registered nodes. On an admin client update, check only
+      the node hosts the client does not have yet, before the client is changed.
+    - The adapter `register-node` endpoint and the admin `nodes` endpoint answer 400 for a
+      missing, empty or blank host, whether or not a client policy applies.
+    - Registered nodes are stored with IPv6 addresses in bare form. The adapter
+      `register-node` endpoint stores `[2001:db8::1]` as `2001:db8::1`, its
+      `unregister-node` endpoint removes `2001:db8::1` when given `[2001:db8::1]`, and
+      registered-node keys in brackets in an imported or updated client representation are
+      stored without them.
+    - When `client_session_host` is checked against a client's registered nodes and the host
+      of its management URL, the bare and the bracketed form of the same IPv6 address match
+      each other (registered `2001:db8::1` matches `[2001:db8::1]` and `2001:db8::1`;
+      management URL `http://[fe80::1]/auth` matches `fe80::1`), with or without a port as
+      before. IPv4 and DNS matching does not change.
+    - Management and backchannel logout URLs built from a node host or a
+      `client_session_host` put a bare IPv6 address in brackets
+      (`http://[2001:db8::1]/k_logout`).
+    - Add unit tests.
+  interface: |
+    Names and signatures the tests use:
+    - `ClientPolicyEvent.REGISTER_NODE` (`org.keycloak.services.clientpolicy`, server-spi).
+    - `org.keycloak.services.clientpolicy.context.ClientNodeRegistrationContext`, a
+      `ClientPolicyContext`: constructor `(ClientModel client, List<String> nodeHosts,
+      ClientPolicyEvent event)` (`client` is null when the client does not exist yet),
+      `getEvent()` returns the given event, `List<String> getNodeHosts()`.
+    - The executor's factory is a `ClientPolicyExecutorProviderFactory` with id
+      `secure-client-node-hostname`, found through Java's `ServiceLoader`, and its
+      `getConfigProperties()` contains a property named `hostname-allowed-patterns` of type
+      `ProviderConfigProperty.MULTIVALUED_STRING_TYPE`. Tests call `init(...)` and then
+      `create(session)` with a stub session whose methods return null, and configure the
+      executor as client policies do: the JSON `{"hostname-allowed-patterns": [...]}` is
+      mapped with `JsonSerialization.mapper` onto `getExecutorConfigurationClass()` and
+      passed to `setupConfiguration(...)`. Validation must not need the session.
+      `getProviderId()` returns `secure-client-node-hostname`.
+    - `public static String formatAsUriHost(String host)` in
+      `org.keycloak.protocol.oidc.utils.ClientHostUtils`: null stays null, a bare IPv6
+      address (two or more colons, no brackets) is put in brackets, any other value
+      (hostname, IPv4, `host:port` with one colon, an address already in brackets, the
+      empty string) is returned unchanged.
+    - Endpoints run client policies through `KeycloakSession.clientPolicy()`. Keep
+      `ClientsManagementService(KeycloakSession, EventBuilder)` with `registerNode()`,
+      `unregisterNode()` and the protected `authorizeClient()` they use to get the client,
+      and `ClientResource`'s constructor, `registerNode(Map<String, String>)` and
+      `update(ClientRepresentation)`. The tests call these methods directly: a successful
+      adapter registration returns a 204 response, and a 400 answer is a thrown
+      `WebApplicationException` (for example `BadRequestException` or
+      `ErrorResponseException`) whose response has status 400, like the existing errors of
+      these endpoints.
+# Developer-style version of the prompt (repo option prompt: ticket); the simulated
+# developer answers questions from the full prompt above. The hidden tests pin many exact
+# rules (host syntax, the 253 and 300 character limits, fail closed, the endpoints'
+# 400s), so the ticket states them as a lead's checklist; it leaves out the background,
+# the motivation for each rule and how the tests construct objects.
+ticket: |
+  The legacy adapter cluster-node registration is an SSRF hole. Any confidential client
+  can call `POST /realms/{realm}/clients-managements/register-node` with an arbitrary
+  `client_cluster_host`; Keycloak then sends management callbacks (logout, not-before
+  push) to that host and trusts it as a `client_session_host`. Admins can add nodes
+  through the admin API as well.
+
+  Admins need a way to restrict node hostnames with a client policy: a new client policy
+  executor with an allowlist of hostname patterns, checked wherever a node gets
+  registered. It's opt-in: without such a policy nothing changes. While you're in there,
+  IPv6 node hosts are a mess (the bracketed and bare forms don't match each other);
+  please make that consistent. Add unit tests.
+
+  The executor:
+  - Acts only when the context's event is `REGISTER_NODE` (decide by the event, not the
+    context class) and checks every host. If any host fails, or the host list is empty,
+    throw a `ClientPolicyException` with error `invalid_request`; a null, empty or blank
+    host fails the same way.
+  - A host must be a plain DNS name, IPv4 address or IPv6 address (bare or in brackets),
+    at most 253 characters without brackets. Reject, even when a pattern would match:
+    surrounding whitespace (don't trim), a port (`host:8443`, `[::1]:8443`), any of
+    `/ ? # @`, and malformed values (`[malformed`, `2001:zzzz::1`). `2001:db8::1:8443`
+    is a bare IPv6 address, not a port, and `::ffff:192.0.2.1` is a valid IPv6 address.
+  - Match the host lowercased, with IPv6 brackets stripped and otherwise as given (don't
+    canonicalise addresses). A pattern has to match the whole host. Patterns are written
+    without brackets.
+  - When reading the config, skip null entries, invalid regexes and patterns over 300
+    characters. If no usable pattern is left, reject every registration (fail closed).
+
+  Where it applies:
+  - Run the client policies (through `session.clientPolicy()`) before a node is stored,
+    everywhere nodes get added: adapter `register-node`, the admin `nodes` endpoint,
+    admin client create and update, and dynamic client registration create and update.
+    On an admin update, check only the hosts the client doesn't have yet, before anything
+    changes. A rejection is a 400 and stores nothing.
+  - Independently of the policy, `register-node` and the admin `nodes` endpoint answer
+    400 for a missing, empty or blank host.
+
+  IPv6:
+  - Store nodes bare: `register-node` with `[2001:db8::1]` stores `2001:db8::1`,
+    `unregister-node` with `[2001:db8::1]` removes it, and bracketed `registeredNodes`
+    keys on import or update are stored bare.
+  - When `client_session_host` is checked against the registered nodes and the
+    management URL host, `[x]` and `x` are the same address (ports as today).
+  - Management and logout URLs built from a node host put a bare IPv6 address in
+    brackets.
+
+  Names other code will rely on:
+  - `ClientPolicyEvent.REGISTER_NODE` for node registration.
+  - `org.keycloak.services.clientpolicy.context.ClientNodeRegistrationContext` with
+    constructor `(ClientModel client, List<String> nodeHosts, ClientPolicyEvent event)`
+    and `getNodeHosts()`; `client` is null when the client doesn't exist yet.
+  - Executor provider id `secure-client-node-hostname`, config property
+    `hostname-allowed-patterns` (multivalued string of Java regexes). Validation must not
+    need the session.
+  - `ClientHostUtils.formatAsUriHost(String host)`: a bare IPv6 address in brackets,
+    anything else (including null) unchanged.
+  - Keep the existing `ClientsManagementService` and `ClientResource` method signatures
+    (the adapter endpoints still get the client through the protected
+    `authorizeClient()`), and signal a 400 by throwing, as those endpoints already do
+    (`BadRequestException`, `ErrorResponseException`).
+source:
+  merged: 2026-09-29
+  issue: https://github.com/keycloak/keycloak/issues/52167
+  contamination: post-cutoff
+base:
+  strategy: revert-at-shared
+  commit: "994ee7efe86b6cd20e0926ee218f452148ec073a"
+repo:
+  name: keycloak
+  # The sealed tree printed by `repo build --print-tree`.
+  tree: "715048e16666dfb0b9841da2bbc241968d40936d"
+min_time_limit: 3600
+visible_check:
+  - [./mvnw, -o, -B, -pl, services, -am, install, -DskipTests]
+  - [./mvnw, -o, -B, -pl, services, test]
+grade:
+  runner: junit
+  timeout: 600
+  prepare: [mvn, -o, -B, -pl, services, -am, install, -DskipTests]
+  f2p_commands:
+    - [mvn, -o, -B, -pl, services, test, "-Dtest=NodeHostnameAllowlistExecutorTest,ClusterNodeRegistrationPolicyTest,ClientHostUtilsTest", -Dsurefire.failIfNoSpecifiedTests=false]
+  p2p_commands:
+    - [mvn, -o, -B, -pl, services, test, "-Dtest=!NodeHostnameAllowlistExecutorTest,!ClusterNodeRegistrationPolicyTest,!ClientHostUtilsTest,!LinkExpirationFormatterMethodTest#convert,!DockerComposeYamlInstallationProviderTest#writeToRealZip,!DefaultHttpClientFactoryTest#createHttpClientProviderWithDisableTrustManager,!DefaultHttpClientFactoryTest#createHttpClientProviderWithUnvailableURL", -Dsurefire.failIfNoSpecifiedTests=false]
+  reports: ["services/target/surefire-reports/TEST-*.xml"]
+  hidden_tests:
+    - hidden/services/src/test/java/org/keycloak/services/clientpolicy/executor/NodeHostnameAllowlistExecutorTest.java
+    - hidden/services/src/test/java/org/keycloak/services/resources/ClusterNodeRegistrationPolicyTest.java
+    - hidden/services/src/test/java/org/keycloak/protocol/oidc/utils/ClientHostUtilsTest.java
+  fail_to_pass:
+    - "org.keycloak.services.clientpolicy.executor.NodeHostnameAllowlistExecutorTest::*"
+    - "org.keycloak.services.resources.ClusterNodeRegistrationPolicyTest::*"
+    - "org.keycloak.protocol.oidc.utils.ClientHostUtilsTest::*"
+  pass_to_pass: ["module:services"]
+  wrong_patches:
+    - wrong/naive-regex-match.patch
+    - wrong/adapter-endpoint-unwired.patch
+    - wrong/no-ipv6-normalisation.patch
+    - wrong/fail-open-when-unconfigured.patch
+  leak_identifiers:
+    - SecureClientNodeExecutor
+    - looksLikeBareIpv6
+    - NodeHostnameAllowlistExecutorTest
+    - ClusterNodeRegistrationPolicyTest
+solution: solution.patch

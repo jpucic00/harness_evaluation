@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../schema/model.schema.json
+# Claude Haiku 5.5 via the Anthropic API. Used as the simulated developer that answers
+# ask_developer questions in ticket runs (run option developer_model): a model none of
+# the agents use, so its cost stays on its own line in the report.
+# NOTE: Anthropic is a third-party service; prompts and code go to it.
+description: Claude Haiku 5.5 on the Anthropic API
+inspect_model: anthropic/claude-haiku-5-5
+required_env: [ANTHROPIC_API_KEY]
+pricing:  # USD per 1M tokens up to 100K-token prompts, Anthropic list price checked 2026-12-02; verify on platform.claude.com/pricing
+  input: 0.10
+  output: 0.50
+  input_cache_read: 0.01  # Anthropic's usual 0.1x and 1.25x of the input rate
+  input_cache_write: 0.125

@@ -169,6 +169,8 @@ def orchestration_metrics(
     for event in events:
         if not isinstance(event, ModelEvent) or event.pending or event.role in scorer_roles:
             continue
+        if roles.get(event.model) == "developer":  # the simulated developer, not the agent
+            continue
         worker = roles.get(event.model) == "worker"
         usage = event.output.usage
         if not worker and usage is not None:

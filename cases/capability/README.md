@@ -116,7 +116,7 @@ cp -R cases/capability/_template_repo cases/capability/g09-short-name
 
 | File | What to put in it |
 | --- | --- |
-| `task.yaml` | `id`, `kind: repo`, `level` (`L1`-`L5`), `tier` (`core`, `smoke`, `extended`, `descriptive`), `type` (`bugfix`, `security`, `feature`, `perf`, `refactor`, `removal`, `migration`), `summary`, `prompt` (`problem`, `requirements`, `interface`), `source`, `base`, `repo` (`name`, `tree`, optional pinned `image`, `agent_files`), `min_time_limit`, `visible_check`, `grade` and `solution`. The template explains every key. |
+| `task.yaml` | `id`, `kind: repo`, `level` (`L1`-`L5`), `tier` (`core`, `smoke`, `extended`, `descriptive`), `type` (`bugfix`, `security`, `feature`, `perf`, `refactor`, `removal`, `migration`), `summary`, `prompt` (`problem`, `requirements`, `interface`), optional `ticket` (see Ticket prompts below), `source`, `base`, `repo` (`name`, `tree`, optional pinned `image`, `agent_files`), `min_time_limit`, `visible_check`, `grade` and `solution`. The template explains every key. |
 | `hidden/` | The hidden tests, at their repository path under `hidden/` (`hidden/pkg/x_test.go` is written to `pkg/x_test.go` in the grading copy). List them in `grade.hidden_tests`. |
 | `wrong/` | Plausible but wrong patches (`grade.wrong_patches`); admission checks that each one fails. |
 | `solution.patch` | The reference change (`git diff` at the task's base). Never shown to the agent. |
@@ -130,7 +130,8 @@ Loading checks (run `uv run pytest -q`):
 - `hidden_tests` exist and start with `hidden/`; `wrong_patches` and `solution` exist;
 - with `test_overlay: reference`, the test files `solution.patch` changes do not
   overlap `hidden_tests`;
-- no `leak_identifiers` entry appears in the rendered prompt (compared ignoring case);
+- no `leak_identifiers` entry appears in the rendered prompt or ticket (compared ignoring
+  case); a `ticket` is not blank;
 - `fail_to_pass` is not empty (removal and migration tasks without it, and every
   test-writing, qa and review task, need a wave-2 grader);
 - `repo.tree` is a 40-character hex tree hash; `repo.image`, if set, is pinned by a
@@ -164,6 +165,22 @@ reference, so a skipped test (JUnit `@Ignore`) the P2P command runs rejects the 
 it out of the command (surefire `-Dtest=!SomeTest,!OtherTest#method`). Give each Maven
 grade test command one module (`-pl <module>`): with several, an earlier module's test
 JVM runs before a later module compiles its tests.
+
+### Ticket prompts
+
+`ticket` is an optional, short developer-style version of the prompt: what is wrong or
+wanted, in a few sentences, the way a developer files it, without the full list of
+requirements. The run option `prompt: ticket` gives the agent the ticket (plus the usual
+suffix and a line saying it can ask questions) instead of the full prompt. A simulated
+developer (the run's `developer_model`) holds the full prompt on the host and answers
+the agent's `ask_developer` questions one at a time: everything the full prompt says on
+the topic asked (exact limits and edge cases included), but never the whole
+specification at once, so an agent learns what it asks about. The hidden tests stay the same, so a ticket still names
+what they compile against (classes, signatures, ids, config keys), as a lead would when
+other code depends on those names. Only the top-level agent gets the tool; in the
+O-modes the worker reports back to its orchestrator, which can pass a question on. The
+report counts the questions per sample (`developer_questions`) and prices the developer
+model on its own line.
 
 Hidden tests are written root-owned and read-only. Protected, test and runner-config
 files (`pom.xml`, `.mvn/`, `go.mod`, the visible tests, the test overlay) are root-owned

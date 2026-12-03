@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# Ticket pilot: the five wave-1 modes on K6 and K21 with the short developer-style ticket
+# instead of the full spec (repo option prompt: ticket). A simulated developer (Claude
+# Haiku 5.5, holding the full spec) answers the agent's ask_developer questions; its cost
+# is a separate line. Compare with the spec runs of the same tasks (wave1-pilot-k06-modes,
+# wave1-pilot-k21-modes). Needs both task images, ANTHROPIC_API_KEY and OPENROUTER_API_KEY.
+# Cost first:
+#   agenteval run wave1-pilot-tickets --dry-run
+description: "Ticket pilot: five modes on K6 and K21 with developer-style tickets (real models)"
+pairs:
+  - {model: qwen38-27b, harness: opencode-s1-none}
+  - {model: claude-sonnet-api, harness: claude-code-s2-none}
+  - {model: claude-sonnet-api, harness: claude-code-o1-explore-none}
+  - {model: claude-sonnet-api, harness: claude-code-o1-implement-none}
+  - {model: claude-sonnet-api, harness: claude-code-o3-none}
+subagent_model: qwen38-27b
+developer_model: claude-haiku-api
+environments: [docker-ubuntu-repo]
+suites:
+  - name: repo
+    options:
+      ids: [k06-ecdsa-trailing-bytes, k21-client-node-hostname-executor]
+      prompt: ticket
+epochs: 1
+limits:
+  time_limit: 3600
+  token_limit: 20000000  # counts cache reads; cost_limit is the real cap
+  cost_limit: 5.0
+retry_attempts: 0
+log_dir: logs/wave1

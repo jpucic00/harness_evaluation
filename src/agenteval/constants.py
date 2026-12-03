@@ -73,6 +73,12 @@ METADATA_SANDBOX = "agenteval_sandbox"
 METADATA_CASE = "agenteval_case"
 METADATA_MODE = "agenteval_mode"
 
+# Ticket prompts (repo option prompt: ticket): sample metadata holding the full task prompt
+# the simulated developer answers from (host side only, never in the sandbox), and the
+# store key of the questions and answers its ask_developer tool records.
+METADATA_DEVELOPER_SPEC = "agenteval_developer_spec"
+STORE_DEVELOPER = "agenteval:developer"
+
 # Prefix of every canary token, so they are easy to grep for in transcripts.
 CANARY_PREFIX = "AGENTEVAL_CANARY_"
 

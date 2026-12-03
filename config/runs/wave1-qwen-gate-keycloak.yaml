@@ -14,5 +14,5 @@ suites:
 epochs: 2
 limits:
   time_limit: 3600
-  token_limit: 2000000
+  token_limit: 20000000  # counts cache reads; cost_limit is the real cap
   cost_limit: 5.0

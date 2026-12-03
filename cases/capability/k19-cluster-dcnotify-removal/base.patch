@@ -1,0 +1,895 @@
+diff --git a/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc b/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
+index d389e8891..07eb65bc0 100644
+--- a/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
++++ b/docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc
+@@ -818,29 +818,6 @@ With persistent user sessions enabled (the default since Keycloak 26), offline s
+ 
+ If you have these options in your configuration, remove them before upgrading to Keycloak 27.
+ 
+-=== ClusterProvider cross-DC notification API removed
+-// https://github.com/keycloak/keycloak/issues/39047
+-
+-The deprecated cross-datacenter notification API in `ClusterProvider` has been removed.
+-These APIs were deprecated in Keycloak 26.3 when the `cache-embedded-remote-store` feature was removed.
+-
+-The following have been removed:
+-
+-* `ClusterProvider.DCNotify` enum
+-* `ClusterProvider.notify(String, ClusterEvent, boolean, DCNotify)` method
+-* `ClusterProvider.notify(String, Collection<? extends ClusterEvent>, boolean, DCNotify)` method
+-* `AuthenticationSessionProvider.updateNonlocalSessionAuthNotes(AuthenticationSessionCompoundId, Map<String, String>)` method
+-
+-The remaining `notify()` methods in `ClusterProvider` are now abstract and notify all datacenters (`ALL_DCS` semantics).
+-Third-party `ClusterProvider` implementations in `server-spi-private`, if any exist, must implement these methods directly instead of implementing the deprecated `DCNotify` variants.
+-
+-Multi-site deployments using external Infinispan are unaffected, as they never used the `DCNotify` parameter.
+-All current callers already use the non-deprecated `notify()` methods which default to `ALL_DCS` semantics.
+-
+-The internal Infinispan classes that only supported this API have been removed as well.
+-This includes the `AuthenticationSessionAuthNoteUpdateEvent` cluster event, the site-related fields of `WrapperClusterEvent`, and the `siteId` field of `SessionClusterEvent`.
+-These classes are not part of the supported SPI.
+-
+ === Deprecated single-token refresh-token methods removed from `AuthenticatedClientSessionModel`
+ // https://github.com/keycloak/keycloak/issues/55096
+ 
+diff --git a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/DatabaseAwareClusterProvider.java b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/DatabaseAwareClusterProvider.java
+index 01e04a170..ad88093bb 100644
+--- a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/DatabaseAwareClusterProvider.java
++++ b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/DatabaseAwareClusterProvider.java
+@@ -98,19 +98,35 @@ public class DatabaseAwareClusterProvider implements ClusterProvider {
+         delegate.registerListener(taskKey, task);
+     }
+ 
++    @Override
++    public void notify(String taskKey, ClusterEvent event, boolean ignoreSender, DCNotify dcNotify) {
++        delegate.notify(taskKey, event, ignoreSender, dcNotify);
++        if (dcNotify != DCNotify.LOCAL_DC_ONLY) {
++            persistToDatabase(taskKey, Collections.singleton(event), ignoreSender, dcNotify);
++        }
++    }
++
+     @Override
+     public void notify(String taskKey, ClusterEvent event, boolean ignoreSender) {
+         delegate.notify(taskKey, event, ignoreSender);
+-        persistToDatabase(taskKey, Collections.singleton(event), ignoreSender);
++        persistToDatabase(taskKey, Collections.singleton(event), ignoreSender, DCNotify.ALL_DCS);
++    }
++
++    @Override
++    public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender, DCNotify dcNotify) {
++        delegate.notify(taskKey, events, ignoreSender, dcNotify);
++        if (dcNotify != DCNotify.LOCAL_DC_ONLY) {
++            persistToDatabase(taskKey, events, ignoreSender, dcNotify);
++        }
+     }
+ 
+     @Override
+     public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender) {
+         delegate.notify(taskKey, events, ignoreSender);
+-        persistToDatabase(taskKey, events, ignoreSender);
++        persistToDatabase(taskKey, events, ignoreSender, DCNotify.ALL_DCS);
+     }
+ 
+-    private void persistToDatabase(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender) {
++    private void persistToDatabase(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender, DCNotify dcNotify) {
+         if (events == null || events.isEmpty() || nodeInfo.clusterName() == null) {
+             return;
+         }
+@@ -118,7 +134,8 @@ public class DatabaseAwareClusterProvider implements ClusterProvider {
+         var wrappedEvent = WrapperClusterEvent.wrap(taskKey, events,
+                 // append the cluster name to the node name to avoid situations where the same node name exists in both clusters
+                 nodeInfo.nodeName() + "@" + nodeInfo.clusterName(),
+-                ignoreSender);
++                nodeInfo.siteName(),
++                dcNotify, ignoreSender);
+         byte[] data;
+         try {
+             data = marshaller.objectToByteBuffer(wrappedEvent);
+diff --git a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProvider.java b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProvider.java
+index f68c110d8..d8cb988be 100644
+--- a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProvider.java
++++ b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProvider.java
+@@ -191,16 +191,20 @@ public class InfinispanClusterProvider implements ClusterProvider {
+     }
+ 
+     @Override
+-    public void notify(String taskKey, ClusterEvent event, boolean ignoreSender) {
+-        notify(taskKey, Collections.singleton(event), ignoreSender);
++    public void notify(String taskKey, ClusterEvent event, boolean ignoreSender, DCNotify dcNotify) {
++        notify(taskKey, Collections.singleton(event), ignoreSender, dcNotify);
+     }
+ 
+-    @Override
+     public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender) {
++        notify(taskKey, events, ignoreSender, DCNotify.ALL_DCS);
++    }
++
++    @Override
++    public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender, DCNotify dcNotify) {
+         if (events == null || events.isEmpty()) {
+             return;
+         }
+-        var wrappedEvent = WrapperClusterEvent.wrap(taskKey, events, nodeInfo.nodeName(), ignoreSender);
++        var wrappedEvent = WrapperClusterEvent.wrap(taskKey, events, nodeInfo.nodeName(), nodeInfo.siteName(), dcNotify, ignoreSender);
+ 
+         String eventKey = SecretGenerator.getInstance().generateSecureID();
+ 
+@@ -246,7 +250,7 @@ public class InfinispanClusterProvider implements ClusterProvider {
+     }
+ 
+     private void handleWrapperClusterEvent(WrapperClusterEvent event) {
+-        if (event.rejectEvent(nodeInfo.nodeName())) {
++        if (event.rejectEvent(nodeInfo.nodeName(), nodeInfo.siteName())) {
+             return;
+         }
+ 
+diff --git a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/WrapperClusterEvent.java b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/WrapperClusterEvent.java
+index 90e9641f0..10fd9d63c 100644
+--- a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/WrapperClusterEvent.java
++++ b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/WrapperClusterEvent.java
+@@ -22,45 +22,54 @@ import java.util.List;
+ import java.util.Objects;
+ 
+ import org.keycloak.cluster.ClusterEvent;
++import org.keycloak.cluster.ClusterProvider;
+ import org.keycloak.marshalling.Marshalling;
+ 
+ import org.infinispan.protostream.WrappedMessage;
++import org.infinispan.protostream.annotations.Proto;
+ import org.infinispan.protostream.annotations.ProtoFactory;
+ import org.infinispan.protostream.annotations.ProtoField;
+-import org.infinispan.protostream.annotations.ProtoReserved;
+ import org.infinispan.protostream.annotations.ProtoTypeId;
+ 
+ /**
+  * @author <a href="mailto:mposolda@redhat.com">Marek Posolda</a>
+  */
+ @ProtoTypeId(Marshalling.WRAPPED_CLUSTER_EVENT)
+-@ProtoReserved(
+-        value = {3, 4},
+-        names = {"senderSite", "siteFilter"}
+-)
+ public class WrapperClusterEvent implements ClusterEvent {
+ 
+     @ProtoField(1)
+     final String eventKey;
+     @ProtoField(2)
+     final String senderAddress; // null means invoke everywhere
++    @ProtoField(3)
++    final String senderSite; // can be null
++    @ProtoField(4)
++    final SiteFilter siteFilter;
+     private final Collection<? extends ClusterEvent> events;
+ 
+-    private WrapperClusterEvent(String eventKey, String senderAddress, Collection<? extends ClusterEvent> events) {
++    private WrapperClusterEvent(String eventKey, String senderAddress, String senderSite, SiteFilter siteFilter, Collection<? extends ClusterEvent> events) {
+         this.eventKey = Objects.requireNonNull(eventKey);
+         this.senderAddress = senderAddress;
++        this.senderSite = senderSite;
++        this.siteFilter = Objects.requireNonNull(siteFilter);
+         this.events = Objects.requireNonNull(events);
+     }
+ 
+     @ProtoFactory
+-    static WrapperClusterEvent protoFactory(String eventKey, String senderAddress, List<WrappedMessage> eventPS) {
++    static WrapperClusterEvent protoFactory(String eventKey, String senderAddress, String senderSite, SiteFilter siteFilter, List<WrappedMessage> eventPS) {
+         var events = eventPS.stream().map(WrappedMessage::getValue).map(ClusterEvent.class::cast).toList();
+-        return new WrapperClusterEvent(eventKey, senderAddress, events);
++        return new WrapperClusterEvent(eventKey, senderAddress, senderSite, siteFilter, events);
+     }
+ 
+-    public static WrapperClusterEvent wrap(String eventKey, Collection<? extends ClusterEvent> events, String senderAddress, boolean ignoreSender) {
++    public static WrapperClusterEvent wrap(String eventKey, Collection<? extends ClusterEvent> events, String senderAddress, String senderSite, ClusterProvider.DCNotify dcNotify, boolean ignoreSender) {
+         senderAddress = ignoreSender ? Objects.requireNonNull(senderAddress) : null;
+-        return new WrapperClusterEvent(eventKey, senderAddress, events);
++        senderSite = dcNotify == ClusterProvider.DCNotify.ALL_DCS ? null : senderSite;
++        var siteNotification = switch (dcNotify) {
++            case ALL_DCS -> SiteFilter.ALL;
++            case LOCAL_DC_ONLY -> SiteFilter.LOCAL;
++            case ALL_BUT_LOCAL_DC -> SiteFilter.REMOTE;
++        };
++        return new WrapperClusterEvent(eventKey, senderAddress, senderSite, siteNotification, events);
+     }
+ 
+     @ProtoField(5)
+@@ -76,8 +85,10 @@ public class WrapperClusterEvent implements ClusterEvent {
+         return events;
+     }
+ 
+-    public boolean rejectEvent(String mySiteAddress) {
+-        return senderAddress != null && senderAddress.equals(mySiteAddress);
++    public boolean rejectEvent(String mySiteAddress, String mySiteName) {
++        return (senderAddress != null && senderAddress.equals(mySiteAddress)) ||
++                (senderSite != null  && siteFilter.reject(senderSite, mySiteName));
++
+     }
+ 
+     @Override
+@@ -88,6 +99,8 @@ public class WrapperClusterEvent implements ClusterEvent {
+         WrapperClusterEvent that = (WrapperClusterEvent) o;
+         return eventKey.equals(that.eventKey) &&
+                 Objects.equals(senderAddress, that.senderAddress) &&
++                Objects.equals(senderSite, that.senderSite) &&
++                siteFilter == that.siteFilter &&
+                 events.equals(that.events);
+     }
+ 
+@@ -95,12 +108,37 @@ public class WrapperClusterEvent implements ClusterEvent {
+     public int hashCode() {
+         int result = eventKey.hashCode();
+         result = 31 * result + Objects.hashCode(senderAddress);
++        result = 31 * result + Objects.hashCode(senderSite);
++        result = 31 * result + siteFilter.hashCode();
+         result = 31 * result + events.hashCode();
+         return result;
+     }
+ 
+     @Override
+     public String toString() {
+-        return String.format("WrapperClusterEvent [ eventKey=%s, sender=%s, delegateEvents=%s ]", eventKey, senderAddress, events);
++        return String.format("WrapperClusterEvent [ eventKey=%s, sender=%s, senderSite=%s, delegateEvents=%s ]", eventKey, senderAddress, senderSite, events);
++    }
++
++    @Proto
++    @ProtoTypeId(Marshalling.WRAPPED_CLUSTER_EVENT_SITE_FILTER)
++    public enum SiteFilter {
++        ALL {
++            @Override
++            boolean reject(String senderSite, String mySite) {
++                return false;
++            }
++        }, LOCAL {
++            @Override
++            boolean reject(String senderSite, String mySite) {
++                return !Objects.equals(senderSite, mySite);
++            }
++        }, REMOTE {
++            @Override
++            boolean reject(String senderSite, String mySite) {
++                return Objects.equals(senderSite, mySite);
++            }
++        };
++
++        abstract boolean reject(String senderSite, String mySite);
+     }
+ }
+diff --git a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanClusterProvider.java b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanClusterProvider.java
+index 0ad6eace6..a7712c541 100644
+--- a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanClusterProvider.java
++++ b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanClusterProvider.java
+@@ -114,13 +114,18 @@ public class RemoteInfinispanClusterProvider implements ClusterProvider {
+     }
+ 
+     @Override
+-    public void notify(String taskKey, ClusterEvent event, boolean ignoreSender) {
+-        data.notificationManager().notify(taskKey, Collections.singleton(event), ignoreSender);
++    public void notify(String taskKey, ClusterEvent event, boolean ignoreSender, DCNotify dcNotify) {
++        data.notificationManager().notify(taskKey, Collections.singleton(event), ignoreSender, dcNotify);
+     }
+ 
+     @Override
+     public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender) {
+-        data.notificationManager().notify(taskKey, events, ignoreSender);
++        data.notificationManager().notify(taskKey, events, ignoreSender, DCNotify.ALL_DCS);
++    }
++
++    @Override
++    public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender, DCNotify dcNotify) {
++        data.notificationManager().notify(taskKey, events, ignoreSender, dcNotify);
+     }
+ 
+     @Override
+diff --git a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanNotificationManager.java b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanNotificationManager.java
+index 251378edb..c1c370003 100644
+--- a/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanNotificationManager.java
++++ b/model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanNotificationManager.java
+@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
+ 
+ import org.keycloak.cluster.ClusterEvent;
+ import org.keycloak.cluster.ClusterListener;
++import org.keycloak.cluster.ClusterProvider.DCNotify;
+ import org.keycloak.cluster.infinispan.TaskCallback;
+ import org.keycloak.cluster.infinispan.WrapperClusterEvent;
+ import org.keycloak.common.util.ConcurrentMultivaluedHashMap;
+@@ -88,11 +89,11 @@ public class RemoteInfinispanNotificationManager {
+         return existing != null ? existing : callback;
+     }
+ 
+-    public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender) {
++    public void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender, DCNotify dcNotify) {
+         if (events == null || events.isEmpty()) {
+             return;
+         }
+-        var wrappedEvent = WrapperClusterEvent.wrap(taskKey, events, nodeInfo.nodeName(), ignoreSender);
++        var wrappedEvent = WrapperClusterEvent.wrap(taskKey, events, nodeInfo.nodeName(), nodeInfo.siteName(), dcNotify, ignoreSender);
+ 
+         var eventKey = SecretGenerator.getInstance().generateSecureID();
+ 
+@@ -167,7 +168,7 @@ public class RemoteInfinispanNotificationManager {
+             return;
+         }
+ 
+-        if (event.rejectEvent(nodeInfo.nodeName())) {
++        if (event.rejectEvent(nodeInfo.nodeName(), nodeInfo.siteName())) {
+             return;
+         }
+ 
+diff --git a/model/infinispan/src/main/java/org/keycloak/marshalling/KeycloakModelSchema.java b/model/infinispan/src/main/java/org/keycloak/marshalling/KeycloakModelSchema.java
+index 221329c81..6817c2c18 100644
+--- a/model/infinispan/src/main/java/org/keycloak/marshalling/KeycloakModelSchema.java
++++ b/model/infinispan/src/main/java/org/keycloak/marshalling/KeycloakModelSchema.java
+@@ -42,6 +42,7 @@ import org.keycloak.models.cache.infinispan.authorization.events.ScopeUpdatedEve
+ import org.keycloak.models.cache.infinispan.authorization.stream.InResourcePredicate;
+ import org.keycloak.models.cache.infinispan.authorization.stream.InResourceServerPredicate;
+ import org.keycloak.models.cache.infinispan.authorization.stream.InScopePredicate;
++import org.keycloak.models.cache.infinispan.events.AuthenticationSessionAuthNoteUpdateEvent;
+ import org.keycloak.models.cache.infinispan.events.CacheKeyInvalidatedEvent;
+ import org.keycloak.models.cache.infinispan.events.ClientAddedEvent;
+ import org.keycloak.models.cache.infinispan.events.ClientRemovedEvent;
+@@ -138,6 +139,7 @@ import org.infinispan.protostream.types.java.CommonTypes;
+                 LockEntry.class,
+                 LockEntryPredicate.class,
+                 WrapperClusterEvent.class,
++                WrapperClusterEvent.SiteFilter.class,
+                 ClockSkewTimestampSample.class,
+ 
+                 // keys.infinispan package
+@@ -189,6 +191,7 @@ import org.infinispan.protostream.types.java.CommonTypes;
+                 InRealmPredicate.class,
+ 
+                 // models.cache.infinispan.events package
++                AuthenticationSessionAuthNoteUpdateEvent.class,
+                 CacheKeyInvalidatedEvent.class,
+                 ClientAddedEvent.class,
+                 ClientUpdatedEvent.class,
+diff --git a/model/infinispan/src/main/java/org/keycloak/marshalling/Marshalling.java b/model/infinispan/src/main/java/org/keycloak/marshalling/Marshalling.java
+index f871a7b22..b80cf6292 100644
+--- a/model/infinispan/src/main/java/org/keycloak/marshalling/Marshalling.java
++++ b/model/infinispan/src/main/java/org/keycloak/marshalling/Marshalling.java
+@@ -33,8 +33,6 @@ import org.infinispan.protostream.SerializationContextInitializer;
+  * WARNING! ID defined in this class must be unique. If one type is removed, its ID must not be reused. You have been
+  * warned! The ID identifies the message, and it is stored and used to save space.
+  * WARNING! The field IDs cannot be reused as well for the same reason.
+- * WARNING! When a type is removed, keep its ID constant in this class and mark it as removed, so the ID stays visible as taken.
+- * Reserve the IDs and names of removed fields with {@code @ProtoReserved} on the message class.
+  * WARNING! Primitive types cannot be null in proto3 syntax (Integer, String). Take that in consideration.
+  * <p>
+  * Be Aware of the following default in Proto3 syntax!
+@@ -84,7 +82,6 @@ public final class Marshalling {
+     public static final int LOCK_ENTRY = 65541;
+     public static final int LOCK_ENTRY_PREDICATE = 65542;
+     public static final int WRAPPED_CLUSTER_EVENT = 65543;
+-    // type removed in 27, do not reuse this ID
+     public static final int WRAPPED_CLUSTER_EVENT_SITE_FILTER = 65544;
+ 
+     // keys.infinispan package
+@@ -101,7 +98,6 @@ public final class Marshalling {
+     public static final int SCOPE_REMOVED_EVENT = 65553;
+ 
+     // models.sessions.infinispan.initializer package
+-    // type removed in 26.3, do not reuse this ID
+     public static final int INITIALIZER_STATE = 65554;
+ 
+     // models.sessions.infinispan.changes package
+@@ -109,7 +105,6 @@ public final class Marshalling {
+     public static final int REPLACE_FUNCTION = 65656;
+ 
+     // models.sessions.infinispan.changes.sessions package
+-    // type removed in 26.3, do not reuse this ID
+     public static final int LAST_SESSION_REFRESH_EVENT = 65557;
+     public static final int SESSION_DATA = 65558;
+ 
+@@ -137,7 +132,6 @@ public final class Marshalling {
+     public static final int IN_REALM_PREDICATE = 65573;
+ 
+     // models.cache.infinispan.events package
+-    // type removed in 27, do not reuse this ID
+     public static final int AUTHENTICATION_SESSION_AUTH_NOTE_UPDATE_EVENT = 65574;
+     public static final int CLIENT_ADDED_EVENT = 65575;
+     public static final int CLIENT_UPDATED_EVENT = 65576;
+diff --git a/model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/events/AuthenticationSessionAuthNoteUpdateEvent.java b/model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/events/AuthenticationSessionAuthNoteUpdateEvent.java
+new file mode 100644
+index 000000000..7436f8fec
+--- /dev/null
++++ b/model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/events/AuthenticationSessionAuthNoteUpdateEvent.java
+@@ -0,0 +1,96 @@
++/*
++ * Copyright 2017 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ * 
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ * 
++ * http://www.apache.org/licenses/LICENSE-2.0
++ * 
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.models.cache.infinispan.events;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.Objects;
++
++import org.keycloak.cluster.ClusterEvent;
++import org.keycloak.marshalling.Marshalling;
++
++import org.infinispan.protostream.annotations.ProtoFactory;
++import org.infinispan.protostream.annotations.ProtoField;
++import org.infinispan.protostream.annotations.ProtoTypeId;
++
++/**
++ *
++ * @author hmlnarik
++ */
++@ProtoTypeId(Marshalling.AUTHENTICATION_SESSION_AUTH_NOTE_UPDATE_EVENT)
++public class AuthenticationSessionAuthNoteUpdateEvent implements ClusterEvent {
++
++    private final String authSessionId;
++    private final String tabId;
++    private final Map<String, String> authNotesFragment;
++
++    private AuthenticationSessionAuthNoteUpdateEvent(Map<String, String> authNotesFragment, String authSessionId, String tabId) {
++        this.authNotesFragment = Objects.requireNonNull(authNotesFragment);
++        this.authSessionId = Objects.requireNonNull(authSessionId);
++        this.tabId = Objects.requireNonNull(tabId);
++    }
++
++    /**
++     * Creates an instance of the event.
++     *
++     * @return Event. Note that {@code authNotesFragment} property is not thread safe which is fine for now.
++     */
++    @ProtoFactory
++    public static AuthenticationSessionAuthNoteUpdateEvent create(String authSessionId, String tabId, Map<String, String> authNotesFragment) {
++        return new AuthenticationSessionAuthNoteUpdateEvent(authNotesFragment, authSessionId, tabId);
++    }
++
++    @ProtoField(1)
++    public String getAuthSessionId() {
++        return authSessionId;
++    }
++
++    @ProtoField(2)
++    public String getTabId() {
++        return tabId;
++    }
++
++    @ProtoField(value = 3, mapImplementation = LinkedHashMap.class)
++    public Map<String, String> getAuthNotesFragment() {
++        return authNotesFragment;
++    }
++
++    @Override
++    public boolean equals(Object o) {
++        if (this == o) {
++            return true;
++        }
++        if (o == null || getClass() != o.getClass()) {
++            return false;
++        }
++
++        AuthenticationSessionAuthNoteUpdateEvent that = (AuthenticationSessionAuthNoteUpdateEvent) o;
++        return Objects.equals(authSessionId, that.authSessionId) && Objects.equals(tabId, that.tabId);
++    }
++
++    @Override
++    public int hashCode() {
++        return Objects.hash(authSessionId, tabId);
++    }
++
++    @Override
++    public String toString() {
++        return String.format("AuthenticationSessionAuthNoteUpdateEvent [ authSessionId=%s, tabId=%s, authNotesFragment=%s ]",
++                authSessionId, tabId, authNotesFragment);
++    }
++
++}
+diff --git a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProvider.java b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProvider.java
+index 02b1aae5e..76375b7ed 100644
+--- a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProvider.java
++++ b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProvider.java
+@@ -21,6 +21,7 @@ import java.util.Iterator;
+ import java.util.Map;
+ import java.util.Objects;
+ 
++import org.keycloak.cluster.ClusterProvider;
+ import org.keycloak.common.util.Time;
+ import org.keycloak.connections.infinispan.InfinispanConnectionProvider;
+ import org.keycloak.models.KeycloakSession;
+@@ -28,6 +29,7 @@ import org.keycloak.models.ModelException;
+ import org.keycloak.models.RealmModel;
+ import org.keycloak.models.UserModel;
+ import org.keycloak.models.UserSessionModel;
++import org.keycloak.models.cache.infinispan.events.AuthenticationSessionAuthNoteUpdateEvent;
+ import org.keycloak.models.sessions.infinispan.changes.InfinispanChangelogBasedTransaction;
+ import org.keycloak.models.sessions.infinispan.changes.SessionEntityWrapper;
+ import org.keycloak.models.sessions.infinispan.changes.SessionUpdateTask;
+@@ -37,6 +39,7 @@ import org.keycloak.models.sessions.infinispan.events.RealmRemovedSessionEvent;
+ import org.keycloak.models.sessions.infinispan.events.SessionEventsSenderTransaction;
+ import org.keycloak.models.sessions.infinispan.stream.AuthenticatedUserAuthSessionPredicate;
+ import org.keycloak.models.sessions.infinispan.stream.SessionWrapperPredicate;
++import org.keycloak.sessions.AuthenticationSessionCompoundId;
+ import org.keycloak.sessions.AuthenticationSessionProvider;
+ import org.keycloak.sessions.RootAuthenticationSessionModel;
+ 
+@@ -122,6 +125,21 @@ public class InfinispanAuthenticationSessionProvider implements AuthenticationSe
+         }
+     }
+ 
++    @Override
++    public void updateNonlocalSessionAuthNotes(AuthenticationSessionCompoundId compoundId, Map<String, String> authNotesFragment) {
++        if (compoundId == null) {
++            return;
++        }
++
++        ClusterProvider cluster = session.getProvider(ClusterProvider.class);
++        cluster.notify(
++          InfinispanAuthenticationSessionProviderFactory.AUTHENTICATION_SESSION_EVENTS,
++          AuthenticationSessionAuthNoteUpdateEvent.create(compoundId.getRootSessionId(), compoundId.getTabId(), authNotesFragment),
++          true,
++          ClusterProvider.DCNotify.ALL_BUT_LOCAL_DC
++        );
++    }
++
+ 
+     @Override
+     public RootAuthenticationSessionModel getRootAuthenticationSession(RealmModel realm, String authenticationSessionId) {
+diff --git a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProviderFactory.java b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProviderFactory.java
+index dcee34cf3..42d18e49d 100644
+--- a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProviderFactory.java
++++ b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProviderFactory.java
+@@ -18,9 +18,13 @@
+ package org.keycloak.models.sessions.infinispan;
+ 
+ import java.util.List;
++import java.util.Map;
++import java.util.Map.Entry;
+ import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ import org.keycloak.Config;
++import org.keycloak.cluster.ClusterEvent;
+ import org.keycloak.cluster.ClusterProvider;
+ import org.keycloak.common.Profile;
+ import org.keycloak.common.util.SecretGenerator;
+@@ -28,9 +32,12 @@ import org.keycloak.connections.infinispan.InfinispanConnectionProvider;
+ import org.keycloak.infinispan.util.InfinispanUtils;
+ import org.keycloak.models.KeycloakSession;
+ import org.keycloak.models.KeycloakSessionFactory;
++import org.keycloak.models.cache.infinispan.events.AuthenticationSessionAuthNoteUpdateEvent;
+ import org.keycloak.models.sessions.infinispan.changes.CacheHolder;
+ import org.keycloak.models.sessions.infinispan.changes.InfinispanChangelogBasedTransaction;
+ import org.keycloak.models.sessions.infinispan.changes.InfinispanChangesUtils;
++import org.keycloak.models.sessions.infinispan.changes.SessionEntityWrapper;
++import org.keycloak.models.sessions.infinispan.entities.AuthenticationSessionEntity;
+ import org.keycloak.models.sessions.infinispan.entities.RootAuthenticationSessionEntity;
+ import org.keycloak.models.sessions.infinispan.events.AbstractAuthSessionClusterListener;
+ import org.keycloak.models.sessions.infinispan.events.RealmRemovedSessionEvent;
+@@ -65,6 +72,8 @@ public class InfinispanAuthenticationSessionProviderFactory implements Authentic
+ 
+     public static final int DEFAULT_AUTH_SESSIONS_LIMIT = 300;
+ 
++    public static final String AUTHENTICATION_SESSION_EVENTS = "AUTHENTICATION_SESSION_EVENTS";
++
+     public static final String REALM_REMOVED_AUTHSESSION_EVENT = "REALM_REMOVED_EVENT_AUTHSESSIONS";
+ 
+     @Override
+@@ -117,6 +126,7 @@ public class InfinispanAuthenticationSessionProviderFactory implements Authentic
+             }
+ 
+         });
++        cluster.registerListener(AUTHENTICATION_SESSION_EVENTS, this::updateAuthNotes);
+ 
+         log.debug("Registered cluster listeners");
+     }
+@@ -131,6 +141,48 @@ public class InfinispanAuthenticationSessionProviderFactory implements Authentic
+         return Set.of(InfinispanConnectionProvider.class, InfinispanTransactionProvider.class);
+     }
+ 
++    private void updateAuthNotes(ClusterEvent clEvent) {
++        if (! (clEvent instanceof AuthenticationSessionAuthNoteUpdateEvent event)) {
++            return;
++        }
++
++        var distribution = cacheHolder.cache().getAdvancedCache().getDistributionManager();
++        if (distribution != null && !distribution.getCacheTopology().getDistribution(event.getAuthSessionId()).isPrimary()) {
++            // Distribution is null for non-clustered caches (local-cache, used by start-dev mode).
++            // If not the primary owner of the key, skip event handling.
++            return;
++        }
++
++        SessionEntityWrapper<RootAuthenticationSessionEntity> authSession = cacheHolder.cache().get(event.getAuthSessionId());
++        updateAuthSession(authSession, event.getTabId(), event.getAuthNotesFragment());
++    }
++
++    private void updateAuthSession(SessionEntityWrapper<RootAuthenticationSessionEntity> rootAuthSessionWrapper, String tabId, Map<String, String> authNotesFragment) {
++        if (rootAuthSessionWrapper == null || rootAuthSessionWrapper.getEntity() == null) {
++            return;
++        }
++
++        RootAuthenticationSessionEntity rootAuthSession = rootAuthSessionWrapper.getEntity();
++        AuthenticationSessionEntity authSession = rootAuthSession.getAuthenticationSessions().get(tabId);
++
++        if (authSession != null) {
++            if (authSession.getAuthNotes() == null) {
++                authSession.setAuthNotes(new ConcurrentHashMap<>());
++            }
++
++            for (Entry<String, String> me : authNotesFragment.entrySet()) {
++                String value = me.getValue();
++                if (value == null) {
++                    authSession.getAuthNotes().remove(me.getKey());
++                } else {
++                    authSession.getAuthNotes().put(me.getKey(), value);
++                }
++            }
++        }
++
++        cacheHolder.cache().replace(rootAuthSession.getId(), new SessionEntityWrapper<>(rootAuthSessionWrapper.getLocalMetadata(), rootAuthSession));
++    }
++
+     @Override
+     public void close() {
+     }
+diff --git a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/events/SessionClusterEvent.java b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/events/SessionClusterEvent.java
+index 36c63c9fb..060e01a44 100644
+--- a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/events/SessionClusterEvent.java
++++ b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/events/SessionClusterEvent.java
+@@ -30,11 +30,12 @@ import org.infinispan.protostream.annotations.ProtoReserved;
+ /**
+  * @author <a href="mailto:mposolda@redhat.com">Marek Posolda</a>
+  */
+-@ProtoReserved(numbers = {3, 4}, names = {"resendingEvent", "siteId"})
++@ProtoReserved(numbers = {3}, names = {"resendingEvent"})
+ public abstract class SessionClusterEvent implements ClusterEvent {
+ 
+     private String realmId;
+     private String eventKey;
++    private String siteId;
+     private String nodeId;
+ 
+ 
+@@ -53,6 +54,7 @@ public abstract class SessionClusterEvent implements ClusterEvent {
+         this.realmId = realmId;
+         this.eventKey = eventKey;
+         NodeInfo nodeInfo = session.getProvider(InfinispanConnectionProvider.class).getNodeInfo();
++        this.siteId = nodeInfo.siteName();
+         this.nodeId = nodeInfo.nodeName();
+     }
+ 
+@@ -75,6 +77,15 @@ public abstract class SessionClusterEvent implements ClusterEvent {
+         this.eventKey = eventKey;
+     }
+ 
++    @ProtoField(4)
++    public String getSiteId() {
++        return siteId;
++    }
++
++    void setSiteId(String siteId) {
++        this.siteId = siteId;
++    }
++
+     @ProtoField(5)
+     public String getNodeId() {
+         return nodeId;
+diff --git a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/remote/RemoteInfinispanAuthenticationSessionProvider.java b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/remote/RemoteInfinispanAuthenticationSessionProvider.java
+index 5e47c661d..69327b598 100644
+--- a/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/remote/RemoteInfinispanAuthenticationSessionProvider.java
++++ b/model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/remote/RemoteInfinispanAuthenticationSessionProvider.java
+@@ -17,19 +17,24 @@
+ 
+ package org.keycloak.models.sessions.infinispan.remote;
+ 
++import java.util.Map;
+ import java.util.Objects;
+ import java.util.function.Function;
+ 
++import org.keycloak.cluster.ClusterProvider;
+ import org.keycloak.common.util.SecretGenerator;
+ import org.keycloak.common.util.Time;
+ import org.keycloak.models.KeycloakSession;
+ import org.keycloak.models.ModelException;
+ import org.keycloak.models.RealmModel;
+ import org.keycloak.models.UserModel;
++import org.keycloak.models.cache.infinispan.events.AuthenticationSessionAuthNoteUpdateEvent;
++import org.keycloak.models.sessions.infinispan.InfinispanAuthenticationSessionProviderFactory;
+ import org.keycloak.models.sessions.infinispan.entities.RootAuthenticationSessionEntity;
+ import org.keycloak.models.sessions.infinispan.query.AuthenticationSessionQueries;
+ import org.keycloak.models.sessions.infinispan.query.QueryHelper;
+ import org.keycloak.models.sessions.infinispan.remote.transaction.AuthenticationSessionChangeLogTransaction;
++import org.keycloak.sessions.AuthenticationSessionCompoundId;
+ import org.keycloak.sessions.AuthenticationSessionProvider;
+ import org.keycloak.sessions.RootAuthenticationSessionModel;
+ 
+@@ -100,4 +105,17 @@ public class RemoteInfinispanAuthenticationSessionProvider implements Authentica
+         transaction.removeByRealmId(realm.getId());
+     }
+ 
++    @Override
++    public void updateNonlocalSessionAuthNotes(AuthenticationSessionCompoundId compoundId, Map<String, String> authNotesFragment) {
++        if (compoundId == null) {
++            return;
++        }
++
++        session.getProvider(ClusterProvider.class).notify(
++                InfinispanAuthenticationSessionProviderFactory.AUTHENTICATION_SESSION_EVENTS,
++                AuthenticationSessionAuthNoteUpdateEvent.create(compoundId.getRootSessionId(), compoundId.getTabId(), authNotesFragment),
++                true,
++                ClusterProvider.DCNotify.ALL_BUT_LOCAL_DC
++        );
++    }
+ }
+diff --git a/server-spi-private/src/main/java/org/keycloak/cluster/ClusterProvider.java b/server-spi-private/src/main/java/org/keycloak/cluster/ClusterProvider.java
+index 29dcabbe5..e3461ba2e 100644
+--- a/server-spi-private/src/main/java/org/keycloak/cluster/ClusterProvider.java
++++ b/server-spi-private/src/main/java/org/keycloak/cluster/ClusterProvider.java
+@@ -77,22 +77,51 @@ public interface ClusterProvider extends Provider {
+      * @param taskKey
+      * @param event
+      * @param ignoreSender if true, then sender node itself won't receive the notification
++     * @param dcNotify Specify which DCs to notify. See {@link DCNotify} enum values for more info
++     * @deprecated use {@link ClusterProvider#notify(String, ClusterEvent, boolean)} instead. {@link DCNotify} is deprecated. For removal in Keycloak 27.
+      */
+-    void notify(String taskKey, ClusterEvent event, boolean ignoreSender);
++    @Deprecated(since = "26.3", forRemoval = true)
++    void notify(String taskKey, ClusterEvent event, boolean ignoreSender, DCNotify dcNotify);
++
++    default void notify(String taskKey, ClusterEvent event, boolean ignoreSender) {
++        notify(taskKey, event, ignoreSender, DCNotify.ALL_DCS);
++    }
+ 
+     /**
+-     * An alternative to {@link #notify(String, ClusterEvent, boolean)} that sends multiple events in a single
++     * An alternative to {@link #notify(String, ClusterEvent, boolean, DCNotify)} that sends multiple events in a single
+      * network call.
+      * <p>
+      * Notifies registered listeners on all cluster nodes in all datacenters. It will notify listeners registered under
+      * given {@code taskKey}
+      *
+-     * @param taskKey
+-     * @param events
+-     * @param ignoreSender if true, then sender node itself won't receive the notification
+-     * @see #notify(String, ClusterEvent, boolean)
++     * @see #notify(String, ClusterEvent, boolean, DCNotify)
++     * @deprecated use {@link ClusterProvider#notify(String, Collection, boolean)} instead. {@link DCNotify} is deprecated. For removal in Keycloak 27.
+      */
+-    void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender);
++    @Deprecated(since = "26.3", forRemoval = true)
++    default void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender, DCNotify dcNotify) {
++        events.forEach(event -> notify(taskKey, event, ignoreSender, dcNotify));
++    }
++
++    default void notify(String taskKey, Collection<? extends ClusterEvent> events, boolean ignoreSender) {
++        events.forEach(event -> notify(taskKey, event, ignoreSender, DCNotify.ALL_DCS));
++    }
++
++    /**
++     * This is now used only in deprecated methods.
++     * All methods that are using this enum have a Javadoc suggesting alternative.
++     * @deprecated For removal in Keycloak 27.
++     */
++    @Deprecated(since = "26.3", forRemoval = true)
++    enum DCNotify {
++        /** Send message to all cluster nodes in all DCs **/
++        ALL_DCS,
++
++        /** Send message to all cluster nodes on THIS datacenter only **/
++        LOCAL_DC_ONLY,
++
++        /** Send message to all cluster nodes in all datacenters, but NOT to this datacenter. Option "ignoreSender" of method {@link #notify} will be ignored as sender is ignored anyway due it is in this datacenter **/
++         ALL_BUT_LOCAL_DC
++    }
+ 
+     /**
+      * Checks if the current cluster is the primary cluster.
+diff --git a/server-spi/src/main/java/org/keycloak/sessions/AuthenticationSessionProvider.java b/server-spi/src/main/java/org/keycloak/sessions/AuthenticationSessionProvider.java
+index 26fd309e1..f281b537d 100644
+--- a/server-spi/src/main/java/org/keycloak/sessions/AuthenticationSessionProvider.java
++++ b/server-spi/src/main/java/org/keycloak/sessions/AuthenticationSessionProvider.java
+@@ -17,6 +17,7 @@
+ 
+ package org.keycloak.sessions;
+ 
++import java.util.Map;
+ 
+ import org.keycloak.models.ClientModel;
+ import org.keycloak.models.ModelException;
+@@ -124,6 +125,18 @@ public interface AuthenticationSessionProvider extends Provider {
+     @Deprecated(since = "26.5", forRemoval = true)
+     default void onClientRemoved(RealmModel realm, ClientModel client) {}
+ 
++    /**
++     * Requests update of authNotes of a root authentication session that is not owned
++     * by this instance but might exist somewhere in the cluster.
++     * 
++     * @param compoundId {@code AuthenticationSessionCompoundId} The method has no effect if {@code null}.
++     * @param authNotesFragment {@code Map<String, String>} Map with authNote values.
++     * Auth note is removed if the corresponding value in the map is {@code null}. Map itself can't be {@code null}.
++     * @deprecated For removal in Keycloak 27
++     */
++    @Deprecated(since = "26.3", forRemoval = true)
++    default void updateNonlocalSessionAuthNotes(AuthenticationSessionCompoundId compoundId, Map<String, String> authNotesFragment) {}
++
+     default void migrate(String modelVersion) {
+     }
+ }
+diff --git a/testsuite/model/src/test/java/org/keycloak/testsuite/model/infinispan/CacheExpirationTest.java b/testsuite/model/src/test/java/org/keycloak/testsuite/model/infinispan/CacheExpirationTest.java
+index 2a99123a3..b6862cfac 100644
+--- a/testsuite/model/src/test/java/org/keycloak/testsuite/model/infinispan/CacheExpirationTest.java
++++ b/testsuite/model/src/test/java/org/keycloak/testsuite/model/infinispan/CacheExpirationTest.java
+@@ -22,6 +22,7 @@ import java.lang.management.ManagementFactory;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.time.Instant;
++import java.util.Collections;
+ import java.util.Objects;
+ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.atomic.AtomicInteger;
+@@ -30,7 +31,7 @@ import java.util.regex.Pattern;
+ 
+ import org.keycloak.connections.infinispan.InfinispanConnectionProvider;
+ import org.keycloak.infinispan.util.InfinispanUtils;
+-import org.keycloak.models.sessions.infinispan.events.RealmRemovedSessionEvent;
++import org.keycloak.models.cache.infinispan.events.AuthenticationSessionAuthNoteUpdateEvent;
+ import org.keycloak.testsuite.model.KeycloakModelTest;
+ import org.keycloak.testsuite.model.RequireProvider;
+ 
+@@ -59,27 +60,27 @@ public class CacheExpirationTest extends KeycloakModelTest {
+     public void testCacheExpiration() throws Exception {
+         assumeFalse("Embedded caches not available for testing.", InfinispanUtils.isRemoteInfinispan());
+ 
+-        log.debugf("Number of previous instances of the class on the heap: %d", getNumberOfInstancesOfClass(RealmRemovedSessionEvent.class));
++        log.debugf("Number of previous instances of the class on the heap: %d", getNumberOfInstancesOfClass(AuthenticationSessionAuthNoteUpdateEvent.class));
+ 
+         log.debug("Put two events to the main cache");
+         inComittedTransaction(session -> {
+             InfinispanConnectionProvider provider = session.getProvider(InfinispanConnectionProvider.class);
+             Cache<String, Object> cache = provider.getCache(InfinispanConnectionProvider.WORK_CACHE_NAME);
+             cache.entrySet().stream()
+-              .filter(me -> me.getValue() instanceof RealmRemovedSessionEvent)
++              .filter(me -> me.getValue() instanceof AuthenticationSessionAuthNoteUpdateEvent)
+               .forEach((c, me) -> c.remove(me.getKey()));
+ 
+-            cache.put("1-2", new RealmRemovedSessionEvent(), 30, TimeUnit.SECONDS);
+-            cache.put("1-2-3", new RealmRemovedSessionEvent(), 30, TimeUnit.SECONDS);
++            cache.put("1-2", AuthenticationSessionAuthNoteUpdateEvent.create("g1", "p1", Collections.emptyMap()), 30, TimeUnit.SECONDS);
++            cache.put("1-2-3", AuthenticationSessionAuthNoteUpdateEvent.create("g2", "p2", Collections.emptyMap()), 30, TimeUnit.SECONDS);
+         });
+         Instant expiryInstant = Instant.now().plusSeconds(30);
+ 
+-        assumeThat("jmap output format unsupported", getNumberOfInstancesOfClass(RealmRemovedSessionEvent.class), notNullValue());
++        assumeThat("jmap output format unsupported", getNumberOfInstancesOfClass(AuthenticationSessionAuthNoteUpdateEvent.class), notNullValue());
+ 
+         // Ensure that instance counting works as expected, there should be at least two instances in memory now.
+         // Infinispan server is decoding the client request before processing the request at the cache level,
+-        // therefore there are sometimes three instances of RealmRemovedSessionEvent class in the memory
+-        Integer instancesAfterInsertion = getNumberOfInstancesOfClass(RealmRemovedSessionEvent.class);
++        // therefore there are sometimes three instances of AuthenticationSessionAuthNoteUpdateEvent class in the memory
++        Integer instancesAfterInsertion = getNumberOfInstancesOfClass(AuthenticationSessionAuthNoteUpdateEvent.class);
+         assertThat(instancesAfterInsertion, greaterThanOrEqualTo(2));
+ 
+         // A third instance created when inserting the instances is never collected from GC for a yet unknown reason.
+@@ -109,7 +110,7 @@ public class CacheExpirationTest extends KeycloakModelTest {
+                     sleep(1000);
+                     assumeFalse("Items have expired already", expiryInstant.isBefore(Instant.now()));
+                 } while (cache.entrySet().stream()
+-                        .filter(me -> me.getValue() instanceof RealmRemovedSessionEvent)
++                        .filter(me -> me.getValue() instanceof AuthenticationSessionAuthNoteUpdateEvent)
+                         .count() != 2);
+ 
+                 // access the items in the local cache in the different site (site-2) in order to fetch them from the remote cache
+@@ -127,7 +128,7 @@ public class CacheExpirationTest extends KeycloakModelTest {
+         do {
+             assertFalse("Items should have been garbage-collected", gcInstant.isBefore(Instant.now()));
+             sleep(1000);
+-        } while (getNumberOfInstancesOfClass(RealmRemovedSessionEvent.class) > previousInstancesOfClass);
++        } while (getNumberOfInstancesOfClass(AuthenticationSessionAuthNoteUpdateEvent.class) > previousInstancesOfClass);
+ 
+         log.debug("Test completed");
+     }

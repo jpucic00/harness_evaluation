@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# Delegation batch, Go: the five wave-1 modes on G10 (TTL for metric vectors), which needs
+# time_limit 3600 (its min_time_limit). Needs the task image (`agenteval repo build
+# client_golang --task g10-vec-ttl`), ANTHROPIC_API_KEY and OPENROUTER_API_KEY. Cost first:
+#   agenteval run wave1-delegation-go --dry-run
+description: "Delegation batch, Go: five modes on G10 (real models)"
+pairs:
+  - {model: qwen38-27b, harness: opencode-s1-none}
+  - {model: claude-sonnet-api, harness: claude-code-s2-none}
+  - {model: claude-sonnet-api, harness: claude-code-o1-explore-none}
+  - {model: claude-sonnet-api, harness: claude-code-o1-implement-none}
+  - {model: claude-sonnet-api, harness: claude-code-o3-none}
+subagent_model: qwen38-27b
+environments: [docker-ubuntu-repo-go]
+suites:
+  - name: repo
+    options:
+      ids: [g10-vec-ttl]
+epochs: 1
+limits:
+  time_limit: 3600
+  token_limit: 20000000  # counts cache reads; cost_limit is the real cap
+  cost_limit: 5.0
+retry_attempts: 0
+log_dir: logs/wave1

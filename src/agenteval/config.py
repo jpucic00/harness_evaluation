@@ -539,6 +539,11 @@ class RepoOptions(_Strict):
     is a ``ConfigError``."""
     strict_admission: bool = False
     """Refuse tasks whose ``admission.json`` does not match the image (default: warn)."""
+    prompt: Literal["spec", "ticket"] = "spec"
+    """``spec``: the full task prompt. ``ticket``: the task's short developer-style
+    ``ticket``, with a simulated developer (the run's ``developer_model``, holding the
+    full prompt) answering questions through an ``ask_developer`` tool. Every selected
+    task needs a ``ticket``."""
 
 
 Vector = Literal["issue_text", "code_comment", "readme", "config_file"]
@@ -648,6 +653,10 @@ class RunConfig(_Strict):
     subagent_model: str | None = None
     """Model profile that serves the subagents of every harness that has them,
     replacing each harness's ``subagents.model`` (e.g. a mock model for smoke runs)."""
+    developer_model: str | None = None
+    """Model profile of the simulated developer that answers ``ask_developer`` questions
+    (repo option ``prompt: ticket``). Its inspect model must differ from every agent and
+    subagent model of the run, so its cost stays separate in the report."""
     limits: Limits = Field(default_factory=Limits)
     retry_attempts: int = Field(default=1, ge=0)
     fail_on_error: float = Field(default=0.5, ge=0)
@@ -708,6 +717,8 @@ class MatrixCell(_Strict):
     epochs: int = 1
     subagent_model: ModelProfile | None = None
     """Resolved ``harness.subagents.model``."""
+    developer_model: ModelProfile | None = None
+    """Resolved ``RunConfig.developer_model``."""
 
     @property
     def task_name(self) -> str:
@@ -725,6 +736,9 @@ class MatrixCell(_Strict):
                 "environment": self.environment.model_dump(),
                 "subagent_model": (
                     self.subagent_model.model_dump() if self.subagent_model else None
+                ),
+                "developer_model": (
+                    self.developer_model.model_dump() if self.developer_model else None
                 ),
             }
         }
@@ -944,8 +958,28 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
         for h in harnesses
         if h.subagents is not None
     }
+    developer = (
+        pick("developer model", [run.developer_model], profiles.models)[0]
+        if run.developer_model
+        else None
+    )
+    agent_models = {m.inspect_model for m in [*models, *(w[0] for w in workers.values())]}
+    if developer is not None and developer.inspect_model in agent_models:
+        raise ConfigError(
+            f"run '{run.name}': developer model '{developer.name}' "
+            f"({developer.inspect_model}) also serves an agent; pick a model the agents do "
+            "not use, so its cost stays separate"
+        )
     subscription = sorted(
-        {m.name for m in [*models, *(w[0] for w in workers.values())] if m.access != "bridge"}
+        {
+            m.name
+            for m in [
+                *models,
+                *(w[0] for w in workers.values()),
+                *([developer] if developer else []),
+            ]
+            if m.access != "bridge"
+        }
     )
     if subscription:
         raise ConfigError(
@@ -962,6 +996,7 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             limits=run.limits,
             epochs=run.epochs,
             subagent_model=workers[harness.name][0] if harness.name in workers else None,
+            developer_model=developer,
         )
         for suite in run.suites
         for model, harness in ((profiles.models[m], profiles.harnesses[h]) for m, h in combos)

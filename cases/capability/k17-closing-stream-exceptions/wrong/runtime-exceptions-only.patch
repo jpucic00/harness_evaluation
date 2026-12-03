@@ -1,0 +1,1280 @@
+diff --git a/server-spi-private/src/main/java/org/keycloak/utils/ClosingDoubleStream.java b/server-spi-private/src/main/java/org/keycloak/utils/ClosingDoubleStream.java
+index 4c8dc16b6..53916216e 100644
+--- a/server-spi-private/src/main/java/org/keycloak/utils/ClosingDoubleStream.java
++++ b/server-spi-private/src/main/java/org/keycloak/utils/ClosingDoubleStream.java
+@@ -104,119 +104,204 @@ class ClosingDoubleStream implements DoubleStream {
+ 
+     @Override
+     public void forEach(DoubleConsumer action) {
+-        delegate.forEach(action);
++        try {
++            delegate.forEach(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public void forEachOrdered(DoubleConsumer action) {
+-        delegate.forEachOrdered(action);
++        try {
++            delegate.forEachOrdered(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public double[] toArray() {
+-        double[] result = delegate.toArray();
+-        close();
+-        return result;
++        try {
++            double[] result = delegate.toArray();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public double reduce(double identity, DoubleBinaryOperator op) {
+-        double result = delegate.reduce(identity, op);
+-        close();
+-        return result;
++        try {
++            double result = delegate.reduce(identity, op);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble reduce(DoubleBinaryOperator op) {
+-        OptionalDouble result = delegate.reduce(op);
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.reduce(op);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public <R> R collect(Supplier<R> supplier, ObjDoubleConsumer<R> accumulator, BiConsumer<R, R> combiner) {
+-        R result = delegate.collect(supplier, accumulator, combiner);
+-        close();
+-        return result;
++        try {
++            R result = delegate.collect(supplier, accumulator, combiner);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public double sum() {
+-        double result = delegate.sum();
+-        close();
+-        return result;
++        try {
++            double result = delegate.sum();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble min() {
+-        OptionalDouble result = delegate.min();
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.min();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble max() {
+-        OptionalDouble result = delegate.max();
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.max();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public long count() {
+-        long result = delegate.count();
+-        close();
+-        return result;
++        try {
++            long result = delegate.count();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble average() {
+-        OptionalDouble result = delegate.average();
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.average();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public DoubleSummaryStatistics summaryStatistics() {
+-        DoubleSummaryStatistics result = delegate.summaryStatistics();
+-        close();
+-        return result;
++        try {
++            DoubleSummaryStatistics result = delegate.summaryStatistics();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean anyMatch(DoublePredicate predicate) {
+-        boolean result = delegate.anyMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.anyMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean allMatch(DoublePredicate predicate) {
+-        boolean result = delegate.allMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.allMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean noneMatch(DoublePredicate predicate) {
+-        boolean result = delegate.noneMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.noneMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble findFirst() {
+-        OptionalDouble result = delegate.findFirst();
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.findFirst();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble findAny() {
+-        OptionalDouble result = delegate.findAny();
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.findAny();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+@@ -274,7 +359,13 @@ class ClosingDoubleStream implements DoubleStream {
+ 
+         @Override
+         public boolean hasNext() {
+-            final boolean res = iterator.hasNext();
++            final boolean res;
++            try {
++                res = iterator.hasNext();
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -293,7 +384,12 @@ class ClosingDoubleStream implements DoubleStream {
+ 
+         @Override
+         public void forEachRemaining(DoubleConsumer action) {
+-            iterator.forEachRemaining(action);
++            try {
++                iterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+ 
+@@ -313,7 +409,13 @@ class ClosingDoubleStream implements DoubleStream {
+ 
+         @Override
+         public boolean tryAdvance(DoubleConsumer action) {
+-            final boolean res = spliterator.tryAdvance(action);
++            final boolean res;
++            try {
++                res = spliterator.tryAdvance(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -322,7 +424,12 @@ class ClosingDoubleStream implements DoubleStream {
+ 
+         @Override
+         public void forEachRemaining(DoubleConsumer action) {
+-            spliterator.forEachRemaining(action);
++            try {
++                spliterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+ 
+diff --git a/server-spi-private/src/main/java/org/keycloak/utils/ClosingIntStream.java b/server-spi-private/src/main/java/org/keycloak/utils/ClosingIntStream.java
+index 9c3570bbe..7823ba123 100644
+--- a/server-spi-private/src/main/java/org/keycloak/utils/ClosingIntStream.java
++++ b/server-spi-private/src/main/java/org/keycloak/utils/ClosingIntStream.java
+@@ -105,133 +105,214 @@ class ClosingIntStream implements IntStream {
+ 
+     @Override
+     public void forEach(IntConsumer action) {
+-        delegate.forEach(action);
++        try {
++            delegate.forEach(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public void forEachOrdered(IntConsumer action) {
+-        delegate.forEachOrdered(action);
++        try {
++            delegate.forEachOrdered(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public int[] toArray() {
+-        int[] result = delegate.toArray();
+-        close();
+-        return result;
++        try {
++            int[] result = delegate.toArray();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public int reduce(int identity, IntBinaryOperator op) {
+-        int result = delegate.reduce(identity, op);
+-        close();
+-        return result;
++        try {
++            int result = delegate.reduce(identity, op);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalInt reduce(IntBinaryOperator op) {
+-        OptionalInt result = delegate.reduce(op);
+-        close();
+-        return result;
++        try {
++            OptionalInt result = delegate.reduce(op);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public <R> R collect(Supplier<R> supplier, ObjIntConsumer<R> accumulator, BiConsumer<R, R> combiner) {
+-        R result = delegate.collect(supplier, accumulator, combiner);
+-        close();
+-        return result;
++        try {
++            R result = delegate.collect(supplier, accumulator, combiner);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public int sum() {
+-        int result = delegate.sum();
+-        close();
+-        return result;
++        try {
++            int result = delegate.sum();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalInt min() {
+-        OptionalInt result = delegate.min();
+-        close();
+-        return result;
++        try {
++            OptionalInt result = delegate.min();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalInt max() {
+-        OptionalInt result = delegate.max();
+-        close();
+-        return result;
++        try {
++            OptionalInt result = delegate.max();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public long count() {
+-        long result = delegate.count();
+-        close();
+-        return result;
++        try {
++            long result = delegate.count();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble average() {
+-        OptionalDouble result = delegate.average();
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.average();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public IntSummaryStatistics summaryStatistics() {
+-        IntSummaryStatistics result = delegate.summaryStatistics();
+-        close();
+-        return result;
++        try {
++            IntSummaryStatistics result = delegate.summaryStatistics();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean anyMatch(IntPredicate predicate) {
+-        boolean result = delegate.anyMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.anyMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean allMatch(IntPredicate predicate) {
+-        boolean result = delegate.allMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.allMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean noneMatch(IntPredicate predicate) {
+-        boolean result = delegate.noneMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.noneMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalInt findFirst() {
+-        OptionalInt result = delegate.findFirst();
+-        close();
+-        return result;
++        try {
++            OptionalInt result = delegate.findFirst();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalInt findAny() {
+-        OptionalInt result = delegate.findAny();
+-        close();
+-        return result;
++        try {
++            OptionalInt result = delegate.findAny();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public LongStream asLongStream() {
+-        LongStream result = delegate.asLongStream();
+-        close();
+-        return result;
++        return new ClosingLongStream(delegate.asLongStream());
+     }
+ 
+     @Override
+     public DoubleStream asDoubleStream() {
+-        DoubleStream result = delegate.asDoubleStream();
+-        close();
+-        return result;
++        return new ClosingDoubleStream(delegate.asDoubleStream());
+     }
+ 
+     @Override
+@@ -289,7 +370,13 @@ class ClosingIntStream implements IntStream {
+ 
+         @Override
+         public boolean hasNext() {
+-            final boolean res = iterator.hasNext();
++            final boolean res;
++            try {
++                res = iterator.hasNext();
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -308,7 +395,12 @@ class ClosingIntStream implements IntStream {
+ 
+         @Override
+         public void forEachRemaining(IntConsumer action) {
+-            iterator.forEachRemaining(action);
++            try {
++                iterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+ 
+@@ -328,7 +420,13 @@ class ClosingIntStream implements IntStream {
+ 
+         @Override
+         public boolean tryAdvance(IntConsumer action) {
+-            final boolean res = spliterator.tryAdvance(action);
++            final boolean res;
++            try {
++                res = spliterator.tryAdvance(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -337,7 +435,12 @@ class ClosingIntStream implements IntStream {
+ 
+         @Override
+         public void forEachRemaining(IntConsumer action) {
+-            spliterator.forEachRemaining(action);
++            try {
++                spliterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+ 
+diff --git a/server-spi-private/src/main/java/org/keycloak/utils/ClosingLongStream.java b/server-spi-private/src/main/java/org/keycloak/utils/ClosingLongStream.java
+index f9fbf8f35..afbbb027b 100644
+--- a/server-spi-private/src/main/java/org/keycloak/utils/ClosingLongStream.java
++++ b/server-spi-private/src/main/java/org/keycloak/utils/ClosingLongStream.java
+@@ -105,126 +105,209 @@ class ClosingLongStream implements LongStream {
+ 
+     @Override
+     public void forEach(LongConsumer action) {
+-        delegate.forEach(action);
++        try {
++            delegate.forEach(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public void forEachOrdered(LongConsumer action) {
+-        delegate.forEachOrdered(action);
++        try {
++            delegate.forEachOrdered(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public long[] toArray() {
+-        long[] result = delegate.toArray();
+-        close();
+-        return result;
++        try {
++            long[] result = delegate.toArray();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public long reduce(long identity, LongBinaryOperator op) {
+-        long result = delegate.reduce(identity, op);
+-        close();
+-        return result;
++        try {
++            long result = delegate.reduce(identity, op);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalLong reduce(LongBinaryOperator op) {
+-        OptionalLong result = delegate.reduce(op);
+-        close();
+-        return result;
++        try {
++            OptionalLong result = delegate.reduce(op);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public <R> R collect(Supplier<R> supplier, ObjLongConsumer<R> accumulator, BiConsumer<R, R> combiner) {
+-        R result = delegate.collect(supplier, accumulator, combiner);
+-        close();
+-        return result;
++        try {
++            R result = delegate.collect(supplier, accumulator, combiner);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public long sum() {
+-        long result = delegate.sum();
+-        close();
+-        return result;
++        try {
++            long result = delegate.sum();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalLong min() {
+-        OptionalLong result = delegate.min();
+-        close();
+-        return result;
++        try {
++            OptionalLong result = delegate.min();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalLong max() {
+-        OptionalLong result = delegate.max();
+-        close();
+-        return result;
++        try {
++            OptionalLong result = delegate.max();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public long count() {
+-        long result = delegate.count();
+-        close();
+-        return result;
++        try {
++            long result = delegate.count();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalDouble average() {
+-        OptionalDouble result = delegate.average();
+-        close();
+-        return result;
++        try {
++            OptionalDouble result = delegate.average();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public LongSummaryStatistics summaryStatistics() {
+-        LongSummaryStatistics result = delegate.summaryStatistics();
+-        close();
+-        return result;
++        try {
++            LongSummaryStatistics result = delegate.summaryStatistics();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean anyMatch(LongPredicate predicate) {
+-        boolean result = delegate.anyMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.anyMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean allMatch(LongPredicate predicate) {
+-        boolean result = delegate.allMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.allMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean noneMatch(LongPredicate predicate) {
+-        boolean result = delegate.noneMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.noneMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalLong findFirst() {
+-        OptionalLong result = delegate.findFirst();
+-        close();
+-        return result;
++        try {
++            OptionalLong result = delegate.findFirst();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public OptionalLong findAny() {
+-        OptionalLong result = delegate.findAny();
+-        close();
+-        return result;
++        try {
++            OptionalLong result = delegate.findAny();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public DoubleStream asDoubleStream() {
+-        DoubleStream result = delegate.asDoubleStream();
+-        close();
+-        return result;
++        return new ClosingDoubleStream(delegate.asDoubleStream());
+     }
+ 
+     @Override
+@@ -282,7 +365,13 @@ class ClosingLongStream implements LongStream {
+ 
+         @Override
+         public boolean hasNext() {
+-            final boolean res = iterator.hasNext();
++            final boolean res;
++            try {
++                res = iterator.hasNext();
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -301,7 +390,12 @@ class ClosingLongStream implements LongStream {
+ 
+         @Override
+         public void forEachRemaining(LongConsumer action) {
+-            iterator.forEachRemaining(action);
++            try {
++                iterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+ 
+@@ -321,7 +415,13 @@ class ClosingLongStream implements LongStream {
+ 
+         @Override
+         public boolean tryAdvance(LongConsumer action) {
+-            final boolean res = spliterator.tryAdvance(action);
++            final boolean res;
++            try {
++                res = spliterator.tryAdvance(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -330,7 +430,12 @@ class ClosingLongStream implements LongStream {
+ 
+         @Override
+         public void forEachRemaining(LongConsumer action) {
+-            spliterator.forEachRemaining(action);
++            try {
++                spliterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+ 
+diff --git a/server-spi-private/src/main/java/org/keycloak/utils/ClosingStream.java b/server-spi-private/src/main/java/org/keycloak/utils/ClosingStream.java
+index 2c554720f..8b68bda95 100644
+--- a/server-spi-private/src/main/java/org/keycloak/utils/ClosingStream.java
++++ b/server-spi-private/src/main/java/org/keycloak/utils/ClosingStream.java
+@@ -125,119 +125,204 @@ class ClosingStream<R> implements Stream<R> {
+ 
+     @Override
+     public void forEach(Consumer<? super R> action) {
+-        delegate.forEach(action);
++        try {
++            delegate.forEach(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public void forEachOrdered(Consumer<? super R> action) {
+-        delegate.forEachOrdered(action);
++        try {
++            delegate.forEachOrdered(action);
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+         close();
+     }
+ 
+     @Override
+     public Object[] toArray() {
+-        Object[] result = delegate.toArray();
+-        close();
+-        return result;
++        try {
++            Object[] result = delegate.toArray();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public <A> A[] toArray(IntFunction<A[]> generator) {
+-        A[] result = delegate.toArray(generator);
+-        close();
+-        return result;
++        try {
++            A[] result = delegate.toArray(generator);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public R reduce(R identity, BinaryOperator<R> accumulator) {
+-        R result = delegate.reduce(identity, accumulator);
+-        close();
+-        return result;
++        try {
++            R result = delegate.reduce(identity, accumulator);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public Optional<R> reduce(BinaryOperator<R> accumulator) {
+-        Optional<R> result = delegate.reduce(accumulator);
+-        close();
+-        return result;
++        try {
++            Optional<R> result = delegate.reduce(accumulator);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public <U> U reduce(U identity, BiFunction<U, ? super R, U> accumulator, BinaryOperator<U> combiner) {
+-        U result = delegate.reduce(identity, accumulator, combiner);
+-        close();
+-        return result;
++        try {
++            U result = delegate.reduce(identity, accumulator, combiner);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public <R1> R1 collect(Supplier<R1> supplier, BiConsumer<R1, ? super R> accumulator, BiConsumer<R1, R1> combiner) {
+-        R1 result = delegate.collect(supplier, accumulator, combiner);
+-        close();
+-        return result;
++        try {
++            R1 result = delegate.collect(supplier, accumulator, combiner);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public <R1, A> R1 collect(Collector<? super R, A, R1> collector) {
+-        R1 result = delegate.collect(collector);
+-        close();
+-        return result;
++        try {
++            R1 result = delegate.collect(collector);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public Optional<R> min(Comparator<? super R> comparator) {
+-        Optional<R> result = delegate.min(comparator);
+-        close();
+-        return result;
++        try {
++            Optional<R> result = delegate.min(comparator);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public Optional<R> max(Comparator<? super R> comparator) {
+-        Optional<R> result = delegate.max(comparator);
+-        close();
+-        return result;
++        try {
++            Optional<R> result = delegate.max(comparator);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public long count() {
+-        long result = delegate.count();
+-        close();
+-        return result;
++        try {
++            long result = delegate.count();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean anyMatch(Predicate<? super R> predicate) {
+-        boolean result = delegate.anyMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.anyMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean allMatch(Predicate<? super R> predicate) {
+-        boolean result = delegate.allMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.allMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public boolean noneMatch(Predicate<? super R> predicate) {
+-        boolean result = delegate.noneMatch(predicate);
+-        close();
+-        return result;
++        try {
++            boolean result = delegate.noneMatch(predicate);
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public Optional<R> findFirst() {
+-        Optional<R> result = delegate.findFirst();
+-        close();
+-        return result;
++        try {
++            Optional<R> result = delegate.findFirst();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+     public Optional<R> findAny() {
+-        Optional<R> result = delegate.findAny();
+-        close();
+-        return result;
++        try {
++            Optional<R> result = delegate.findAny();
++            close();
++            return result;
++        } catch (RuntimeException e) {
++            close();
++            throw e;
++        }
+     }
+ 
+     @Override
+@@ -290,7 +375,13 @@ class ClosingStream<R> implements Stream<R> {
+ 
+         @Override
+         public boolean hasNext() {
+-            final boolean res = iterator.hasNext();
++            final boolean res;
++            try {
++                res = iterator.hasNext();
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -309,7 +400,12 @@ class ClosingStream<R> implements Stream<R> {
+ 
+         @Override
+         public void forEachRemaining(Consumer<? super R> action) {
+-            iterator.forEachRemaining(action);
++            try {
++                iterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+     }
+@@ -324,7 +420,13 @@ class ClosingStream<R> implements Stream<R> {
+ 
+         @Override
+         public boolean tryAdvance(Consumer<? super R> action) {
+-            final boolean res = spliterator.tryAdvance(action);
++            final boolean res;
++            try {
++                res = spliterator.tryAdvance(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             if (! res) {
+                 close();
+             }
+@@ -333,7 +435,12 @@ class ClosingStream<R> implements Stream<R> {
+ 
+         @Override
+         public void forEachRemaining(Consumer<? super R> action) {
+-            spliterator.forEachRemaining(action);
++            try {
++                spliterator.forEachRemaining(action);
++            } catch (RuntimeException e) {
++                close();
++                throw e;
++            }
+             close();
+         }
+ 
