@@ -6,4 +6,7 @@ inspect_model: openai-api/gateway/devstral-2512
 required_env: [GATEWAY_BASE_URL, GATEWAY_API_KEY]
 connection:
   proxy: direct
+  # the gateway can hold a call open without answering: drop and retry it after 15 min
+  # (above the slowest legitimate reply seen so far, about 15k tokens with no output cap)
+  attempt_timeout: 900
 # pricing: internal gateway, no per-token price; set one here to track an internal rate

@@ -27,9 +27,11 @@ inspect_model: mockllm/model
 
 # How the host reaches an OpenAI-compatible provider. Default: none (Inspect's client).
 # proxy: environment (default, HTTP(S)_PROXY and OS settings) or direct (ignore proxies,
-# for a gateway behind a VPN that drops proxied calls).
+# for a gateway behind a VPN that drops proxied calls). attempt_timeout: seconds before a
+# call with no reply is dropped and retried (for a provider that can hang).
 # connection:
 #   proxy: direct
+#   attempt_timeout: 900
 
 # USD per 1M tokens. Unset cache prices are charged at the input rate. Without pricing,
 # cost is reported as "unknown".

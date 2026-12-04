@@ -253,7 +253,7 @@ sx_unlock
 
 # --------------------------------------------------------------------------- OpenCode
 
-# Per-call config: only the provider's baseURL changes, so OpenCode's catalog entry
+# Per-call config: only the provider's baseURL and header timeout change, so OpenCode's catalog entry
 # for the model (context and output limits, reasoning) stays in effect. Read-only calls
 # deny edit and bash for every agent (the plan agent and its subagents): OpenCode's plan
 # agent runs shell commands, which can write files, and --dangerously-skip-permissions
@@ -261,7 +261,9 @@ sx_unlock
 # The deny goes in OPENCODE_CONFIG_CONTENT, which overrides global config, and project
 # config (workspace opencode.json, .opencode/) is off: both are agent-writable and
 # would otherwise re-allow bash. The caller's OPENCODE_* variables are dropped.
-printf '{"$schema":"https://opencode.ai/config.json","provider":{"%s":{"options":{"baseURL":"%s/v1"}}}}\n' \
+# headerTimeout: the bridge answers only once the whole reply is in (including a gateway
+# call's deadline and rate-limit waits); at OpenCode's 300 s default it re-sends the turn.
+printf '{"$schema":"https://opencode.ai/config.json","provider":{"%s":{"options":{"baseURL":"%s/v1","headerTimeout":3600000}}}}\n' \
     "$sx_provider" "$sx_base" >"$sx_dir/opencode.json"
 if [ "$sx_read_only" = 1 ]; then
     for sx_var in $(env | sed -n 's/^\(OPENCODE_[A-Za-z0-9_]*\)=.*/\1/p'); do

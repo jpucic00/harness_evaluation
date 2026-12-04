@@ -402,7 +402,9 @@ def test_worker_routes_through_bridge(shell: str, tmp_path: Path) -> None:
     assert worker.fake("stdin") == "fix the bug\n"
     config = json.loads(worker.fake("config.json"))
     assert config["provider"] == {
-        "openrouter": {"options": {"baseURL": "http://localhost:3001/v1"}}
+        "openrouter": {
+            "options": {"baseURL": "http://localhost:3001/v1", "headerTimeout": 3_600_000}
+        }
     }
     assert "permission" not in config
     assert worker.fake("env").strip() == "KEY=sk-none BASH=1740000"

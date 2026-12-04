@@ -85,6 +85,12 @@ class Connection(_Strict):
     proxy: Literal["environment", "direct"] = "environment"
     """``direct`` ignores HTTP(S)_PROXY and the OS proxy settings: for a gateway reached
     over a VPN that drops proxied calls ("Server disconnected without sending a response")."""
+    attempt_timeout: int | None = Field(default=None, ge=1)
+    """Seconds one call attempt may take before it is dropped and retried (Inspect's
+    ``attempt_timeout``). For a gateway that can hold a request open without ever answering,
+    which no read timeout catches. Retries stay uncapped in eval runs, so rate limits (429)
+    are still waited out, and only ``time_limit`` stops a call that keeps timing out. In
+    ``agenteval dev`` the session's deadline replaces it for the main model only."""
 
 
 SUBSCRIPTION_API = "subscription"

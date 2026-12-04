@@ -747,9 +747,15 @@ def _roles(
     return roles
 
 
+TRANSPORT_CONFIG = frozenset(
+    {"attempt_timeout", "timeout", "max_retries", "max_connections", "stream_idle_timeout"}
+)
+"""Generate-config keys about calling the provider, not about the sampled output."""
+
+
 def _sampling(header: EvalLog) -> dict[str, JsonValue]:
     config = header.eval.model_generate_config.model_dump(mode="json", exclude_none=True)
-    return {k: to_json(v) for k, v in config.items()}
+    return {k: to_json(v) for k, v in config.items() if k not in TRANSPORT_CONFIG}
 
 
 def _suite_from_scorers(header: EvalLog) -> str | None:

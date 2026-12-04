@@ -9,6 +9,9 @@ built from Inspect's own client defaults (timeouts, keepalive, connect retry), w
 - The trust Inspect's default client uses: ``SSL_CERT_FILE``, else ``SSL_CERT_DIR``, else
   the OS trust store (macOS Keychain, Windows store, Linux system store) via truststore.
   It is passed explicitly, because ``trust_env=False`` stops httpx from reading it.
+- ``attempt_timeout``: a call with no complete reply after that many seconds is dropped
+  and retried (Inspect's ``attempt_timeout`` in the model's own config, so it also holds
+  for bridged worker and developer calls).
 - A client certificate (mTLS) from ``MTLS_CERT_FILE`` / ``MTLS_KEY_FILE`` /
   ``MTLS_KEY_PASSWORD``, or from a ``.p12``/``.pfx`` bundle in ``MTLS_PKCS12_FILE`` /
   ``MTLS_PKCS12_PASSWORD`` (needs the ``mtls`` extra: ``uv sync --extra mtls``).
@@ -24,7 +27,7 @@ import tempfile
 
 import httpx2
 from inspect_ai._util.http_defaults_httpx2 import default_client_kwargs
-from inspect_ai.model import Model, get_model
+from inspect_ai.model import GenerateConfig, Model, get_model
 from openai import DefaultAsyncHttpxClient
 
 import agenteval.providers  # noqa: F401  (registers the subscription/ and claude-cli/ models)
@@ -54,6 +57,7 @@ def build_model(profile: ModelProfile) -> Model:
     if key not in _models:
         model = get_model(
             profile.inspect_model,
+            config=GenerateConfig(attempt_timeout=profile.connection.attempt_timeout),
             memoize=False,
             http_client=http_client(profile.connection),
             **profile.model_args,

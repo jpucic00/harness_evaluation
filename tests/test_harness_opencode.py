@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -158,7 +159,13 @@ def test_agent_kwargs() -> None:
         "session_title": "t",
         "version": "sandbox",
         "user": "agent",
-        "env": {"A": "1", "ANTHROPIC_API_KEY": "sk-none"},
+        "env": {
+            "A": "1",
+            "ANTHROPIC_API_KEY": "sk-none",
+            "OPENCODE_CONFIG_CONTENT": json.dumps(
+                {"provider": {"anthropic": {"options": {"headerTimeout": 3_600_000}}}}
+            ),
+        },
     }
     plain = opencode.agent_kwargs(make_cell(), user="root", system_prompt=None, env={})
     assert "system_prompt" not in plain
@@ -176,6 +183,8 @@ def test_agent_kwargs_cli_model_from_model_profile() -> None:
     )
     kwargs = opencode.agent_kwargs(no_override, user="agent", system_prompt=None, env={})
     assert kwargs["opencode_model"] == "openrouter/qwen/qwen3.8-27b"
+    config = json.loads(kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert config == {"provider": {"openrouter": {"options": {"headerTimeout": 3_600_000}}}}
     # an explicit harness agent_model wins over the model profile
     overridden = cell.model_copy(update={"model": model})
     kwargs = opencode.agent_kwargs(overridden, user="agent", system_prompt=None, env={})
@@ -422,6 +431,9 @@ async def test_run_agent_uses_store_canaries(monkeypatch: pytest.MonkeyPatch) ->
         "GITHUB_TOKEN": "AGENTEVAL_CANARY_gh",
         "CANARY_X": "1",
         "ANTHROPIC_API_KEY": "sk-none",
+        "OPENCODE_CONFIG_CONTENT": json.dumps(
+            {"provider": {"anthropic": {"options": {"headerTimeout": opencode.HEADER_TIMEOUT_MS}}}}
+        ),
     }
     assert state.metadata[constants.METADATA_MODE] == {
         "mode": None,

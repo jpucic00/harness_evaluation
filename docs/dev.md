@@ -151,7 +151,7 @@ is retried twice. Then the bridge returns the error to the CLI, instead of retry
 forever while the CLI shows only a spinner. OpenCode shows the error, for example
 `Connection error. [retrying attempt #1]`, and keeps retrying with its own backoff, so the
 session goes on once the provider answers again. The retry limit does not cut a slow call
-short: one attempt may take up to 15 minutes. If calls keep failing, test the model from
+short: one attempt of the main model may take up to 15 minutes (a gateway worker model's own `connection.attempt_timeout` applies to its calls). If calls keep failing, test the model from
 your machine with `scripts/check_model.py`
 ([dev-features.md](dev-features.md#troubleshooting-and-limits)).
 

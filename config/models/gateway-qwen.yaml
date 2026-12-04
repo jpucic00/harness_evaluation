@@ -7,6 +7,9 @@ inspect_model: openai-api/gateway/qwen/qwen3.8-27b
 required_env: [GATEWAY_BASE_URL, GATEWAY_API_KEY]
 connection:
   proxy: direct
+  # the gateway can hold a call open without answering: drop and retry it after 15 min
+  # (above the slowest legitimate reply seen so far, about 15k tokens with no output cap)
+  attempt_timeout: 900
 agent_models:
   # OpenCode's catalog id of this model (also the code default, kept explicit because it
   # names this model). Not the gateway id: an unknown id such as qwen/qwen3.8-27b becomes a

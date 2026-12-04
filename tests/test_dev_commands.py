@@ -181,7 +181,10 @@ def _start(checkout: Path, tmp_path: Path, **kwargs: Any) -> int:
     ("kwargs", "error"),
     [
         # an unpriced gateway profile: a cost cap could never trip
-        ({"model": "gateway-gpt-oss-120b", "cost_limit": 1.0}, "no pricing in: gateway-gpt-oss-120b"),
+        (
+            {"model": "gateway-gpt-oss-120b", "cost_limit": 1.0},
+            "no pricing in: gateway-gpt-oss-120b",
+        ),
         (
             {"harness": "claude-code-subagents-none", "subagent_model": "gateway-gpt-oss-120b",
              "cost_limit": 1.0},

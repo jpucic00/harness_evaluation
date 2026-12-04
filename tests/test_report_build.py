@@ -1747,3 +1747,15 @@ def test_view_command_is_relative(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.chdir(elsewhere)
     (record,) = load_logs(Path("../logs/wave1")).samples
     assert record.view_command == "inspect view --log-dir ../logs/wave1/client_golang"
+
+
+def test_sampling_leaves_out_transport_settings() -> None:
+    from types import SimpleNamespace
+
+    from inspect_ai.model import GenerateConfig
+
+    from agenteval.report import records
+
+    config = GenerateConfig(temperature=0.2, attempt_timeout=900, max_retries=3, timeout=60)
+    header = SimpleNamespace(eval=SimpleNamespace(model_generate_config=config))
+    assert records._sampling(header) == {"temperature": 0.2}  # type: ignore[arg-type]

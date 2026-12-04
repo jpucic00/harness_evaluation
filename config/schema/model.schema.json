@@ -14,6 +14,20 @@
           ],
           "title": "Proxy",
           "type": "string"
+        },
+        "attempt_timeout": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seconds one call attempt may take before it is dropped and retried (Inspect's\n``attempt_timeout``). For a gateway that can hold a request open without ever answering,\nwhich no read timeout catches. Retries stay uncapped in eval runs, so rate limits (429)\nare still waited out, and only ``time_limit`` stops a call that keeps timing out. In\n``agenteval dev`` the session's deadline replaces it for the main model only.",
+          "title": "Attempt Timeout"
         }
       },
       "title": "Connection",

@@ -172,7 +172,7 @@ unless the file sets `name:`. They are validated strictly: an unknown key is an 
 
 | Kind | Controls | Key fields |
 | --- | --- | --- |
-| Model ([config/models/](../config/models/)) | The LLM behind the bridge | `inspect_model`, `model_args`, `connection` (proxy policy, TLS), `pricing` (USD per 1M tokens), `required_env`, `agent_models` |
+| Model ([config/models/](../config/models/)) | The LLM behind the bridge | `inspect_model`, `model_args`, `connection` (proxy policy, TLS, per-call deadline), `pricing` (USD per 1M tokens), `required_env`, `agent_models` |
 | Harness ([config/harnesses/](../config/harnesses/)) | Agent CLI, version and inner sandbox | `agent`, `version`, `inner_sandbox` (`type`, `hide_paths`, `extra_writable_paths`, `network`, `clear_env`, `env_passthrough`), `env`, `system_prompt`, `options` |
 | Environment ([config/environments/](../config/environments/)) | Where samples run | `provider` (`tart`/`docker`/`sbx`), `agent_user`, `workspace`, `egress`, `ambient_secrets`, `max_concurrent`, `probe`, `tart` / `docker` / `sbx` settings (Docker: `security_opt`, `bwrap_security_opt`, `pids_limit`, ...; sbx: `image`, `cpus`, `memory`) |
 | Run ([config/runs/](../config/runs/)) | What to execute | `models`, `harnesses`, `environments`, `suites` (+ `options`), `epochs`, `limits`, `max_samples`, `max_tasks`, `retry_attempts`, `fail_on_error`, `log_dir`, `report_dir`, `resource_interval` |

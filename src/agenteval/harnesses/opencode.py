@@ -10,6 +10,7 @@ lives inside the inner sandbox while the Inspect model bridge stays outside.
 
 from __future__ import annotations
 
+import json
 import shlex
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -32,6 +33,12 @@ WRAPPER_MARKER = "agenteval opencode wrapper"
 
 RESERVED_OPTIONS = frozenset({"version", "user", "env", "sandbox", "bridged_tools"})
 """inspect_swe.opencode arguments owned by the harness (not settable via ``options``)."""
+HEADER_TIMEOUT_MS = 3_600_000
+"""OpenCode's wait for response headers (1 h; its default is 300 s). The bridge's chat
+completions route sends headers only once Inspect has the whole reply, which includes a
+gateway call's deadline (``connection.attempt_timeout``) and rate-limit backoff. At the
+default, OpenCode gives up after 300 s and sends the turn again while the first call is still
+running (checked with OpenCode 1.19.3)."""
 
 
 def render_wrapper(binary: str) -> str:
@@ -60,12 +67,18 @@ def agent_kwargs(
     extra: dict[str, Any] = {}
     agent_env = dict(env)
     cli_model = harness.agent_model or cell.model.agent_models.get(harness.agent)
+    provider = "anthropic"
     if cli_model:
         extra["opencode_model"] = cli_model
         # OpenCode refuses to start a provider without its key variable. Requests go
         # to the Inspect bridge, so a placeholder is enough; real keys stay on the host.
         provider = cli_model.split("/", 1)[0] if "/" in cli_model else "anthropic"
         agent_env.setdefault(f"{provider.upper().replace('-', '_')}_API_KEY", "sk-none")
+    # merged over the config inspect_swe writes (which sets the provider's baseURL)
+    agent_env.setdefault(
+        "OPENCODE_CONFIG_CONTENT",
+        json.dumps({"provider": {provider: {"options": {"headerTimeout": HEADER_TIMEOUT_MS}}}}),
+    )
     if bridged_tools:
         extra["bridged_tools"] = list(bridged_tools)
     return factory_kwargs(

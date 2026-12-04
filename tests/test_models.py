@@ -98,6 +98,21 @@ def test_build_model_with_connection_passes_http_client(
     assert "http_client" not in model.model_args  # logs keep the plain model_args
 
 
+def test_build_model_sets_the_attempt_timeout_in_the_models_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(models, "get_model", fake_get_model(calls))
+    models.build_model(gateway_profile(connection=Connection(proxy="direct", attempt_timeout=7)))
+    models.build_model(gateway_profile(name="other", connection=Connection(proxy="direct")))
+    assert [c["config"].attempt_timeout for c in calls] == [7, None]
+
+
+def test_connection_attempt_timeout_must_be_positive() -> None:
+    with pytest.raises(ValueError):
+        Connection(attempt_timeout=0)
+
+
 def test_build_model_reuses_one_model_per_profile_and_tls_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -124,7 +139,7 @@ def test_gateway_profiles_connect_directly() -> None:
     gateways = [p for p in profiles.values() if p.inspect_model.startswith("openai-api/gateway/")]
     assert gateways
     for profile in gateways:
-        assert profile.connection == Connection(proxy="direct"), profile.name
+        assert profile.connection == Connection(proxy="direct", attempt_timeout=900), profile.name
     assert profiles["qwen38-27b"].connection is None  # OpenRouter keeps Inspect's client
 
 
@@ -262,6 +277,54 @@ async def test_direct_connection_skips_a_dropping_proxy(
     direct = models.build_model(gateway_profile(connection=Connection(proxy="direct")))
     output = await direct.generate("hi", config=config)
     assert output.completion == "ok"
+
+
+class _HangingOnceGateway(BaseHTTPRequestHandler):
+    """Holds the first request open, trickling a byte every 0.2 s (as the company gateway
+    does), and answers every later one."""
+
+    requests = 0
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers.get("content-length", 0)))
+        type(self).requests += 1
+        if type(self).requests == 1:
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            try:
+                for _ in range(50):  # 10 s, well past the 1 s deadline
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+                    threading.Event().wait(0.2)
+            except OSError:
+                pass  # the client gave up on the call
+            return
+        body = _completion("ok")
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+async def test_attempt_timeout_drops_and_retries_a_hanging_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _HangingOnceGateway.requests = 0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _HangingOnceGateway)
+    for port in _serve(server):
+        monkeypatch.setenv("GATEWAY_BASE_URL", f"http://127.0.0.1:{port}/v1")
+        monkeypatch.setenv("GATEWAY_API_KEY", "dummy")
+        profile = gateway_profile(connection=Connection(proxy="direct", attempt_timeout=1))
+        output = await models.build_model(profile).generate(
+            "hi", config=GenerateConfig(max_retries=2)
+        )
+        assert output.completion == "ok"
+        assert _HangingOnceGateway.requests == 2  # the hung call was dropped and sent again
 
 
 # ------------------------------------------------------------------ mTLS
