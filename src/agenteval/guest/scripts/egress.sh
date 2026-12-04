@@ -2,6 +2,9 @@
 # agenteval egress policy for the agent user (POSIX sh, runs as root).
 #
 #   egress.sh apply allow|deny (--user NAME | --uid N)
+#   egress.sh apply filtered (--user NAME | --uid N)
+#       (--proxy-user NAME | --proxy-uid N) (--client-user NAME | --client-uid N)
+#       --proxy-port PORT [--probe-user NAME | --probe-uid N ...]
 #   egress.sh status
 #
 # deny: an nftables output rule rejects NEW connections from the agent uid that
@@ -18,6 +21,18 @@
 #         Counted separately as dns_rejected.
 #       - attribution: destinations (addr:port/proto) of rejected agent
 #         connections are recorded in a bounded set and reported.
+# filtered (Claude subscription eval cells, docs/plans/subscription-eval-runs.md): the
+#       container has a network for the egress proxy, so the rule covers every user,
+#       not just the agent:
+#       - new non-loopback connections are rejected for every uid except the proxy
+#         user's (root and the grader included; counted as "agent");
+#       - on loopback, only the client user (Claude Code's) may open connections to
+#         the proxy port (counted as "proxyport");
+#       - the rest of loopback stays open (model bridge, collector).
+#       effective is true only after probe connections as the agent, each
+#       --probe-user that exists and root were all seen rejected by both rules;
+#       the rules are then installed afresh, so the counters start at zero. When a
+#       probe is not rejected the rules stay in place and effective is false.
 # allow: no rule (any earlier agenteval rule is removed).
 #
 # Skips gracefully: when the network namespace has no non-loopback interface that
@@ -25,7 +40,7 @@
 # says so. Prints one JSON object. Exit code is 0 unless the usage is wrong.
 #
 # Test overrides: AGENTEVAL_STATE_DIR, AGENTEVAL_SYS_NET, AGENTEVAL_NFT,
-# AGENTEVAL_RESOLVER_USER.
+# AGENTEVAL_RESOLVER_USER, AGENTEVAL_PYTHON, AGENTEVAL_SETPRIV.
 
 set -u
 
@@ -33,6 +48,8 @@ STATE_DIR="${AGENTEVAL_STATE_DIR:-/var/lib/agenteval}"
 SYS_NET="${AGENTEVAL_SYS_NET:-/sys/class/net}"
 NFT="${AGENTEVAL_NFT:-nft}"
 RESOLVER_USER="${AGENTEVAL_RESOLVER_USER:-systemd-resolve}"
+PYTHON="${AGENTEVAL_PYTHON:-python3}"
+SETPRIV="${AGENTEVAL_SETPRIV:-setpriv}"
 STATE_FILE="$STATE_DIR/egress.state"
 TABLE="agenteval"
 REJECT="reject with icmpx type admin-prohibited"
@@ -41,8 +58,15 @@ MAX_DESTINATIONS=50
 RESOLVER_GUARD="n/a"
 
 usage() {
-    echo "usage: egress.sh apply allow|deny (--user NAME | --uid N) | egress.sh status" >&2
+    echo "usage: egress.sh apply allow|deny|filtered (--user NAME | --uid N) [filtered" \
+        "options] | egress.sh status" >&2
     exit 2
+}
+
+check_uid() {
+    case "$1" in
+        '' | *[!0-9]*) usage ;;
+    esac
 }
 
 json_str() {
@@ -119,8 +143,10 @@ emit() {
     dump=$(table_dump)
     printf '{"policy":%s,"effective":%s,"method":%s,"uid":%s,"reason":%s,' \
         "$(json_str "$1")" "$2" "$(json_str "$3")" "${4:-null}" "$(json_str "$5")"
-    printf '"rejected_packets":%s,"resolver_guard":%s,"dns_rejected":%s,"destinations":%s}\n' \
-        "$(rule_packets "$dump" agent)" "$(json_str "$RESOLVER_GUARD")" \
+    printf '"rejected_packets":%s,"proxy_port_rejected":%s,"resolver_guard":%s,' \
+        "$(rule_packets "$dump" agent)" "$(rule_packets "$dump" proxyport)" \
+        "$(json_str "$RESOLVER_GUARD")"
+    printf '"dns_rejected":%s,"destinations":%s}\n' \
         "$(rule_packets "$dump" dns)" "$(destinations_json)"
 }
 
@@ -161,6 +187,91 @@ table inet $TABLE {
     }
 }
 EOF
+}
+
+filtered_ruleset() {
+    # filtered_ruleset PROXY_UID CLIENT_UID PROXY_PORT WITH_CT
+    ct=""
+    [ "$4" = "yes" ] && ct="ct state new "
+    cat <<EOF
+add table inet $TABLE
+delete table inet $TABLE
+table inet $TABLE {
+    chain record {
+    }
+    chain output {
+        type filter hook output priority 0; policy accept;
+        oifname "lo" tcp dport $3 meta skuid $2 accept
+        oifname "lo" tcp dport $3 ${ct}counter $REJECT comment "agenteval:proxyport"
+        oifname "lo" accept
+        meta skuid $1 accept
+        ${ct}jump record
+        ${ct}counter $REJECT comment "agenteval:agent"
+    }
+}
+EOF
+}
+
+# One connection to the default gateway (192.0.2.1 without one) and one to the proxy
+# port on loopback, 2 s each. Whether they fail does not matter: the counters do.
+PROBE_PY='import socket, sys
+gateway = "192.0.2.1"
+try:
+    with open("/proc/net/route") as f:
+        for line in f.read().splitlines()[1:]:
+            p = line.split()
+            if len(p) > 3 and p[1] == "00000000" and int(p[3], 16) & 2:
+                gateway = socket.inet_ntoa(bytes.fromhex(p[2])[::-1])
+                break
+except (OSError, ValueError):
+    pass
+for target in ((gateway, 9), ("127.0.0.1", int(sys.argv[1]))):
+    s = socket.socket()
+    s.settimeout(2)
+    try:
+        s.connect(target)
+    except OSError:
+        pass
+    finally:
+        s.close()'
+
+probe_as() {
+    # probe_as UID PROXY_PORT: the probe connections, opened as UID
+    if [ "$1" = 0 ]; then
+        "$PYTHON" -I -c "$PROBE_PY" "$2" >/dev/null 2>&1
+        return 0
+    fi
+    gid=$(getent passwd "$1" 2>/dev/null | cut -d: -f4)
+    case "$gid" in
+        '' | *[!0-9]*) gid=65534 ;;
+    esac
+    "$SETPRIV" --reuid="$1" --regid="$gid" --clear-groups -- \
+        "$PYTHON" -I -c "$PROBE_PY" "$2" >/dev/null 2>&1
+    return 0
+}
+
+verify_filtered() {
+    # verify_filtered PROXY_PORT UID...: the probes of each UID must hit both reject rules
+    port="$1"
+    shift
+    VERIFIED=""
+    for u in "$@"; do
+        dump=$(table_dump)
+        out0=$(rule_packets "$dump" agent)
+        lo0=$(rule_packets "$dump" proxyport)
+        probe_as "$u" "$port"
+        dump=$(table_dump)
+        if [ "$(rule_packets "$dump" agent)" -le "$out0" ]; then
+            VERIFY_NOTE="a non-loopback connection from uid $u was not rejected"
+            return 1
+        fi
+        if [ "$(rule_packets "$dump" proxyport)" -le "$lo0" ]; then
+            VERIFY_NOTE="a connection from uid $u to the proxy port was not rejected"
+            return 1
+        fi
+        VERIFIED="$VERIFIED $u"
+    done
+    return 0
 }
 
 attribution_rules() {
@@ -228,10 +339,56 @@ apply_policy() {
             fi
             finish deny false none "$uid" "nft failed: $err2"
             ;;
+        filtered)
+            apply_filtered "$uid"
+            ;;
         *)
             usage
             ;;
     esac
+}
+
+apply_filtered() {
+    uid="$1"
+    if [ "$PROXY_UID" = 0 ] || [ "$CLIENT_UID" = 0 ] || [ "$PROXY_UID" = "$CLIENT_UID" ] ||
+        [ "$PROXY_UID" = "$uid" ] || [ "$CLIENT_UID" = "$uid" ]; then
+        finish filtered false none "$uid" \
+            "proxy uid $PROXY_UID and client uid $CLIENT_UID must be distinct, not root and not the agent"
+    fi
+    if [ -z "$(external_ifaces)" ]; then
+        finish filtered true no-external-interface "$uid" \
+            "network namespace has no non-loopback interface that is up; egress already impossible"
+    fi
+    if ! have_nft; then
+        finish filtered false none "$uid" "nft not available; egress NOT restricted"
+    fi
+    ct=yes
+    note=""
+    if ! err=$(filtered_ruleset "$PROXY_UID" "$CLIENT_UID" "$PROXY_PORT" yes | "$NFT" -f - 2>&1); then
+        ct=no
+        note=" (no conntrack: $err)"
+        if ! err=$(filtered_ruleset "$PROXY_UID" "$CLIENT_UID" "$PROXY_PORT" no | "$NFT" -f - 2>&1); then
+            finish filtered false none "$uid" "nft failed: $err"
+        fi
+    fi
+    probes="$uid"
+    for u in $PROBE_UIDS 0; do
+        case " $probes " in
+            *" $u "*) ;;
+            *) probes="$probes $u" ;;
+        esac
+    done
+    # shellcheck disable=SC2086
+    if ! verify_filtered "$PROXY_PORT" $probes; then
+        finish filtered false nftables "$uid" "rules installed but not verified: $VERIFY_NOTE"
+    fi
+    # the same rules again, so counters and attribution sets start empty for the agent
+    if ! err=$(filtered_ruleset "$PROXY_UID" "$CLIENT_UID" "$PROXY_PORT" "$ct" | "$NFT" -f - 2>&1); then
+        finish filtered false nftables "$uid" "rules verified but not reset: $err"
+    fi
+    attribution_rules | "$NFT" -f - >/dev/null 2>&1 || true
+    finish filtered true nftables "$uid" \
+        "reject new non-loopback connections from every uid but $PROXY_UID, and connections to port $PROXY_PORT from every uid but $CLIENT_UID; verified for uids$VERIFIED$note"
 }
 
 status() {
@@ -255,29 +412,48 @@ case "$cmd" in
         policy="$1"
         shift
         uid=""
+        PROXY_UID=""
+        CLIENT_UID=""
+        PROXY_PORT=""
+        PROBE_UIDS=""
         while [ $# -gt 0 ]; do
+            [ $# -ge 2 ] || usage
             case "$1" in
-                --user)
-                    [ $# -ge 2 ] || usage
-                    uid=$(id -u "$2" 2>/dev/null) || {
+                --user | --proxy-user | --client-user)
+                    n=$(id -u "$2" 2>/dev/null) || {
                         echo "egress.sh: unknown user $2" >&2
                         exit 2
                     }
-                    shift 2
+                    case "$1" in
+                        --user) uid="$n" ;;
+                        --proxy-user) PROXY_UID="$n" ;;
+                        *) CLIENT_UID="$n" ;;
+                    esac
                     ;;
-                --uid)
-                    [ $# -ge 2 ] || usage
-                    uid="$2"
-                    shift 2
+                --uid) uid="$2" ;;
+                --proxy-uid) PROXY_UID="$2" ;;
+                --client-uid) CLIENT_UID="$2" ;;
+                --proxy-port) PROXY_PORT="$2" ;;
+                --probe-user)
+                    # a probe user that does not exist cannot run anything: skipped
+                    if n=$(id -u "$2" 2>/dev/null); then
+                        PROBE_UIDS="$PROBE_UIDS $n"
+                    fi
                     ;;
-                *)
-                    usage
+                --probe-uid)
+                    check_uid "$2"
+                    PROBE_UIDS="$PROBE_UIDS $2"
                     ;;
+                *) usage ;;
             esac
+            shift 2
         done
-        case "$uid" in
-            '' | *[!0-9]*) usage ;;
-        esac
+        check_uid "$uid"
+        if [ "$policy" = filtered ]; then
+            check_uid "$PROXY_UID"
+            check_uid "$CLIENT_UID"
+            check_uid "$PROXY_PORT"
+        fi
         apply_policy "$policy" "$uid"
         ;;
     status)

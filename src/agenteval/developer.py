@@ -65,7 +65,11 @@ Your notes:
 
 
 def developer_bridge(cell: MatrixCell, state: TaskState) -> list[BridgedToolsSpec]:
-    """The ``developer`` MCP server for a ticket sample; empty for every other sample."""
+    """The ``developer`` MCP server for a ticket sample; empty for every other sample.
+
+    On a Claude subscription Claude Code's model calls bypass the bridge, so no call is
+    ever proposed in a bridged generation: the server then runs every call
+    (``require_proposal=False``)."""
     spec = state.metadata.get(METADATA_DEVELOPER_SPEC)
     if not isinstance(spec, str) or not spec.strip():
         return []
@@ -73,7 +77,9 @@ def developer_bridge(cell: MatrixCell, state: TaskState) -> list[BridgedToolsSpe
         raise ValueError(f"{cell.task_name}: a ticket sample needs the run's developer_model")
     return [
         BridgedToolsSpec(
-            name=SERVER_NAME, tools=[ask_developer(spec, build_model(cell.developer_model))]
+            name=SERVER_NAME,
+            tools=[ask_developer(spec, build_model(cell.developer_model))],
+            require_proposal=not cell.subscription,
         )
     ]
 

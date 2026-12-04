@@ -101,3 +101,46 @@ BWRAP_GROUP = "agenteval-bwrap"
 # Where Inspect's sandbox-tools server lives inside every environment (root-only).
 # Hidden from the inner sandbox; must match inspect_ai.util._sandbox._cli.
 SANDBOX_TOOLS_DIR = "/var/tmp/.da7be258e003d428"
+
+# ---------------------------------------------------------------- Claude subscription
+# Eval cells whose model has ``access: subscription``: Claude Code calls Anthropic itself
+# on the user's subscription (docs/plans/subscription-eval-runs.md). Three users in the
+# environment: CLAUDE_USER runs only the Claude Code binary, the agent user runs every
+# Bash command (through AGENT_BASH), PROXY_USER runs the egress proxy.
+CLAUDE_USER = "claudecli"
+PROXY_USER = "egressproxy"
+PROXY_PORT = 13133
+"""The egress proxy listens on 127.0.0.1 here: Claude Code's ``HTTPS_PROXY``."""
+PROXY_LOG = "/var/log/agenteval-egress-proxy.log"
+SUBSCRIPTION_HOSTS = ("api.anthropic.com", "platform.claude.com")
+"""Hosts the egress proxy tunnels to: model calls and OAuth token refresh."""
+SUBSCRIPTION_BRIDGE_PORT = 13131
+"""Inspect's model bridge (the OpenCode worker, ``ask_developer``); Claude Code itself does
+not use it. Exported to Claude Code and its shell as ``BRIDGE_URL_ENV``."""
+BRIDGE_URL_ENV = "AGENTEVAL_BRIDGE_URL"
+CLAUDE_RUN_DIR = "/run/agenteval"
+"""Root-only (0700): the pushed token and the per-sample launch files."""
+CLAUDE_TOKEN_FILE = f"{CLAUDE_RUN_DIR}/claude-token"
+"""The token, copied with ``docker cp`` (never through Inspect); the launcher deletes it."""
+CLAUDE_HOME = "/var/lib/agenteval-claude"
+"""CLAUDE_USER's home (0700). Not under STATE_DIR, which is root-only (0700)."""
+CLAUDE_CONFIG_DIR = f"{CLAUDE_HOME}/.claude"
+"""Claude Code's state: settings, skills, session transcripts (``projects/``). Owned by
+root, group CLAUDE_USER, mode 1770: Claude Code creates its state files there, but cannot
+replace the root-owned ``settings.json``, ``.claude.json`` and ``skills/`` (it applies the
+``env`` of both files, which would otherwise let it be pointed at another endpoint)."""
+CLAUDE_TMP = "/tmp/agenteval-claude"
+"""Claude Code's TMPDIR, shared with the agent (mode 3770, group = the agent's): the agent's
+shell writes each command's working-directory file there, where Claude Code reads it. The
+sticky bit keeps the agent from renaming or deleting Claude Code's own entries."""
+AGENT_BASH = "/usr/local/libexec/agenteval/agent-bash"
+"""Claude Code's ``CLAUDE_CODE_SHELL``: runs each command as the agent through sudo. The
+path must contain ``bash`` or Claude Code ignores it."""
+CLAUDE_LAUNCHER = "/usr/local/libexec/agenteval/claude-launch"
+CLAUDE_SUDOERS = "/etc/sudoers.d/agenteval-claude"
+MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json"
+STORE_CLAUDE_STREAM = "agenteval:claude_stream"
+"""Sample store: Claude Code's stdout, outcome and session transcripts (for export)."""
+METADATA_CLAUDE_USAGE = "agenteval_claude_usage"
+"""Sample metadata of a subscription run: how Claude Code's usage was booked (``outcome``,
+``basis``: ``result``, ``estimated`` or ``stream``, and the recorder's ``notes``)."""

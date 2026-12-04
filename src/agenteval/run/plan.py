@@ -118,6 +118,13 @@ class RunPlan:
     limit: int | None
     max_samples: int
     max_sandboxes: int
+    max_tasks: int = 1
+
+    @property
+    def subscription(self) -> bool:
+        """The run uses a Claude subscription, in the environment or through a host-side
+        ``claude-cli`` developer or grader (run one sample at a time)."""
+        return any(cell.uses_subscription for cell in self.cells)
 
     @property
     def log_dir(self) -> Path:
@@ -135,6 +142,8 @@ class RunPlan:
                 models.setdefault(cell.subagent_model.name, cell.subagent_model)
             if cell.developer_model is not None:
                 models.setdefault(cell.developer_model.name, cell.developer_model)
+            if cell.grader_model is not None:
+                models.setdefault(cell.grader_model.name, cell.grader_model)
         return list(models.values())
 
     def missing_env(self) -> list[str]:
@@ -223,9 +232,16 @@ def check_harnesses(cells: Sequence[MatrixCell]) -> None:
             check_harness(cell.harness, worker)
 
 
+SUBSCRIPTION_NOTE = (
+    "note: runs on a Claude subscription (Claude Code, or a claude-cli developer or grader) "
+    "run one sample at a time (max_tasks, max_samples and max_sandboxes 1); a plan limit "
+    "stops the run"
+)
+
+
 def plan_warnings(cells: Sequence[MatrixCell]) -> list[str]:
     """Settings that run but probably not as intended."""
-    warnings: list[str] = []
+    warnings: list[str] = [SUBSCRIPTION_NOTE] if any(c.uses_subscription for c in cells) else []
     for cell in cells:
         subagents = cell.harness.subagents
         worker_limit = subagents.time_limit if subagents is not None else None
@@ -235,6 +251,15 @@ def plan_warnings(cells: Sequence[MatrixCell]) -> list[str]:
                 f"warning: {cell.task_name}: the worker time limit ({worker_limit}s) is not "
                 f"below the sample time_limit ({sample_limit}s), so a worker call can use up "
                 "the whole sample"
+            )
+        cost_limit = cell.limits.cost_limit
+        models = (cell.model, cell.subagent_model, cell.developer_model, cell.grader_model)
+        unpriced = [m.name for m in models if m is not None and m.pricing is None]
+        if cost_limit is not None and unpriced:
+            warnings.append(
+                f"warning: {cell.task_name}: cost_limit ${cost_limit:g} counts priced models "
+                f"only; no pricing for {', '.join(dict.fromkeys(unpriced))}, so that spend "
+                "is left out of the cap"
             )
     return warnings
 
@@ -412,6 +437,9 @@ def plan_run(
     # eval_set takes one value for all tasks, so use the most constrained environment:
     # a Tart host that can boot 2 VMs must not be asked for 4 because Docker could.
     concurrency = min(cell.environment.max_concurrent for cell in cells)
+    # A Claude subscription is for individual use: one sample at a time, and a plan
+    # limit fails the sample and stops the run instead of retrying.
+    subscription = any(cell.uses_subscription for cell in cells)
     return RunPlan(
         run=run,
         run_file=path,
@@ -420,8 +448,9 @@ def plan_run(
         log_root=Path(run.log_dir),
         report_root=Path(run.report_dir),
         limit=limit,
-        max_samples=run.max_samples or concurrency,
-        max_sandboxes=concurrency,
+        max_samples=1 if subscription else run.max_samples or concurrency,
+        max_sandboxes=1 if subscription else concurrency,
+        max_tasks=1 if subscription else run.max_tasks,
     )
 
 
@@ -436,7 +465,7 @@ def format_plan(plan: RunPlan) -> str:
         (
             "eval_set",
             f"tasks={len(plan.cells)} epochs={run.epochs} limit={plan.limit or '-'} "
-            f"max_tasks={run.max_tasks} max_samples={plan.max_samples} "
+            f"max_tasks={plan.max_tasks} max_samples={plan.max_samples} "
             f"max_sandboxes={plan.max_sandboxes} retry_attempts={run.retry_attempts} "
             f"fail_on_error={run.fail_on_error}",
         ),
@@ -450,7 +479,8 @@ def format_plan(plan: RunPlan) -> str:
             json.dumps(cell.suite.options, sort_keys=True) if cell.suite.options else "-",
             cell.model.name
             + (f" (workers: {cell.subagent_model.name})" if cell.subagent_model else "")
-            + (f" (developer: {cell.developer_model.name})" if cell.developer_model else ""),
+            + (f" (developer: {cell.developer_model.name})" if cell.developer_model else "")
+            + (f" (grader: {cell.grader_model.name})" if cell.grader_model else ""),
             cell.harness.name,
             cell.harness.mode or "-",
             cell.environment.name,

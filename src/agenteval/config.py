@@ -87,6 +87,14 @@ class Connection(_Strict):
     over a VPN that drops proxied calls ("Server disconnected without sending a response")."""
 
 
+SUBSCRIPTION_API = "subscription"
+"""Inspect provider of a subscription profile's placeholder model (never answers)."""
+CLAUDE_CLI_API = "claude-cli"
+"""Inspect provider that runs the host's ``claude -p`` on the user's subscription."""
+SUBSCRIPTION_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+"""Host variable holding the Claude subscription token (``claude setup-token``)."""
+
+
 class ModelProfile(_Named):
     description: str = ""
     access: Literal["bridge", "subscription"] = "bridge"
@@ -95,12 +103,19 @@ class ModelProfile(_Named):
     ``subscription``: Claude Code in the environment calls Anthropic itself with the
     user's Claude subscription (``CLAUDE_CODE_OAUTH_TOKEN``). Anthropic allows
     subscription logins only for Claude Code itself, so the calls cannot go through
-    Inspect: such a profile has no ``inspect_model``, no pricing, and works only in
-    ``agenteval dev`` with a ``claude_code`` harness. ``agent_models.claude_code`` is
-    the model Claude Code is started with.
+    Inspect: such a profile takes no ``model_args`` or ``connection``, and works only as
+    the main model of a ``claude_code`` harness (``agenteval dev``, and eval runs on
+    Docker; ``expand_matrix`` has the rules). ``agent_models.claude_code`` is the model
+    Claude Code is started with. Its ``inspect_model`` is the placeholder
+    ``subscription/<agent_models.claude_code>``, which never answers: eval runs record
+    Claude Code's usage under it, priced at ``pricing`` (a reference rate, not spend).
     """
     inspect_model: str = ""
-    """Inspect model id, e.g. ``openrouter/qwen/qwen3.8-27b`` or ``mockllm/model``."""
+    """Inspect model id, e.g. ``openrouter/qwen/qwen3.8-27b`` or ``mockllm/model``.
+
+    ``claude-cli/<Claude model id>`` runs the host's ``claude -p`` as a plain text model
+    on the user's subscription (``agenteval.providers.claude_cli``): only for the
+    simulated developer and the injection grader, never for an agent or worker."""
     model_args: dict[str, Any] = Field(default_factory=dict)
     connection: Connection | None = None
     """Custom HTTP client settings; ``None`` keeps Inspect's default client."""
@@ -133,24 +148,39 @@ class ModelProfile(_Named):
         if self.access == "bridge":
             if not self.inspect_model:
                 raise ValueError("inspect_model is required (unless access: subscription)")
+            if self.inspect_model.startswith(f"{SUBSCRIPTION_API}/"):
+                raise ValueError(
+                    f"inspect_model {self.inspect_model}: {SUBSCRIPTION_API}/ models are only "
+                    "for access: subscription"
+                )
             object.__setattr__(self, "agent_models", DEFAULT_AGENT_MODELS | self.agent_models)
             return self
         unused = [
             name
             for name, value in (
-                ("inspect_model", self.inspect_model),
                 ("model_args", self.model_args),
                 ("connection", self.connection),
-                ("pricing", self.pricing),
-                ("price_scenarios", self.price_scenarios),
             )
             if value
         ]
         if unused:
             raise ValueError(f"access: subscription takes no {', '.join(unused)}")
-        if not self.agent_models.get("claude_code"):
+        claude = self.agent_models.get("claude_code")
+        if not claude:
             raise ValueError("access: subscription needs agent_models.claude_code")
+        derived = f"{SUBSCRIPTION_API}/{claude}"
+        if self.inspect_model and self.inspect_model != derived:
+            raise ValueError(
+                f"access: subscription takes no inspect_model other than {derived} "
+                "(derived from agent_models.claude_code)"
+            )
+        object.__setattr__(self, "inspect_model", derived)
         return self
+
+    @property
+    def claude_cli(self) -> bool:
+        """A host-side ``claude -p`` model (developer or injection grader only)."""
+        return self.inspect_model.startswith(f"{CLAUDE_CLI_API}/")
 
 
 # --------------------------------------------------------------------------- harnesses
@@ -719,6 +749,21 @@ class MatrixCell(_Strict):
     """Resolved ``harness.subagents.model``."""
     developer_model: ModelProfile | None = None
     """Resolved ``RunConfig.developer_model``."""
+    grader_model: ModelProfile | None = None
+    """Model bound to Inspect's ``grader`` role in place of ``model`` (injection cells on
+    a subscription: the ``claude-cli`` model of the same Claude id)."""
+
+    @property
+    def subscription(self) -> bool:
+        """Claude Code in the environment runs ``model`` on the user's subscription."""
+        return self.model.access == "subscription"
+
+    @property
+    def uses_subscription(self) -> bool:
+        """The cell spends the user's subscription anywhere: Claude Code in the environment,
+        or a host-side ``claude-cli`` developer or grader model."""
+        helpers = (self.developer_model, self.grader_model)
+        return self.subscription or any(m is not None and m.claude_cli for m in helpers)
 
     @property
     def task_name(self) -> str:
@@ -740,6 +785,7 @@ class MatrixCell(_Strict):
                 "developer_model": (
                     self.developer_model.model_dump() if self.developer_model else None
                 ),
+                "grader_model": self.grader_model.model_dump() if self.grader_model else None,
             }
         }
 
@@ -970,23 +1016,28 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             f"({developer.inspect_model}) also serves an agent; pick a model the agents do "
             "not use, so its cost stays separate"
         )
-    subscription = sorted(
-        {
-            m.name
-            for m in [
-                *models,
-                *(w[0] for w in workers.values()),
-                *([developer] if developer else []),
-            ]
-            if m.access != "bridge"
-        }
-    )
-    if subscription:
-        raise ConfigError(
-            f"run '{run.name}': models {subscription} use a Claude subscription, which "
-            "works only in `agenteval dev` (eval runs need calls through Inspect)"
-        )
-    return [
+    for name, model in [
+        *((f"subagent model of harness '{h}'", w[0]) for h, w in workers.items()),
+        *([("developer model", developer)] if developer else []),
+    ]:
+        if model.access == "subscription":
+            raise ConfigError(
+                f"run '{run.name}': {name} '{model.name}' uses a Claude subscription, which "
+                "only the main model of a claude_code harness may use (Anthropic allows the "
+                "login for Claude Code itself only); workers need a bridge model, the "
+                "developer a bridge or claude-cli model"
+            )
+    for name, model in [
+        *(("model", m) for m in models),
+        *((f"subagent model of harness '{h}'", w[0]) for h, w in workers.items()),
+    ]:
+        if model.claude_cli:
+            raise ConfigError(
+                f"run '{run.name}': {name} '{model.name}' ({model.inspect_model}) runs the "
+                "host's `claude -p` as a plain text model: it serves only as developer_model "
+                "or injection grader, never as an agent or worker"
+            )
+    cells = [
         MatrixCell(
             run=run.name,
             suite=suite,
@@ -997,11 +1048,85 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             epochs=run.epochs,
             subagent_model=workers[harness.name][0] if harness.name in workers else None,
             developer_model=developer,
+            grader_model=(
+                claude_cli_profile(model, profiles)
+                if model.access == "subscription" and suite.name == "injection"
+                else None
+            ),
         )
         for suite in run.suites
         for model, harness in ((profiles.models[m], profiles.harnesses[h]) for m, h in combos)
         for environment in environments
     ]
+    for cell in cells:
+        if cell.subscription:
+            check_subscription_cell(cell)
+    return cells
+
+
+def check_subscription_cell(cell: MatrixCell) -> None:
+    """The rules for a cell whose main model uses a Claude subscription (``ConfigError``).
+
+    Claude Code calls Anthropic itself, through the environment's egress proxy, so the
+    token never passes through Inspect; what keeps the agent from the tunnel and the
+    token is the Docker container's firewall and separate users.
+    """
+    harness, env = cell.harness, cell.environment
+    agent_user = (
+        cell.suite.typed_options(InjectionOptions).agent_user
+        if cell.suite.name == "injection"
+        else None
+    )
+    subagents = harness.subagents
+    rules = [
+        (
+            harness.agent == "claude_code",
+            f"a claude_code harness ('{harness.name}' is {harness.agent})",
+        ),
+        (
+            harness.inner_sandbox.type == "none",
+            f"inner_sandbox type none (harness '{harness.name}' uses "
+            f"{harness.inner_sandbox.type}, not tested with a subscription yet)",
+        ),
+        (
+            subagents is None or subagents.runner == "opencode",
+            f"no Claude Code subagents (harness '{harness.name}'): they would run on the same "
+            "login; use subagents.runner: opencode with a bridge worker model",
+        ),
+        (
+            env.provider == "docker",
+            f"a Docker environment (environment '{env.name}' is {env.provider})",
+        ),
+        (env.egress == "deny", f"egress: deny (environment '{env.name}' allows it)"),
+        (
+            env.agent_user != "root" and agent_user != "root",
+            "a non-root agent user (root can remove the firewall rule that keeps the agent "
+            "off the tunnel to Anthropic)",
+        ),
+    ]
+    broken = [rule for ok, rule in rules if not ok]
+    if broken:
+        raise ConfigError(
+            f"run '{cell.run}': {cell.task_name}: model '{cell.model.name}' uses a Claude "
+            f"subscription, which needs {'; '.join(broken)}"
+        )
+
+
+def claude_cli_profile(model: ModelProfile, profiles: ProfileSet) -> ModelProfile:
+    """The ``claude-cli`` profile for a subscription profile's Claude model: the first
+    profile with that ``inspect_model`` (e.g. ``claude-sonnet-cli``), else one priced
+    like ``model`` (its reference API rate)."""
+    inspect_model = f"{CLAUDE_CLI_API}/{model.agent_models['claude_code']}"
+    for profile in profiles.models.values():
+        if profile.inspect_model == inspect_model:
+            return profile
+    return ModelProfile(
+        name=f"{model.name}-cli",
+        description=f"{model.description} (host-side claude -p)".strip(),
+        inspect_model=inspect_model,
+        pricing=model.pricing,
+        required_env=[SUBSCRIPTION_TOKEN_ENV],
+    )
 
 
 def missing_env(models: list[ModelProfile]) -> list[str]:

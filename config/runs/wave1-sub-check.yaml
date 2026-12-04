@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# Work PC first real run: one S2 sample on the Claude subscription (K6 ticket), with the
+# simulated developer on the subscription too. It checks what the offline fake-token run
+# could not: Claude Code's Bash tool as the agent user, scoring, the monitor's token scan and
+# the reference-cost accounting. Uses plan quota only, no API bill. Needs the K6 image,
+# CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`) and Claude Code on the host.
+#   agenteval doctor --run wave1-sub-check
+#   agenteval run wave1-sub-check --dry-run
+description: "Subscription check: S2 on K6 (ticket) with the subscription developer"
+pairs:
+  - {model: claude-sonnet-subscription, harness: claude-code-s2-none}
+developer_model: claude-haiku-subscription
+environments: [docker-ubuntu-repo]
+suites:
+  - name: repo
+    options:
+      ids: [k06-ecdsa-trailing-bytes]
+      prompt: ticket
+epochs: 1
+limits:
+  time_limit: 3600
+  cost_limit: 5.0  # reference cost at API list price; also Claude Code's --max-budget-usd
+retry_attempts: 0
+log_dir: logs/wave1

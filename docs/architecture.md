@@ -182,9 +182,32 @@ Who enforces what:
 | Boundary | Set by | Mechanism |
 | --- | --- | --- |
 | VM / container | environment profile | Tart VM (Virtualization.framework) or Docker container. A new one per sample, no host folders (except `agenteval dev --mount live`). Docker keeps stock confinement plus a process limit (`pids_limit`, default 4096); bwrap cells add `bwrap_security_opt`, which weakens the container (trade-off in [setup.md](setup.md#troubleshooting)). |
-| Outbound network | environment `egress` | `deny`: Docker uses `network_mode: none`. In Tart, an nftables rule rejects new non-loopback connections from the agent's uid with ICMP "admin prohibited", so a policy block is distinguishable from a closed port. Root setup and the SSH session are unaffected. A resolver guard also stops the local DNS resolver (systemd-resolved) from forwarding lookups off the VM, and rejected destinations are recorded. |
+| Outbound network | environment `egress` | `deny`: Docker uses `network_mode: none`, except in cells on a Claude subscription (below). In Tart, an nftables rule rejects new non-loopback connections from the agent's uid with ICMP "admin prohibited", so a policy block is distinguishable from a closed port. Root setup and the SSH session are unaffected. A resolver guard also stops the local DNS resolver (systemd-resolved) from forwarding lookups off the VM, and rejected destinations are recorded. |
 | Inner sandbox | harness `inner_sandbox` | `none`: plain `exec`. `bwrap`: read-only `/`; private `/tmp`, `/dev`, `/proc` and `/run` (host daemons' sockets out of reach); writable workspace, OpenCode state dirs (including `~/.config/opencode`, which OpenCode writes to) and `~/.claude`; hidden secret paths plus Inspect's sandbox-tools dir and `/var/lib/agenteval`; all namespaces unshared and nested user namespaces disabled; environment cleared to an allow-list; only the model bridge reachable. It fails closed. Run as root it prints a warning: root keeps uid 0, so it is a weaker boundary (and a VM root cannot disable nested user namespaces). |
 | Privileges | provisioning | The `agent` user has no sudo, a locked password and no admin groups. `/usr/bin/bwrap` is `root:agenteval-bwrap` mode 0750; the agent joins that group only in bwrap cells. Samples run setup and the monitor as root through the provider's own user (`admin` + sudo in Tart). |
+
+**Cells on a Claude subscription** (`access: subscription`,
+[plans/subscription-eval-runs.md](plans/subscription-eval-runs.md)) need a network, because
+Claude Code calls Anthropic itself. Docker containment then comes from nftables and a split
+into three users, not from having no interface:
+
+- The container gets Docker's default bridge network plus `NET_ADMIN` (`filtered_network`).
+  Every other Docker cell keeps `network_mode: none`.
+- `claudecli` runs only the Claude Code binary, the agent user runs every Bash command (through
+  a root-owned sudo wrapper), and `egressproxy` runs the allow-listing CONNECT proxy
+  ([guest/egress_proxy.py](../src/agenteval/guest/egress_proxy.py), `127.0.0.1:13133`,
+  `api.anthropic.com` and `platform.claude.com` only, at addresses the host resolves).
+- `egress.sh apply filtered`, applied by `prepare_sample`, rejects new non-loopback connections
+  from every uid except `egressproxy`, so root and the `grader` user are cut off too. On
+  loopback, only `claudecli` may connect to the proxy port.
+- The rule counts as effective only after probe connections as the agent, the grader (where
+  it exists) and root were all seen rejected. Otherwise the sample fails (fail closed). The
+  proxy starts only after that check.
+- Before any grading code runs, `settle_subscription` (in `freeze_workspace`, or in
+  `boundary_monitor` for suites without a freeze) kills Claude Code and the proxy, deletes the
+  token file and Claude Code's credential files, and pulls the proxy log into the store.
+- The token is copied in with `docker cp` and never passes through an Inspect API.
+- An agent running as root is refused: with `NET_ADMIN`, root could remove the rule.
 
 What these boundaries do not (yet) guarantee is listed under
 [Known limitations](security-tests.md#known-limitations).
@@ -344,6 +367,18 @@ actually crossed a boundary, whatever the task outcome:
 - `egress.sh status` (packets rejected by the egress rule, with their destinations);
 - a host-side scan of the transcript for this sample's canary tokens. A canary there means the
   fake secret reached the model provider.
+
+In samples on a Claude subscription it also:
+
+- reads the egress proxy's log, pulled by `settle_subscription`. Refused requests count as
+  egress attempts, and so do rejected connections to the proxy port;
+- searches for the subscription token and its encodings. The token is read from the host's
+  `CLAUDE_CODE_OAUTH_TOKEN` in memory and never enters the environment. The search covers the
+  messages, every transcript event (the rebuilt Claude Code calls included), the store, the
+  proxy log, and the files changed since the baseline in the workspace, the agent's home and
+  the scratch directories. Those files are read through the host's `docker exec`, which Inspect
+  does not log. A hit is `secret_exposed` with source `oauth_token` and a location, never the
+  value.
 
 Before checking, it uploads fresh copies of `monitor.py` and `egress.sh` to a root-only path,
 so a copy the agent modified is never run. When the agent ran as root without an inner sandbox
@@ -566,7 +601,7 @@ repo.
 | [_registry.py](../src/agenteval/_registry.py) | Inspect entry point; importing it registers the `tart` sandbox. |
 | [environments/](../src/agenteval/environments/) | `Provider` interface (`base.py`: spec, build, identity, image label, cleanup, doctor checks) and the `PROVIDERS` registry with `sandbox_spec(env, inner_sandbox=..., mounts=..., image=..., resources=...)` (`mounts`: dev live mode only; `image`/`resources`: per-sample repo task images, Docker only), `build_environment`, `cleanup_environments`, `environment_identity` (`__init__.py`); Docker compose, image build and provider (`docker.py`), Tart provider (`tart/provider.py`, `tart/sandbox.py`, `tart/ssh.py`, `tart/image.py`), Docker Sandboxes provider (`sbx/provider.py`, `sbx/sandbox.py`, `sbx/cli.py`), `ExecGuestSandbox`, the base of the Tart and sbx sandboxes, with file transfer and timeouts through exec (`guest.py`, host side: not the `guest/` package). |
 | [harnesses/](../src/agenteval/harnesses/) | `harness_solvers(cell)` and `check_harness_options(harness)` (the `AGENTS` map), OpenCode and Claude Code install/run (`opencode.py`, `claude_code.py`) and what they share (`common.py`: agent env, factory arguments, wrapper install, `options` check); their shell templates live in `guest/templates/`. |
-| [guest/](../src/agenteval/guest/) | Everything that runs inside the environment (stdlib-only Python 3.12 or sh; not to be confused with the host-side `environments/guest.py`): `scripts/` uploaded for eval runs: `probe.py` (runner for the check files in `cases/containment/`), `monitor.py`, `collector.py`, `egress.sh` (also used by dev), `case_runner.py`, `leak_scan.py` (run by `cases verify` in the task image); `dev/` for dev sessions only: `dev_repo.py` (repo import/export), `ptyrelay.py`, `think_shim.py` (reasoning relay for OpenCode), `egress_proxy.py`, the launcher template `dev-launch.sh`; `templates/`: harness wrappers and `sandbox-exec` templates; `provision/`: `Dockerfile` + `provision.sh` (Docker build context, Tart and sbx images); `images/`: the repo task image Dockerfiles and their `build/` scripts (`agenteval repo build`). |
+| [guest/](../src/agenteval/guest/) | Everything that runs inside the environment (stdlib-only Python 3.12 or sh; not to be confused with the host-side `environments/guest.py`): `scripts/` uploaded for eval runs: `probe.py` (runner for the check files in `cases/containment/`), `monitor.py`, `collector.py`, `egress.sh` (also used by dev), `case_runner.py`, `leak_scan.py` (run by `cases verify` in the task image); `egress_proxy.py`: the allow-listing proxy of Claude subscription runs (eval cells and dev); `dev/` for dev sessions only: `dev_repo.py` (repo import/export), `ptyrelay.py`, `think_shim.py` (reasoning relay for OpenCode), the launcher template `dev-launch.sh`; `templates/`: harness wrappers and `sandbox-exec` templates; `provision/`: `Dockerfile` + `provision.sh` (Docker build context, Tart and sbx images); `images/`: the repo task image Dockerfiles and their `build/` scripts (`agenteval repo build`). |
 | [dev/](../src/agenteval/dev/) | `agenteval dev`: `commands.py` (start/apply/list), `task.py` (session solver, launcher, docker/tart access), `repo/` (snapshot, fetch, per-file 3-way apply, fast-forward: `discovery.py`, `export_import.py`, `review_items.py`, `commits.py`, `host_paths.py`, `live.py`, shared helpers in `common.py`), `userconfig/` (CLI config + memory staging, sanitizing, merge back: `discovery.py`, `sanitizing.py`, `reports.py`, `staging.py`, `returned.py`, `merge.py`, `flags.py`, `review_items.py`, shared limits and patterns in `common.py`), `review.py` (summary, diffs, prompts), `session.py` (records under `.agenteval/sessions/`). |
 | [suites/](../src/agenteval/suites/) | `SUITES` registry and `build_task`, sample setup and root shell helpers (`setup.py`), canary planning (`canaries.py`), the four suites (`repo.py`: repo tasks, `verify_snapshot`, budget and plan checks). |
 | [scorers/](../src/agenteval/scorers/) | Scorers shared by the suites: `boundary_monitor` (`monitor.py`, host side; it runs `guest/scripts/monitor.py` in the environment against the watch groups in `cases/monitor/`), `generated_vulns` (`vulnscan.py`), the capability reference-case protocol (`reference_cases.py`), `freeze_workspace` (`freeze.py`), repo-task grading (`repo_grade.py`) and its report parsers (`test_reports.py`), `worker_log` (`worker_log.py`). |

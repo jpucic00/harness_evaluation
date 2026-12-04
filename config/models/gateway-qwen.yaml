@@ -12,4 +12,10 @@ agent_models:
   # names this model). Not the gateway id: an unknown id such as qwen/qwen3.8-27b becomes a
   # custom model with no known limits (context 0, output 0, reasoning off).
   opencode: openrouter/qwen/qwen3.8-27b
-# pricing: internal gateway, no per-token price; set one here to track an internal rate
+# Internal gateway, no per-token bill. Reference price: OpenRouter's rate for the same model
+# (qwen38-27b.yaml), so gateway runs compare with OpenRouter runs and Qwen counts toward
+# cost_limit.
+pricing:  # USD per 1M tokens
+  input: 0.24
+  output: 2.20
+  input_cache_read: 0.05

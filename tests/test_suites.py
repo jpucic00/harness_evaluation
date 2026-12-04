@@ -121,9 +121,12 @@ def _stub_modules(calls: list[tuple[str, dict[str, Any]]]) -> dict[str, types.Mo
         ]
 
     def sandbox_spec(
-        env: EnvironmentProfile, *, inner_sandbox: str = "none"
+        env: EnvironmentProfile, *, inner_sandbox: str = "none", filtered_network: bool = False
     ) -> SandboxEnvironmentSpec:
-        calls.append(("sandbox_spec", {"env": env, "inner_sandbox": inner_sandbox}))
+        spec: dict[str, object] = {"env": env, "inner_sandbox": inner_sandbox}
+        if filtered_network:
+            spec["filtered_network"] = True
+        calls.append(("sandbox_spec", spec))
         return SandboxEnvironmentSpec("docker", f"/fake/{env.name}.yaml")
 
     attrs: dict[str, dict[str, object]] = {

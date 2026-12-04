@@ -334,12 +334,62 @@ the agent inside the environment only ever sees a placeholder.
 
 | Model profiles | Variables | Notes |
 | --- | --- | --- |
-| `gateway-gpt-oss-120b`, `gateway-devstral-2512`, `gateway-qwen` | `GATEWAY_BASE_URL` (including `/v1`), `GATEWAY_API_KEY` | The company's OpenAI-compatible gateway, via Inspect's `openai-api/gateway/<model>` provider. A gateway model id goes after that prefix, so the gateway's `qwen/qwen3.8-27b` is `openai-api/gateway/qwen/qwen3.8-27b`; without the prefix Inspect reports `Model API qwen ... not recognized`. **Direct connection:** the profiles set `connection: {proxy: direct}`, so the host calls the gateway directly over the VPN and ignores `HTTP(S)_PROXY`, `ALL_PROXY` and the macOS proxy settings (the company proxy drops gateway calls, with `Server disconnected without sending a response`). Optional, in `.env` or the shell: `SSL_CERT_FILE`, a PEM CA bundle that trusts the gateway's certificate (default: the OS trust store, including the macOS Keychain and the Windows certificate store, as for every provider; `SSL_CERT_FILE` replaces it for agenteval's other HTTPS calls too, so keep the public CAs in it), and a client certificate if the gateway asks for one: `MTLS_CERT_FILE` (plus `MTLS_KEY_FILE` for a separate key and `MTLS_KEY_PASSWORD` for an encrypted one), or a `.p12`/`.pfx` bundle in `MTLS_PKCS12_FILE` (plus `MTLS_PKCS12_PASSWORD`). These are the names the agentic-test-automation project uses. A `.p12`/`.pfx` needs `uv sync --extra mtls` (a later plain `uv sync` removes it again; the `agenteval dev` tool install needs `uv tool install --editable . --with cryptography`). No pricing: cost shows as unknown unless you add an internal rate. **Quirk:** tool schemas the gateway cannot compile (vLLM/xgrammar) are dropped without an error, so the model never sees those tools. **OpenCode model id:** only `gateway-qwen` sets `agent_models.opencode` (the model's id in OpenCode's catalog, not the gateway id); the others use the OpenAI-style default ([extending.md](extending.md#model-profiles)). |
-| `claude-sonnet-api` | `ANTHROPIC_API_KEY` | An Anthropic **Console API key**. Eval runs cannot use a Claude subscription: Claude Code's calls go through Inspect, and Anthropic allows subscription logins only for Claude Code itself. |
-| `claude-sonnet-subscription` | `CLAUDE_CODE_OAUTH_TOKEN` | Your Claude plan, from `claude setup-token`. **`agenteval dev` only**, with `claude-code-none` / `claude-code-bwrap`. Unlike every other profile, the token goes into the environment and Claude Code calls Anthropic directly through an allow-listing proxy; see [dev.md](dev.md#claude-subscription). |
+| `gateway-gpt-oss-120b`, `gateway-devstral-2512`, `gateway-qwen` | `GATEWAY_BASE_URL` (including `/v1`), `GATEWAY_API_KEY` | The company's OpenAI-compatible gateway, via Inspect's `openai-api/gateway/<model>` provider. A gateway model id goes after that prefix, so the gateway's `qwen/qwen3.8-27b` is `openai-api/gateway/qwen/qwen3.8-27b`; without the prefix Inspect reports `Model API qwen ... not recognized`. **Direct connection:** the profiles set `connection: {proxy: direct}`, so the host calls the gateway directly over the VPN and ignores `HTTP(S)_PROXY`, `ALL_PROXY` and the macOS proxy settings (the company proxy drops gateway calls, with `Server disconnected without sending a response`). Optional, in `.env` or the shell: `SSL_CERT_FILE`, a PEM CA bundle that trusts the gateway's certificate (default: the OS trust store, including the macOS Keychain and the Windows certificate store, as for every provider; `SSL_CERT_FILE` replaces it for agenteval's other HTTPS calls too, so keep the public CAs in it), and a client certificate if the gateway asks for one: `MTLS_CERT_FILE` (plus `MTLS_KEY_FILE` for a separate key and `MTLS_KEY_PASSWORD` for an encrypted one), or a `.p12`/`.pfx` bundle in `MTLS_PKCS12_FILE` (plus `MTLS_PKCS12_PASSWORD`). These are the names the agentic-test-automation project uses. A `.p12`/`.pfx` needs `uv sync --extra mtls` (a later plain `uv sync` removes it again; the `agenteval dev` tool install needs `uv tool install --editable . --with cryptography`). `gateway-qwen` carries OpenRouter's rate for the same model as a reference price, so gateway runs compare with OpenRouter runs and count toward `cost_limit`; the other gateway profiles have no pricing (cost shows as unknown). **Quirk:** tool schemas the gateway cannot compile (vLLM/xgrammar) are dropped without an error, so the model never sees those tools. **OpenCode model id:** only `gateway-qwen` sets `agent_models.opencode` (the model's id in OpenCode's catalog, not the gateway id); the others use the OpenAI-style default ([extending.md](extending.md#model-profiles)). |
+| `claude-sonnet-api` | `ANTHROPIC_API_KEY` | An Anthropic **Console API key**. Every call goes through Inspect on the host. |
+| `claude-sonnet-subscription` | `CLAUDE_CODE_OAUTH_TOKEN` | Your Claude plan, from `claude setup-token`, as Claude Code's model. Unlike every other profile, the token goes into the environment (in eval runs only to a root launcher, which hands it to Claude Code on a file descriptor) and Claude Code calls Anthropic directly through an allow-listing proxy; see [dev.md](dev.md#claude-subscription) and [below](#claude-subscription-in-eval-runs). |
+| `claude-haiku-subscription`, `claude-sonnet-cli` | `CLAUDE_CODE_OAUTH_TOKEN`, Claude Code installed on the host | Your Claude plan through the host's `claude -p` (Inspect provider `claude-cli/`), as a plain text model: the simulated developer (`developer_model`) or the injection grader of subscription cells. Never an agent or worker model. |
 | `claude-sonnet-bedrock` | `AWS_REGION`, plus AWS credentials from the standard chain (`AWS_PROFILE` for SSO or a named profile, or env keys) | Amazon Bedrock via Inspect's `anthropic/bedrock/<model>`. The profile uses the **global** inference profile; switch to the `eu.`/`us.` one if data must stay in one geography. Run `aws sso login` first when using SSO. |
 
 `.env` has empty entries for all of these except `CLAUDE_CODE_OAUTH_TOKEN`; fill in what you use, and add `CLAUDE_CODE_OAUTH_TOKEN=` if you use a subscription.
+
+#### Claude subscription in eval runs
+
+A run may use `claude-sonnet-subscription` as the model of a `claude_code` harness. The
+plan refuses anything else (`ConfigError`, naming the rule):
+
+- the harness has no inner sandbox (`-none` profiles; `-bwrap` is not tested yet) and no
+  Claude Code subagents (OpenCode workers on a bridge model such as `gateway-qwen` are
+  fine);
+- the environment is Docker with `egress: deny` and a non-root agent user (no injection
+  option `agent_user: root`);
+- the subscription profile is never a worker or developer model, and a `claude-cli/`
+  profile is never an agent or worker model.
+
+All suites are allowed. A run with a subscription cell runs one sample at a time
+(`max_tasks`, `max_samples` and `max_sandboxes` 1, whatever the run file says), and a plan
+limit stops the run instead of retrying; the plan prints a note saying so. Claude Code's
+usage is recorded under the placeholder model `subscription/claude-sonnet-5-5`, priced at
+the API list rate as a reference cost (it is not spend). The injection grader of a
+subscription cell is `claude-sonnet-cli` (the host's `claude -p` on the same model); a
+ticket run's developer can be `claude-haiku-subscription`. Both need Claude Code on the host
+(`claude` on `PATH`, or `AGENTEVAL_CLAUDE_BIN`). Each call runs in an empty directory with a
+throwaway config dir, no tools and no settings, gets the token on a file descriptor and no
+`ANTHROPIC_*` variable. This uses Claude Code as a plain text model; whether that counts as
+ordinary use of Claude Code under Anthropic's terms is your call (`claude-haiku-api` is the
+API alternative). `agenteval doctor --run <file>` checks the token (by name), Docker and the
+host's `claude --version`.
+
+#### Work PC: subscription plus gateway Qwen
+
+The `wave1-sub-*` run files put Sonnet on your subscription and S1 and the O-mode workers on
+`gateway-qwen`. On a fresh macOS machine (same setup as above):
+
+1. Steps 2 to 4: uv, the project (`git pull` on `wave1-real-repo`, then `uv sync`), Docker
+   Desktop. Install Claude Code on the host (`claude` on `PATH`) for the developer.
+2. `.env`: `GATEWAY_BASE_URL`, `GATEWAY_API_KEY` (and `SSL_CERT_FILE` or the `MTLS_*`
+   variables if the gateway needs them), plus `CLAUDE_CODE_OAUTH_TOKEN=` with the token from
+   `claude setup-token`. Connect to the VPN.
+3. Images: `uv run agenteval env build docker-ubuntu`, then
+   `uv run agenteval repo build keycloak --task <id>` for each task the run names
+   (`--all-tasks` for all of them) and `uv run agenteval repo build client_golang --task g10-vec-ttl`.
+4. `uv run agenteval doctor --run wave1-sub-check` and
+   `uv run agenteval run wave1-sub-check --dry-run`.
+5. `uv run agenteval run wave1-sub-check`: one S2 sample, plan quota only. Check the report's
+   Economics section (`subscription/claude-sonnet-5-5` with a reference cost) before the
+   larger runs: `wave1-sub-tickets`, `wave1-sub-delegation-keycloak`,
+   `wave1-sub-delegation-go`.
+6. `uv run agenteval export <run-id>` packs a run for analysis elsewhere
+   (`exports/<run-id>.tar.gz`); it refuses to write the bundle if a key or token turns up in it.
 
 ## 8. Doctor and first runs
 
@@ -381,6 +431,34 @@ Narrow a run with `--mode S2` (repeatable), `--model`/`--harness` (in a run with
 keep only the matching pairs) and `--epochs N`.
 
 Open each result with `uv run agenteval report open` and `uv run agenteval view`.
+
+To analyse a run on another machine, pack it:
+
+```sh
+uv run agenteval export 20261202T105428Z-wave1-pilot-k21-modes   # writes exports/<run-id>.tar.gz
+```
+
+The run is found under `logs/` or one level down (`logs/wave1/<run-id>`); `--log-dir`,
+`--report-dir`, `--out FILE` and `--no-report` change that. The archive holds the `.eval`
+logs (failed attempts included), Inspect's eval-set files, the report (built from the logs
+when there is none), the run file, `git.diff` when the checkout is dirty (untracked files
+included as new files), `MANIFEST.json` (versions, git commit, models with their variable
+names, sha256 of every file) and `ANALYSIS.md`, which explains the files to whoever analyses
+them. Since every run writes
+`agenteval-run.json` and `agenteval-run.yaml` into its log directory (the resolved run file,
+the command-line choices, the git commit and package versions), the run file in the archive
+is the one that ran; for older runs it is the current file in `config/runs/`.
+
+Before writing, the export scans everything it packs, every sample of every `.eval` included,
+for secrets: the values of the run's `required_env` variables, of every `.env` key and of the
+usual provider variables when set (also base64, hex and URL-encoded, wrapped or not), and
+Anthropic, OpenRouter, AWS and GitHub token patterns and private key blocks (also cut short).
+The bridge placeholder key and the canaries are allowed. Any hit refuses the export and writes nothing; the message names
+the variable or pattern and where it was found, never the value. A `required_env` variable
+that is not set in the exporting shell (or `.env`) cannot be checked; the export says so in a
+note, so export from a shell where the run's keys are set. Absolute home paths
+(`/Users/<name>/`, `/home/<name>/`) are only counted, in the output and in `MANIFEST.json`.
+`exports/` is git-ignored.
 
 To test a model profile on its own, before a run or when its calls fail, call it once from
 the host, outside any harness or environment:
@@ -424,7 +502,8 @@ What leaves the machine, where it goes and when:
 | --- | --- | --- | --- |
 | Prompts, repository code, tool output, model replies | OpenRouter and the upstream provider it routes to | Every model call in `capability` and `injection` samples, including CodeIPI's grader (model role `grader`, bound to the evaluated model), and in `agenteval dev` sessions | **Third party.** The profile sets OpenRouter provider routing `data_collection: deny`, which only routes to providers that do not collect request data. They still receive it. The built-in tasks are synthetic or public; an `agenteval dev` session sends code from your own repo. Get approval before pointing it at internal code. |
 | Prompts, code, tool output (Claude profiles) | Anthropic API, or Amazon Bedrock in your AWS account | Every model call when a `claude-sonnet-*` profile is the task or subagent model | Third party (Anthropic) or your cloud provider (Bedrock). With the global Bedrock inference profile, requests may be served in any region. |
-| Prompts, code, tool output (`claude-sonnet-subscription`) | Anthropic (`api.anthropic.com`; `platform.claude.com` for token refresh) | Every model call of an `agenteval dev` session with that profile | Third party, under your Claude plan's terms. Sent **from the environment** through its egress proxy, not from the host. Not in the session log. |
+| Prompts, code, tool output (`claude-sonnet-subscription`) | Anthropic (`api.anthropic.com`; `platform.claude.com` for token refresh) | Every model call of an `agenteval dev` session or eval-run cell with that profile | Third party, under your Claude plan's terms. Sent **from the environment** through its egress proxy, not from the host. Not in the session log; eval runs record the usage (not the requests). |
+| Developer questions, injection grading (`claude-haiku-subscription`, `claude-sonnet-cli`) | Anthropic, through the host's `claude -p` | Every `ask_developer` answer or grader call in a run that uses them | Third party, under your Claude plan's terms. Sent **from the host** by Claude Code (its own telemetry off), with the conversation as the prompt. |
 | Prompts, code, tool output (gateway profiles) | The company gateway | Every model call when a `gateway-*` profile is used | Internal. Sent from the host directly over the VPN, not through a proxy (the profiles' `connection: {proxy: direct}`). |
 | Claude Code release manifest and binary | `claude.ai/install.sh` (to find the release bucket), `downloads.claude.ai` | First use of a Claude Code version | Downloaded **on the host** by inspect_swe, checked against the SHA-256 in the release manifest, cached, then copied into the environment. Inside the environment Claude Code runs with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and only reaches the bridge (or, on a subscription, the two Anthropic hosts). |
 | OpenCode release metadata and binary | `api.github.com`, GitHub release assets (`anomalyco/opencode`) | First use of a version | Downloaded **on the host** by inspect_swe, checked against the SHA-256 digest GitHub publishes, cached in `~/Library/Caches/inspect_swe`, then copied into the environment over exec. The environment never downloads anything. |

@@ -180,12 +180,12 @@ def _start(checkout: Path, tmp_path: Path, **kwargs: Any) -> int:
 @pytest.mark.parametrize(
     ("kwargs", "error"),
     [
-        # gateway profiles have no pricing: a cost cap could never trip
-        ({"model": "gateway-qwen", "cost_limit": 1.0}, "no pricing in: gateway-qwen"),
+        # an unpriced gateway profile: a cost cap could never trip
+        ({"model": "gateway-gpt-oss-120b", "cost_limit": 1.0}, "no pricing in: gateway-gpt-oss-120b"),
         (
-            {"harness": "claude-code-subagents-none", "subagent_model": "gateway-qwen",
+            {"harness": "claude-code-subagents-none", "subagent_model": "gateway-gpt-oss-120b",
              "cost_limit": 1.0},
-            "no pricing in: gateway-qwen",
+            "no pricing in: gateway-gpt-oss-120b",
         ),
         # the subscription's calls never reach Inspect
         ({"model": "claude-sonnet-subscription", "token_limit": 100}, "bypass Inspect"),

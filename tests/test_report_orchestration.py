@@ -422,3 +422,13 @@ def test_compliance_per_mode(
 
 def test_rule_table_covers_the_wave1_modes() -> None:
     assert set(COMPLIANCE_RULES) == {"O1-implement", "O3", "O1-explore"}
+
+
+def test_reconciliation_record_is_no_context() -> None:
+    from agenteval.harnesses.claude_stream import RECONCILIATION_METADATA
+
+    remainder = event(CLAUDE, input_tokens=50_000)
+    remainder.metadata = {RECONCILIATION_METADATA: True}
+    m = orchestration_metrics([event(CLAUDE, input_tokens=2_000), remainder], ROLES, None)
+    assert m.orchestrator_input_tokens == 52_000  # counted as input
+    assert m.orchestrator_peak_context == 2_000  # but not as one call's context

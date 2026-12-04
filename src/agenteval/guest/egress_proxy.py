@@ -1,11 +1,15 @@
-"""Allow-listing HTTPS proxy for ``agenteval dev`` sessions on a Claude subscription.
+"""Allow-listing HTTPS proxy for Claude Code on a Claude subscription (eval runs and
+``agenteval dev`` sessions).
 
 The agent user's egress stays denied by the environment. Claude Code reaches Anthropic
 through this proxy (``HTTPS_PROXY``), which runs as another user the egress rule does not
-cover and opens tunnels only to the allowed hosts on port 443. It answers ``CONNECT``
+cover and opens tunnels only to the allowed hosts on port 443. In eval runs the firewall
+lets only the proxy's user leave the box, and only Claude Code's user reach the proxy
+(``egress.sh apply filtered``). It answers ``CONNECT``
 only: TLS runs end to end between Claude Code and Anthropic, so the proxy never sees the
 token or the traffic. Anything else gets 403 (other hosts or ports) or 405 (plain HTTP).
-Each decision is logged as one line.
+Each decision is logged as one line: time, status (200 = allowed, 403/405/400 =
+refused, 502 = upstream unreachable) and ``host:port``; never headers or payload.
 
 ``--resolve HOST=IP[,IP...]`` pins the addresses of an allowed host, so the proxy needs no
 DNS (on Tart the environment's resolver may not forward lookups off the box); hosts
@@ -176,7 +180,7 @@ def serve(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Allow-listing HTTPS proxy for agenteval dev")
+    parser = argparse.ArgumentParser(description="Allow-listing HTTPS proxy for Claude Code")
     parser.add_argument("--listen", type=int, required=True)
     parser.add_argument("--allow", action="append", required=True, metavar="HOST")
     parser.add_argument("--resolve", action="append", default=[], metavar="HOST=IP[,IP...]")

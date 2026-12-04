@@ -158,8 +158,10 @@ your machine with `scripts/check_model.py`
 ## Claude subscription
 
 `--model claude-sonnet-subscription` runs Claude Code on your own Claude plan (Pro, Max,
-Team or Enterprise) instead of an API key. It works with `claude-code-none` and
-`claude-code-bwrap` only, and only in `agenteval dev`: eval runs refuse the profile.
+Team or Enterprise) instead of an API key. In `agenteval dev` it works with
+`claude-code-none` and `claude-code-bwrap`. Eval runs accept it too, with narrower rules
+(Docker, `-none` harnesses, non-root agent user, one sample at a time): see
+[setup.md](setup.md#claude-subscription-in-eval-runs).
 
 ```sh
 claude setup-token        # once, on a machine with a browser; prints a token valid for a year

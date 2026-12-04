@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import shlex
+import shutil
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agenteval.config import ConfigError, MatrixCell, ModelProfile
 from agenteval.environments import environment_identity
+from agenteval.run import export as run_export
 from agenteval.run.plan import (
     DEFAULT_LOG_DIR,
     DEFAULT_REPORT_DIR,
@@ -175,8 +179,76 @@ def resource_sampler(plan: RunPlan) -> AbstractContextManager[object]:
     )
 
 
-def execute_run(plan: RunPlan, *, report: bool = True, echo: Echo = _echo) -> int:
-    """Run the matrix with ``inspect_ai.eval_set`` and build the report. Returns an exit code."""
+def run_snapshot(plan: RunPlan, selections: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """What ``agenteval export`` needs to know about how the run was started."""
+    git = run_export.git_state()
+    return {
+        "format_version": 1,
+        "run_id": plan.run_id,
+        "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "run": plan.run.model_dump(mode="json"),
+        "run_file": {"path": str(plan.run_file), "sha256": run_export.sha256_file(plan.run_file)},
+        "selections": dict(selections or {}),
+        "limit": plan.limit,
+        **eval_concurrency(plan),
+        "tasks": [cell.task_name for cell in plan.cells],
+        "git": (
+            {
+                "commit": git.commit,
+                "dirty": git.dirty,
+                "diff_sha256": git.diff_sha256,
+                "untracked": list(git.untracked),
+            }
+            if git
+            else None
+        ),
+        "versions": run_export.package_versions(),
+    }
+
+
+def write_run_snapshot(plan: RunPlan, selections: Mapping[str, Any] | None = None) -> Path:
+    """``<log_dir>/agenteval-run.json`` and a copy of the run file as ``agenteval-run.yaml``.
+
+    A resumed run (same run id) replaces both; the earlier snapshots are kept in the
+    JSON file's ``previous`` list.
+    """
+    path = plan.log_dir / run_export.SNAPSHOT_JSON
+    snapshot = run_snapshot(plan, selections)
+    try:
+        earlier = json.loads(path.read_text()) if path.is_file() else None
+    except (OSError, ValueError):
+        earlier = None
+    if isinstance(earlier, dict):
+        previous = earlier.pop("previous", None)
+        snapshot["previous"] = [*(previous if isinstance(previous, list) else []), earlier]
+    path.write_text(json.dumps(snapshot, indent=1) + "\n")
+    shutil.copyfile(plan.run_file, plan.log_dir / run_export.SNAPSHOT_YAML)
+    return path
+
+
+def eval_concurrency(plan: RunPlan) -> dict[str, int]:
+    """``eval_set``'s ``max_tasks``, ``max_samples`` and ``max_sandboxes``: 1 each with a
+    Claude subscription in the run (it is for individual use; a plan limit stops the run)."""
+    if plan.subscription:
+        return {"max_tasks": 1, "max_samples": 1, "max_sandboxes": 1}
+    return {
+        "max_tasks": plan.max_tasks,
+        "max_samples": plan.max_samples,
+        "max_sandboxes": plan.max_sandboxes,
+    }
+
+
+def execute_run(
+    plan: RunPlan,
+    *,
+    report: bool = True,
+    echo: Echo = _echo,
+    selections: Mapping[str, Any] | None = None,
+) -> int:
+    """Run the matrix with ``inspect_ai.eval_set`` and build the report. Returns an exit code.
+
+    ``selections``: the command-line choices, recorded in the run-time snapshot.
+    """
     load_dotenv_file()
     missing = plan.missing_env()
     if missing:
@@ -201,16 +273,18 @@ def execute_run(plan: RunPlan, *, report: bool = True, echo: Echo = _echo) -> in
         echo(note)
     tasks = build_tasks(plan.cells)
     plan.log_dir.mkdir(parents=True, exist_ok=True)
+    write_run_snapshot(plan, selections)
 
+    concurrency = eval_concurrency(plan)
     success = False
     try:
         with resource_sampler(plan):
             success, logs = eval_set(
                 tasks,
                 log_dir=str(plan.log_dir),
-                max_tasks=plan.run.max_tasks,
-                max_samples=plan.max_samples,
-                max_sandboxes=plan.max_sandboxes,
+                max_tasks=concurrency["max_tasks"],
+                max_samples=concurrency["max_samples"],
+                max_sandboxes=concurrency["max_sandboxes"],
                 retry_attempts=plan.run.retry_attempts,
                 fail_on_error=plan.run.fail_on_error,
                 limit=plan.limit,

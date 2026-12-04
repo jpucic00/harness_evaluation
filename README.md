@@ -185,6 +185,7 @@ number in it.
 | `agenteval report build LOG_DIR [--out DIR] [--title T]` | Builds a report from a log directory. |
 | `agenteval report open [RUN_ID]` / `report serve [--port N]` | Opens or serves reports. All three `report` commands take `--report-dir` (default `reports`). |
 | `agenteval view [RUN_ID] [--log-dir DIR]` | Starts `inspect view` for one run's logs. |
+| `agenteval export RUN_ID [--log-dir DIR] [--report-dir DIR] [--out FILE] [--no-report]` | Packs a run (logs, report, run file, manifest) into `exports/RUN_ID.tar.gz` for analysis on another machine. Refuses and writes nothing when its secret scan finds a key. See [docs/setup.md](docs/setup.md#8-doctor-and-first-runs). |
 
 `run` options: `--model`, `--harness`, `--env` and `--suite` replace the run file's list for
 that axis (repeat the option for several values; in a run with `pairs`, `--model` and

@@ -23,7 +23,9 @@ or a system-prompt line). ``run_agent`` records the mode, skill and worker setti
 the sample metadata (``constants.METADATA_MODE``).
 
 Every model call (orchestrator and workers) goes through the one Inspect bridge,
-so all keys stay on the host and each model's usage is logged and priced.
+so all keys stay on the host and each model's usage is logged and priced. The exception
+is a cell whose model has ``access: subscription``: ``install_agent`` and ``run_agent``
+hand those to ``claude_code_subscription``, where Claude Code calls Anthropic itself.
 """
 
 from __future__ import annotations
@@ -354,6 +356,12 @@ def install_agent(cell: MatrixCell, user: str | None = None) -> Solver:
     harness = cell.harness
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
+        if cell.subscription:
+            # imported here: that module builds on this one
+            from agenteval.harnesses.claude_code_subscription import install_subscription
+
+            await install_subscription(sandbox(), cell, run_user)
+            return state
         await install_claude(sandbox(), harness, run_user, subagent_model=cell.subagent_model)
         return state
 
@@ -486,6 +494,12 @@ def run_agent(
     run_user = user or cell.environment.agent_user
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
+        if cell.subscription:
+            from agenteval.harnesses.claude_code_subscription import run_subscription
+
+            return await run_subscription(
+                state, cell, run_user=run_user, system_prompt=system_prompt, extra_env=extra_env
+            )
         state.metadata[constants.METADATA_MODE] = await mode_metadata(sandbox(), cell)
         if cell.harness.skill is not None and effective_skill_invocation(cell.harness) == "slash":
             slash_prefixed(state, cell.harness.skill)

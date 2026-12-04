@@ -408,7 +408,21 @@ def run(
             click.echo("\ndry run: nothing executed")
             return
         click.echo()
-        code = run_execute.execute_run(plan, report=not no_report, echo=click.echo)
+        selections = {
+            "run_file": run_file,
+            "models": list(models),
+            "harnesses": list(harnesses),
+            "environments": list(environments),
+            "suites": list(suites),
+            "modes": list(modes),
+            "epochs": epochs,
+            "limit": limit,
+            "run_id": run_id,
+            "no_report": no_report,
+        }
+        code = run_execute.execute_run(
+            plan, report=not no_report, echo=click.echo, selections=selections
+        )
     raise SystemExit(code)
 
 
@@ -647,6 +661,59 @@ def dev_list() -> None:
 
     with _dev_errors():
         click.echo(commands.format_sessions())
+
+
+# --------------------------------------------------------------------------- export
+
+
+@main.command("export")
+@click.argument("run_id")
+@click.option(
+    "--log-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=run_plan.DEFAULT_LOG_DIR,
+    show_default=True,
+    help="Log root; the run is looked up here and one level down (logs/wave1/RUN_ID).",
+)
+@_report_dir_option
+@click.option(
+    "--out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Archive to write (default: exports/RUN_ID.tar.gz).",
+)
+@click.option("--no-report", is_flag=True, help="Leave the HTML report out.")
+@click.pass_obj
+def export(
+    config_dir: Path,
+    run_id: str,
+    log_dir: Path,
+    report_dir: Path,
+    out: Path | None,
+    no_report: bool,
+) -> None:
+    """Pack RUN_ID (logs, report, run file, manifest) into one .tar.gz for analysis elsewhere.
+
+    The bundle is scanned for secrets first; any hit refuses the export and writes nothing.
+    """
+    from agenteval.run import export as run_export
+
+    with _config_errors():
+        result = run_export.export_run(
+            run_id,
+            log_root=log_dir,
+            report_root=report_dir,
+            config_dir=config_dir,
+            out=out,
+            include_report=not no_report,
+        )
+    for note in result.notes:
+        click.echo(f"note: {note}")
+    if result.home_paths:
+        click.echo(
+            f"warning: {sum(result.home_paths.values())} absolute home paths in "
+            f"{len(result.home_paths)} files (listed in MANIFEST.json)"
+        )
+    click.echo(f"export: {result.path} ({result.files} files)")
 
 
 # --------------------------------------------------------------------------- view

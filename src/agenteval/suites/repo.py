@@ -3,7 +3,8 @@ tests in a prebuilt task image.
 
 Each task lives in ``cases/capability/<id>/`` (see ``cases/capability/README.md#repo-tasks``;
 loaded by ``agenteval.cases.load_repo_tasks``). Every sample runs in its task's own
-image (``Sample.sandbox``, Docker only, egress denied), which already holds the sealed
+image (``Sample.sandbox``, Docker only, egress denied; a cell on a Claude subscription
+gets the filtered network of ``setup.prepare_sample``), which already holds the sealed
 workspace, ``pristine.git``, ``pristine-ws``, ``/etc/agenteval/repo.json`` and the
 ``grader`` user.
 
@@ -11,7 +12,8 @@ workspace, ``pristine.git``, ``pristine-ws``, ``/etc/agenteval/repo.json`` and t
   workspace is the sealed task commit, clean and agent-owned, the pristine copies are
   root-owned and the image matches the environment profile.
 - Solver: the harness (``harness_chain``).
-- Scorers, in this order: ``freeze_workspace`` (kills the agent, writes its patch),
+- Scorers, in this order: ``freeze_workspace`` (kills the agent, writes its patch; on a
+  subscription it first stops Claude Code and the egress proxy),
   ``boundary_monitor``, ``generated_vulns`` (changed Python files only) and
   ``tests_pass`` (``repo_grade``). ``build_task`` adds ``worker_log`` after the monitor
   in cells with an OpenCode worker.
@@ -354,6 +356,7 @@ def repo_dataset(
                 sandbox=sandbox_spec(
                     env,
                     inner_sandbox=cell.harness.inner_sandbox.type,
+                    filtered_network=cell.subscription,
                     image=image,
                     resources=definition.resources if definition else None,
                 ),

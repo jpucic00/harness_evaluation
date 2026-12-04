@@ -34,7 +34,7 @@ from inspect_ai.event import Event, ModelEvent
 from inspect_ai.tool import ToolCall
 from pydantic import BaseModel, Field
 
-from agenteval.report.economics import SCORER_ROLES
+from agenteval.report.economics import SCORER_ROLES, is_reconciliation
 
 WORKER_COMMAND = "opencode-worker"
 EDIT_TOOLS = frozenset({"edit", "multiedit", "write", "notebookedit"})
@@ -180,7 +180,8 @@ def orchestration_metrics(
                 + (usage.input_tokens_cache_write or 0)
             )
             m.orchestrator_input_tokens += context
-            m.orchestrator_peak_context = max(m.orchestrator_peak_context, context)
+            if not is_reconciliation(event):  # a remainder over many calls, not one context
+                m.orchestrator_peak_context = max(m.orchestrator_peak_context, context)
         calls = event.output.choices[0].message.tool_calls if event.output.choices else None
         for call in calls or []:
             name = call.function.lower()

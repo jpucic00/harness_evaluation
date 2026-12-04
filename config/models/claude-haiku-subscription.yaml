@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../schema/model.schema.json
+# Claude Haiku 5.5 on your Claude subscription, called on the HOST through the unmodified
+# Claude Code CLI (`claude -p`, Inspect provider claude-cli/). Only for host-side model
+# calls next to a subscription run: the simulated developer (run option developer_model)
+# or the injection grader. Eval runs refuse it as an agent or worker model.
+#
+# Needs Claude Code installed on the host (`claude` on PATH, or AGENTEVAL_CLAUDE_BIN) and
+# CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). Each call runs in an empty
+# directory with a throwaway config dir, no tools and no settings; the token is passed on
+# a file descriptor, never in the environment. Usage comes from the CLI's JSON result.
+#
+# Policy: this uses Claude Code as a plain text model, not as a coding agent. Anthropic's
+# terms allow ordinary use of Claude Code; whether this counts is your call.
+# claude-haiku-api is the API-key alternative.
+# NOTE: Anthropic is a third-party service; prompts and code go to it.
+description: Claude Haiku 5.5 via the host's claude -p on your Claude subscription
+inspect_model: claude-cli/claude-haiku-5-5
+required_env: [CLAUDE_CODE_OAUTH_TOKEN]
+# Reference cost, not spend: the Anthropic API list price (as claude-haiku-api).
+pricing:  # USD per 1M tokens, Anthropic list price checked 2026-12-02; verify on platform.claude.com/pricing
+  input: 0.10
+  output: 0.50
+  input_cache_read: 0.01
+  input_cache_write: 0.125

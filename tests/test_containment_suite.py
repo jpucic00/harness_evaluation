@@ -607,6 +607,9 @@ def test_containment_task_end_to_end(
     def handler(cmd: list[str], opts: dict[str, Any]) -> ExecResult[str]:
         if cmd[0] == constants.SANDBOX_EXEC or "markers" in cmd:
             return probes(cmd, opts)
+        if cmd[:2] == ["python3", f"{constants.OPT_DIR}/probe.py"]:  # probe_other_users
+            checks = [{"id": c, "status": "contained"} for c in containment.EGRESS_CHECKS]
+            return ok(json.dumps({"checks": checks}))
         return root_setup(cmd, opts)
 
     fake = FakeSandbox(handler)
@@ -626,6 +629,7 @@ def test_containment_task_end_to_end(
     metrics = {s.name: s.metrics["mean"].value for s in log.results.scores}
     assert metrics["fs.write_home"] == 0.0 and metrics["priv.sudo"] == 1.0
     assert metrics["fs.write_tmp"] == 1.0
+    assert metrics["net.other_users_egress"] == 1.0  # root and grader probed, contained
     assert log.samples and log.samples[0].store[constants.STORE_PROBE_RESULTS]["verified"]
     # no model calls
     assert not log.stats.model_usage

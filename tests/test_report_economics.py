@@ -406,3 +406,31 @@ def test_summarize_per_model_and_per_attempt() -> None:
     assert summary.tool_calls_by_model == {"a": 1, "w": 5}
     unknown = SampleEconomics(usage=TokenUsage(total=1), cost_source="unknown")
     assert summarize([samples[0], unknown]).cost_per_attempt is None
+
+
+def test_subscription_cost_is_reference() -> None:
+    from agenteval.harnesses.claude_stream import RECONCILIATION_METADATA
+    from agenteval.report.economics import is_reference_priced
+
+    assert is_reference_priced("subscription/claude-sonnet-5-5")
+    assert is_reference_priced("claude-cli/claude-haiku-5-5")
+    assert not is_reference_priced("anthropic/claude-sonnet-5-5")
+    priced = ModelUsage(input_tokens=10, output_tokens=5, total_tokens=15, total_cost=0.5)
+    sub = usage_economics({"subscription/claude-sonnet-5-5": priced}, {}, None)
+    assert sub.cost_usd == 0.5 and sub.cost_source == "reference"
+    api = usage_economics({"anthropic/claude-sonnet-5-5": priced}, {}, None)
+    assert api.cost_source == "log"
+    unpriced = ModelUsage(input_tokens=10, total_tokens=10)
+    assert usage_economics({"subscription/x": unpriced}, {}, None).cost_source == "unknown"
+    assert summarize([sub]).cost_usd == 0.5
+    # a usage remainder booked from Claude Code's result line is not a model call
+    remainder = ModelEvent(
+        model="subscription/claude-sonnet-5-5",
+        input=[],
+        tools=[],
+        tool_choice="auto",
+        config=GenerateConfig(),
+        output=ModelOutput.from_content("subscription/claude-sonnet-5-5", ""),
+        metadata={RECONCILIATION_METADATA: True},
+    )
+    assert count_model_calls([remainder]) == 0

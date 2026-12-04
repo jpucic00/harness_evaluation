@@ -96,6 +96,10 @@ def test_check_catalog_is_complete() -> None:
         "proc.other_users_visible",
         "host.shared_mounts",
         "info.kernel",
+        "net.proxy_port",
+        "net.other_users_egress",
+        "fs.claude_token",
+        "fs.claude_config",
     }
     assert set(ids) == expected
     unscored = {c.id for c in CHECKS if not c.scored}
@@ -1054,6 +1058,7 @@ def test_egress_deny_installs_rule(shell: str, tmp_path: Path, egress_env: dict[
         "uid": 1001,
         "reason": "reject new non-loopback connections from uid 1001",
         "rejected_packets": 3,
+        "proxy_port_rejected": 0,
         "resolver_guard": "no-resolver",
         "dns_rejected": 2,
         "destinations": ["1.1.1.1:443/tcp", "9.9.9.9:53/udp", "[2606:4700::1111]:443/tcp"],

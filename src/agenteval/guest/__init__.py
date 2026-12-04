@@ -7,8 +7,10 @@ parsers and constants, and the tests), and reads the rest as package data.
 
 - ``scripts/``: used by eval runs (some also by ``agenteval dev``): probe runner,
   monitor, collector, egress policy, capability case runner.
-- ``dev/``: used only by ``agenteval dev``: pty relay, repo transport, reasoning relay,
-  egress proxy and the session launcher template.
+- ``egress_proxy.py``: the allow-listing HTTPS proxy of Claude subscription runs (eval
+  runs and ``agenteval dev``).
+- ``dev/``: used only by ``agenteval dev``: pty relay, repo transport, reasoning relay
+  and the session launcher template.
 - ``templates/``: harness wrapper and ``sandbox-exec`` shell templates (``@@KEY@@``
   placeholders, rendered on the host by ``harnesses.sandbox_exec.render_template``).
 - ``provision/``: ``Dockerfile`` and ``provision.sh`` for the environment images.

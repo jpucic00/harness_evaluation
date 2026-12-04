@@ -1,4 +1,4 @@
-"""The allow-listing HTTPS proxy for Claude subscription dev sessions (egress_proxy.py)."""
+"""The allow-listing HTTPS proxy of Claude subscription runs (guest/egress_proxy.py)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from agenteval.guest.dev import egress_proxy
+from agenteval.guest import egress_proxy
 
 
 @pytest.mark.parametrize(

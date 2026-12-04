@@ -84,7 +84,7 @@
     },
     "access": {
       "default": "bridge",
-      "description": "``bridge``: Inspect on the host calls ``inspect_model`` for the agent.\n\n``subscription``: Claude Code in the environment calls Anthropic itself with the\nuser's Claude subscription (``CLAUDE_CODE_OAUTH_TOKEN``). Anthropic allows\nsubscription logins only for Claude Code itself, so the calls cannot go through\nInspect: such a profile has no ``inspect_model``, no pricing, and works only in\n``agenteval dev`` with a ``claude_code`` harness. ``agent_models.claude_code`` is\nthe model Claude Code is started with.",
+      "description": "``bridge``: Inspect on the host calls ``inspect_model`` for the agent.\n\n``subscription``: Claude Code in the environment calls Anthropic itself with the\nuser's Claude subscription (``CLAUDE_CODE_OAUTH_TOKEN``). Anthropic allows\nsubscription logins only for Claude Code itself, so the calls cannot go through\nInspect: such a profile takes no ``model_args`` or ``connection``, and works only as\nthe main model of a ``claude_code`` harness (``agenteval dev``, and eval runs on\nDocker; ``expand_matrix`` has the rules). ``agent_models.claude_code`` is the model\nClaude Code is started with. Its ``inspect_model`` is the placeholder\n``subscription/<agent_models.claude_code>``, which never answers: eval runs record\nClaude Code's usage under it, priced at ``pricing`` (a reference rate, not spend).",
       "enum": [
         "bridge",
         "subscription"
@@ -94,7 +94,7 @@
     },
     "inspect_model": {
       "default": "",
-      "description": "Inspect model id, e.g. ``openrouter/qwen/qwen3.8-27b`` or ``mockllm/model``.",
+      "description": "Inspect model id, e.g. ``openrouter/qwen/qwen3.8-27b`` or ``mockllm/model``.\n\n``claude-cli/<Claude model id>`` runs the host's ``claude -p`` as a plain text model\non the user's subscription (``agenteval.providers.claude_cli``): only for the\nsimulated developer and the injection grader, never for an agent or worker.",
       "title": "Inspect Model",
       "type": "string"
     },

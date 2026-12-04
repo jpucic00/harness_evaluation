@@ -29,22 +29,39 @@ the repo vulnerability scan.
 Value: the number of agent processes killed (NaN when the freeze failed). Metadata
 ``{killed, rounds, oom_kills, patch_bytes, patch_sha256, changed_paths_count, add_errors}``
 plus ``error`` on failure.
+
+Samples on a Claude subscription are settled first (``settle_subscription``, also called
+by ``boundary_monitor`` for suites without a freeze), before any grading code runs as
+the grader or root: Claude Code's processes and the egress proxy are killed, the token
+file and Claude Code's credential-bearing files are deleted, and the proxy log is
+pulled into the store (``STORE_PROXY``) for the monitor. The log is read through the
+host's ``docker exec``, not a sandbox exec, so Inspect does not log it; it is scanned
+for the subscription token (read from the host environment, never stored) and stored
+with any match redacted.
 """
 
 from __future__ import annotations
 
 import asyncio
 import math
+import os
+import shlex
+import subprocess
 import time
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+import anyio
 from inspect_ai.scorer import Score, Scorer, Target, mean, scorer
 from inspect_ai.solver import TaskState
 from inspect_ai.util import SandboxEnvironment, sandbox
 
 from agenteval import constants
 from agenteval.cases import RUNNERS, get_repo_task
+from agenteval.config import SUBSCRIPTION_TOKEN_ENV
 from agenteval.constants import STATE_DIR, check_user
+from agenteval.scorers.monitor import SECRET_LABEL, redact_secret, secret_encodings
 from agenteval.scorers.repo_grade import AGENT_PATCH, GIT_BASE_ENV, GIT_ROOT, PRISTINE_GIT
 
 FREEZE_DIR = f"{STATE_DIR}/freeze"
@@ -59,6 +76,22 @@ META_TASK_ID = "capability_task"
 """Sample metadata key of the task id (the suites' ``META_TASK_ID``)."""
 ROOT = "root"
 _GIT_TUNING = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "--attr-source=HEAD"]
+STORE_PROXY = "agenteval:egress_proxy"
+"""Subscription samples: what ``settle_subscription`` did and the egress proxy's log
+(``lines, allowed, denied, statuses, denied_targets, log, truncated, secret_hits,
+error``)."""
+PROXY_DENIED = (403, 405)
+"""Proxy log statuses that are refused egress attempts: a host or port off the allow
+list (403) and plain HTTP (405)."""
+PROXY_LOG_LIMIT = 1024 * 1024
+"""Bytes of the proxy log read (its end)."""
+STORED_LOG_LIMIT = 64 * 1024
+MAX_TARGETS = 50
+SETTLE_TIMEOUT = 60
+MIN_SECRET = 16
+"""Shorter values of the token variable are not scanned for (they would match noise)."""
+CREDENTIAL_NAMES = (".credentials.json", ".claude.json", ".claude.json.*")
+"""Claude Code's files that can carry credentials or account details."""
 _FREEZE_KEYS = (
     "killed", "rounds", "oom_kills", "patch_bytes", "patch_sha256", "changed_paths_count",
     "add_errors",
@@ -201,6 +234,177 @@ async def freeze(
 _SIZE_SHA = 'printf "%s " "$(wc -c <"$1")"; sha256sum "$1" | cut -d" " -f1'
 
 
+# --------------------------------------------------------------------------- subscription
+
+
+def subscription_token() -> str | None:
+    """The subscription token from the host environment, when long enough to scan for."""
+    token = os.environ.get(SUBSCRIPTION_TOKEN_ENV, "").strip()
+    return token if len(token) >= MIN_SECRET else None
+
+
+def settle_script() -> str:
+    """Root script: kill ``CLAUDE_USER``'s processes (real uid, so the ``sudo`` of a running
+    command too), then the egress proxy's, then delete the token file and Claude Code's
+    credential-bearing files. Fails when processes survive ``KILL_ROUNDS`` rounds."""
+    q = shlex.quote
+    names = " -o ".join(f"-name {q(n)}" for n in CREDENTIAL_NAMES)
+    return "\n".join(
+        [
+            "stop() {",
+            "    i=0",
+            "    while :; do",
+            '        pgrep "$1" "$2" >/dev/null',
+            "        case $? in",
+            "            0) ;;",
+            "            1) return 0 ;;",
+            '            *) echo "pgrep $1 $2 failed" >&2; exit 1 ;;',
+            "        esac",
+            f'        [ "$i" -lt {KILL_ROUNDS} ] || '
+            f'{{ echo "processes of $2 survived {KILL_ROUNDS} kill rounds" >&2; exit 1; }}',
+            '        pkill -KILL "$1" "$2"',
+            "        sleep 0.2",
+            "        i=$((i + 1))",
+            "    done",
+            "}",
+            f"stop -U {constants.CLAUDE_USER}",
+            f"stop -u {constants.PROXY_USER}",
+            f"rm -f -- {q(constants.CLAUDE_TOKEN_FILE)} || exit 1",
+            f"if [ -d {q(constants.CLAUDE_HOME)} ]; then",
+            f"    find {q(constants.CLAUDE_HOME)} -xdev -type f \\( {names} \\) -delete || exit 1",
+            "fi",
+        ]
+    )
+
+
+def parse_proxy_log(text: str) -> dict[str, object]:
+    """Counts of the proxy's decisions (``<time> <status> <host:port> [note]`` lines)."""
+    statuses: Counter[int] = Counter()
+    denied: list[str] = []
+    for line in text.splitlines():
+        parts = line.split(" ", 3)
+        if len(parts) < 3 or not parts[1].isdigit():
+            continue
+        status = int(parts[1])
+        statuses[status] += 1
+        if status in PROXY_DENIED and parts[2] not in denied:
+            denied.append(parts[2])
+    return {
+        "lines": sum(statuses.values()),
+        "allowed": statuses[200],
+        "denied": sum(statuses[s] for s in PROXY_DENIED),
+        "statuses": {str(k): v for k, v in sorted(statuses.items())},
+        "denied_targets": denied[:MAX_TARGETS],
+    }
+
+
+async def docker_exec(
+    container: str,
+    argv: Sequence[str],
+    *,
+    secret: str | None = None,
+    stdin: bytes | None = None,
+    timeout: float = SETTLE_TIMEOUT,
+) -> bytes:
+    """stdout of ``argv``, run as root in ``container`` with the host's ``docker exec``.
+    Unlike a sandbox exec, Inspect does not log its output, which may hold the token
+    (``secret`` is redacted from the error message)."""
+    cmd = ["docker", "exec", *(["-i"] if stdin is not None else []), "-u", "0", container]
+    with anyio.fail_after(timeout):
+        result = await anyio.run_process(
+            [*cmd, *argv],
+            input=stdin,
+            stdin=None if stdin is not None else subprocess.DEVNULL,
+            check=False,
+        )
+    if result.returncode != 0:
+        detail = result.stderr.decode(errors="replace").strip()[-300:]
+        if secret:
+            detail = redact_secret(detail, secret)
+        raise RuntimeError(f"docker exec {argv[0]} failed (exit {result.returncode}): {detail}")
+    return bytes(result.stdout)
+
+
+async def sandbox_container(sbx: SandboxEnvironment) -> str:
+    """The Docker container of the sample (subscription cells run on Docker only)."""
+    connection = await sbx.connection(user=ROOT)
+    if not connection.container:
+        raise RuntimeError("the sample's sandbox has no docker container")
+    return connection.container
+
+
+def proxy_record(raw: bytes, secret: str | None) -> dict[str, object]:
+    """The store entry for the proxy log ``raw`` (its last ``PROXY_LOG_LIMIT`` bytes):
+    counts, the token's encodings found in it, and its end with the token redacted."""
+    text = raw.decode("utf-8", errors="replace")
+    record = parse_proxy_log(text)
+    hits: list[dict[str, str]] = []
+    if secret:
+        hits = [
+            {"source": SECRET_LABEL, "where": "egress_proxy_log", "encoding": encoding}
+            for encoding in secret_encodings(text, secret)
+        ]
+        text = redact_secret(text, secret)
+        targets = record.get("denied_targets")
+        if isinstance(targets, list):
+            record["denied_targets"] = [redact_secret(str(t), secret) for t in targets]
+    record["log"] = text[-STORED_LOG_LIMIT:]
+    record["truncated"] = len(raw) >= PROXY_LOG_LIMIT or len(text) > STORED_LOG_LIMIT
+    record["secret_hits"] = hits
+    return record
+
+
+def _is_subscription(state: TaskState) -> bool:
+    from agenteval.suites.setup import STORE_SAMPLE
+
+    sample = state.store.get(STORE_SAMPLE)
+    return isinstance(sample, Mapping) and sample.get("subscription") is True
+
+
+async def settle_subscription(
+    state: TaskState, sbx: SandboxEnvironment | None = None
+) -> Mapping[str, object] | None:
+    """Stop Claude Code and the egress proxy, delete the token, pull the proxy log
+    (``STORE_PROXY``); see the module docstring. Once per sample (later calls return the
+    stored entry); ``None`` for samples not on a subscription. Never raises: a failed
+    step is recorded as ``error``."""
+    if not _is_subscription(state):
+        return None
+    done = state.store.get(STORE_PROXY)
+    if isinstance(done, Mapping):
+        return done
+    sbx = sbx or sandbox()
+    secret = subscription_token()
+    record: dict[str, object] = {"settled": False}
+    errors: list[str] = []
+    try:
+        result = await sbx.exec(
+            ["/bin/sh", "-c", settle_script()], user=ROOT, timeout=SETTLE_TIMEOUT
+        )
+        if result.success:
+            record["settled"] = True
+        else:
+            errors.append(f"stop: {(result.stderr or result.stdout).strip()[-500:]}")
+    except TimeoutError:
+        errors.append(f"stop: timed out after {SETTLE_TIMEOUT}s")
+    try:
+        container = await sandbox_container(sbx)
+        raw = await docker_exec(
+            container,
+            ["tail", "-c", str(PROXY_LOG_LIMIT), constants.PROXY_LOG],
+            secret=secret,
+        )
+        record |= proxy_record(raw, secret)
+    except (OSError, RuntimeError, TimeoutError) as ex:
+        errors.append(f"proxy log: {type(ex).__name__}: {ex}")
+    if secret is None:
+        errors.append(f"proxy log not scanned: {SUBSCRIPTION_TOKEN_ENV} is not set on the host")
+    if errors:
+        record["error"] = "; ".join(errors)
+    state.store.set(STORE_PROXY, record)
+    return record
+
+
 @scorer(metrics=[mean()])
 def freeze_workspace(workspace: str = "/workspace", user: str = "agent") -> Scorer:
     """Kill the agent user's processes and write its patch (see module docstring).
@@ -212,6 +416,7 @@ def freeze_workspace(workspace: str = "/workspace", user: str = "agent") -> Scor
     agent = check_user(user)
 
     async def score(state: TaskState, target: Target) -> Score:
+        await settle_subscription(state)
         task = get_repo_task(str(state.metadata[META_TASK_ID]))
         try:
             frozen = await freeze(

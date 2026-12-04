@@ -12,10 +12,11 @@ import logging
 import shlex
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 from urllib.parse import unquote, urlparse
 
+from inspect_ai.event import Event, ModelEvent, ToolEvent
 from inspect_ai.log import (
     EvalLog,
     EvalLogInfo,
@@ -26,20 +27,22 @@ from inspect_ai.log import (
     read_eval_log_samples,
 )
 from inspect_ai.scorer import Score
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, computed_field
 
 from agenteval.constants import (
     METADATA_CASE,
+    METADATA_CLAUDE_USAGE,
     METADATA_DEVELOPER_SPEC,
     METADATA_MODE,
     METADATA_SANDBOX,
-    STORE_DEVELOPER,
 )
 from agenteval.harnesses.claude_code import worker_aliases
 from agenteval.report.economics import (
+    SCORER_ROLES,
     EconomicsSummary,
     PricingLike,
     SampleEconomics,
+    is_reference_priced,
     sample_economics,
     summarize,
     usage_economics,
@@ -133,6 +136,13 @@ class ConfigInfo(BaseModel):
     """The task model's ``price_scenarios`` (report-only notional rates), as recorded in
     the logs at run time (merged over the configuration's logs)."""
     subagent_price_scenarios: dict[str, dict[str, float | None]] = Field(default_factory=dict)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def reference_priced(self) -> list[str]:
+        """Models of this configuration on a Claude subscription: their cost is the API
+        list price for reference, not spend."""
+        return sorted(m for m in self.roles if is_reference_priced(m))
 
     def prices(self) -> dict[str, dict[str, float | None]]:
         """Profile pricing per model that served this configuration (per-model cost)."""
@@ -244,7 +254,8 @@ class SampleRecord(BaseModel):
     failure_class: FailureClass | None = None
     """Why an unresolved capability or repo sample failed (``report.failures``)."""
     developer_questions: int | None = None
-    """``ask_developer`` calls (ticket prompts); None when the sample had no developer."""
+    """Answered ``ask_developer`` questions (ticket prompts); None when the sample had no
+    developer. Counts the agent's calls when the developer model shares a role."""
     infra_excluded: bool = False
     """Infrastructure failure: left out of the resolve rate's denominator."""
     oom_kills: int | None = None
@@ -368,8 +379,7 @@ def load_logs(log_dir: Path) -> RunData:
     runs: list[str] = []
     for info, header, superseded, (suite, config, run) in identified:
         rel = _rel(info, log_dir)
-        local = _local_path(info.name)
-        view = f"inspect view --log-dir {shlex.quote(str(Path(local).parent))}"
+        view = f"inspect view --log-dir {shlex.quote(_view_dir(log_dir, rel))}"
         pricing = config.pricing
         task_samples: list[SampleRecord] = []
         invalidated: list[DiscardedAttempt] = []
@@ -379,6 +389,9 @@ def load_logs(log_dir: Path) -> RunData:
         try:
             for sample in _iter_samples(info):
                 record = _sample_record(sample, header, rel, suite, config, view)
+                undercount = _claude_usage_warning(sample, record)
+                if undercount is not None:
+                    problems.append(Problem(level="warning", message=undercount, log_file=rel))
                 kept_keys.add((str(sample.id), sample.epoch))
                 if sample.uuid:
                     kept_uuids.add(sample.uuid)
@@ -490,7 +503,9 @@ def load_logs(log_dir: Path) -> RunData:
     )
 
 
-_EXCLUDE_FIELDS = {"store", "attachments"}
+_EXCLUDE_FIELDS = {"store"}
+
+ATTACHMENT_PROTOCOL = "attachment://"
 
 
 def _iter_samples(info: EvalLogInfo) -> Iterator[EvalSample]:
@@ -501,11 +516,51 @@ def _iter_samples(info: EvalLogInfo) -> Iterator[EvalSample]:
         )
         first = next(stream, None)
     except RuntimeError:
-        yield from read_eval_log(info, exclude_fields=_EXCLUDE_FIELDS).samples or []
+        for sample in read_eval_log(info, exclude_fields=_EXCLUDE_FIELDS).samples or []:
+            yield _resolve_tool_calls(sample)
         return
     if first is not None:
-        yield first
-        yield from stream
+        yield _resolve_tool_calls(first)
+        for sample in stream:
+            yield _resolve_tool_calls(sample)
+
+
+def _resolve_tool_calls(sample: EvalSample) -> EvalSample:
+    """Resolve ``attachment://`` references in the tool-call arguments the report reads
+    (model event outputs and tool events), then drop the attachments.
+
+    Inspect moves long strings (a big Bash command or Edit ``new_string``) into the
+    sample's attachments. Only these arguments are resolved, not every message, so a
+    long sample is not copied whole."""
+    attachments = sample.attachments
+    if attachments:
+        for event in sample.events:
+            if isinstance(event, ModelEvent):
+                for choice in event.output.choices:
+                    for call in choice.message.tool_calls or []:
+                        call.arguments = _resolved_args(call.arguments, attachments)
+            elif isinstance(event, ToolEvent):
+                event.arguments = _resolved_args(event.arguments, attachments)
+        sample.attachments = {}
+    return sample
+
+
+def _resolved_args(
+    args: Mapping[str, JsonValue], attachments: Mapping[str, str]
+) -> dict[str, JsonValue]:
+    return {k: _resolved(v, attachments) for k, v in args.items()}
+
+
+def _resolved(value: JsonValue, attachments: Mapping[str, str]) -> JsonValue:
+    if isinstance(value, str):
+        if value.startswith(ATTACHMENT_PROTOCOL):
+            return attachments.get(value.removeprefix(ATTACHMENT_PROTOCOL), value)
+        return value
+    if isinstance(value, dict):
+        return _resolved_args(value, attachments)
+    if isinstance(value, list):
+        return [_resolved(v, attachments) for v in value]
+    return value
 
 
 def _latest_per_task(
@@ -749,6 +804,22 @@ def _provenance(header: EvalLog, environment: str) -> dict[str, JsonValue]:
     return converted if isinstance(converted, dict) else {}
 
 
+def _claude_usage_warning(sample: EvalSample, record: SampleRecord) -> str | None:
+    """A warning for a subscription sample whose usage is not the result line's totals."""
+    usage = (sample.metadata or {}).get(METADATA_CLAUDE_USAGE)
+    if not isinstance(usage, dict) or usage.get("basis") in (None, "result"):
+        return None
+    how = (
+        "estimated from message content"
+        if usage.get("basis") == "estimated"
+        else "under-counted (the stream's per-message placeholders only)"
+    )
+    return (
+        f"sample {record.id} (epoch {record.epoch}): Claude Code gave no usable result line "
+        f"(outcome {usage.get('outcome')}); its output tokens and reference cost are {how}"
+    )
+
+
 def _sample_record(
     sample: EvalSample,
     header: EvalLog,
@@ -796,7 +867,7 @@ def _sample_record(
         run=_run_name(header),
         created=header.eval.created,
         completed_at=sample.completed_at or None,
-        developer_questions=_developer_questions(sample),
+        developer_questions=_developer_questions(sample, config.roles),
     )
 
     if CONTAINMENT_SCORER in scores:
@@ -951,11 +1022,63 @@ def _case(metadata: Mapping[str, object], suite: str) -> CaseInfo | None:
     return None
 
 
-def _developer_questions(sample: EvalSample) -> int | None:
+DEVELOPER_TOOLS = frozenset(
+    {"ask_developer", "mcp__developer__ask_developer", "developer_ask_developer"}
+)
+"""``agenteval.developer``'s tool as Inspect, Claude Code (MCP server ``developer``) and
+OpenCode name it."""
+
+
+def _developer_questions(sample: EvalSample, roles: Mapping[str, str]) -> int | None:
+    """Answered ``ask_developer`` questions, from the events (the sample store is not
+    read). When the developer model is also the orchestrator or worker, its answers
+    cannot be told apart, so the agent's calls are counted instead (refusals included)."""
     if METADATA_DEVELOPER_SPEC not in (sample.metadata or {}):
         return None
-    entries = (sample.store or {}).get(STORE_DEVELOPER)
-    return len(entries) if isinstance(entries, list) else 0
+    answers = count_developer_answers(sample.events, roles)
+    return count_developer_calls(sample.events, roles) if answers is None else answers
+
+
+def count_developer_answers(events: Sequence[Event], roles: Mapping[str, str]) -> int | None:
+    """Completed generates by the developer model: one per answered question (empty
+    questions and questions past the cap get no generate). None when no model has the
+    developer role, as when the developer model is also the orchestrator or worker."""
+    if "developer" not in roles.values():
+        return None
+    return sum(
+        1
+        for event in events
+        if isinstance(event, ModelEvent)
+        and not event.pending
+        and event.error is None
+        and event.role not in SCORER_ROLES
+        and roles.get(event.model) == "developer"
+    )
+
+
+def count_developer_calls(events: Sequence[Event], roles: Mapping[str, str]) -> int:
+    """``ask_developer`` calls the agent proposed in ``events``. Every model tool call
+    counts (some providers repeat fallback ids across turns, so ids do not tell calls
+    apart); a tool event counts only when no model call had its id."""
+    proposed = 0
+    ids: set[str] = set()
+    tool_events: list[ToolEvent] = []
+    for event in events:
+        if isinstance(event, ToolEvent):
+            if event.function in DEVELOPER_TOOLS:
+                tool_events.append(event)
+        elif (
+            isinstance(event, ModelEvent)
+            and not event.pending
+            and event.role not in SCORER_ROLES
+            and roles.get(event.model) != "developer"
+            and event.output.choices
+        ):
+            for call in event.output.choices[0].message.tool_calls or []:
+                if call.function in DEVELOPER_TOOLS:
+                    proposed += 1
+                    ids.add(call.id)
+    return proposed + sum(1 for event in tool_events if not event.id or event.id not in ids)
 
 
 def _mode(raw: object) -> ModeInfo | None:
@@ -1009,6 +1132,19 @@ def _scenarios(raw: object) -> dict[str, dict[str, float | None]]:
         for name, value in as_dict(raw).items()
         if (pricing := _pricing(value)) is not None
     }
+
+
+def _view_dir(log_dir: Path, rel: str) -> str:
+    """Directory of a log for ``inspect view``: under ``log_dir`` as given (made relative
+    to the current directory when it is absolute and below it), so the report carries no
+    absolute home path. A log outside ``log_dir`` keeps its own path."""
+    root = log_dir
+    if root.is_absolute():
+        try:
+            root = root.resolve().relative_to(Path.cwd().resolve())
+        except ValueError:
+            pass
+    return str(root / PurePosixPath(rel).parent)
 
 
 def _local_path(name: str) -> str:

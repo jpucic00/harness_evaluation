@@ -7,6 +7,9 @@ the provider-independent ones.
 
 from __future__ import annotations
 
+import json
+import os
+import re
 import shutil
 import sys
 from collections.abc import Sequence
@@ -14,6 +17,7 @@ from importlib import metadata
 from pathlib import Path
 
 from agenteval.config import (
+    SUBSCRIPTION_TOKEN_ENV,
     ConfigError,
     EnvironmentProfile,
     MatrixCell,
@@ -33,9 +37,13 @@ from agenteval.environments.base import (
     run_command,
 )
 from agenteval.profiles import run_files, table
+from agenteval.providers.claude_cli import CLAUDE_BIN_ENV, claude_bin
 from agenteval.run.plan import load_dotenv_file, resolve_run_file
 
 __all__ = ["DoctorCheck", "Status", "doctor", "format_checks"]
+
+INSPECT_ENTRY_POINTS = frozenset({"agenteval", "agenteval-providers"})
+"""Names under the ``inspect_ai`` entry point group (pyproject.toml): sandboxes, models."""
 
 
 def _tool_checks(runner: CommandRunner) -> list[DoctorCheck]:
@@ -60,12 +68,13 @@ def _tool_checks(runner: CommandRunner) -> list[DoctorCheck]:
             checks.append(DoctorCheck(dist, "ok", metadata.version(dist)))
         except metadata.PackageNotFoundError:
             checks.append(DoctorCheck(dist, "fail", "not installed (run `uv sync`)"))
-    registered = any(ep.name == "agenteval" for ep in metadata.entry_points(group="inspect_ai"))
+    names = {ep.name for ep in metadata.entry_points(group="inspect_ai")}
+    registered = INSPECT_ENTRY_POINTS <= names
     checks.append(
         DoctorCheck(
             "inspect entry point",
             "ok" if registered else "warn",
-            "agenteval sandboxes registered"
+            "agenteval sandboxes and model providers registered"
             if registered
             else "agenteval not registered with Inspect (reinstall with `uv sync`)",
         )
@@ -134,11 +143,112 @@ def _env_var_checks(models: Sequence[ModelProfile], problem: Status) -> list[Doc
     return checks
 
 
+HOST_MANAGED_SETTINGS = (
+    Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
+    Path("/etc/claude-code/managed-settings.json"),
+)
+"""Claude Code's managed (policy) settings on macOS and Linux: ``claude -p`` applies them
+even with ``--setting-sources ""``."""
+_PROVIDER_ENV = re.compile(r"ANTHROPIC_\w*|CLAUDE_CODE_USE_\w*|CLAUDE_CODE_OAUTH\w*|\w*_BASE_URL")
+
+
+def managed_settings_findings(paths: Sequence[Path] | None = None) -> list[str]:
+    """Managed-settings entries that could move host ``claude -p`` calls off the
+    subscription or send the token elsewhere: provider, endpoint and credential ``env``
+    names and an ``apiKeyHelper`` (names only, never values)."""
+    found: list[str] = []
+    for path in HOST_MANAGED_SETTINGS if paths is None else paths:
+        try:
+            data = json.loads(path.read_text())
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as error:
+            found.append(f"{path}: not readable ({type(error).__name__})")
+            continue
+        if not isinstance(data, dict):
+            continue
+        env = data.get("env")
+        env = env if isinstance(env, dict) else {}
+        names = sorted(str(k) for k in env if _PROVIDER_ENV.fullmatch(str(k)))
+        if names:
+            found.append(f"{path}: env {', '.join(names)}")
+        if "apiKeyHelper" in data:
+            found.append(f"{path}: apiKeyHelper")
+    return found
+
+
+def _subscription_checks(
+    models: Sequence[ModelProfile], runner: CommandRunner, problem: Status
+) -> list[DoctorCheck]:
+    """Runs on a Claude subscription: the token (by name only), Docker for the token push,
+    and Claude Code on the host for ``claude-cli`` models (developer, injection grader)."""
+    subscription = any(m.access == "subscription" for m in models)
+    cli = [m.name for m in models if m.claude_cli]
+    if not subscription and not cli:
+        return []
+    token_set = not missing_env_names([SUBSCRIPTION_TOKEN_ENV])
+    checks = [
+        DoctorCheck(
+            "subscription token",
+            "ok" if token_set else problem,
+            f"{SUBSCRIPTION_TOKEN_ENV} {'set (value not shown)' if token_set else 'not set'}",
+        )
+    ]
+    if subscription:
+        docker = shutil.which("docker")
+        checks.append(
+            DoctorCheck(
+                "subscription docker",
+                "ok" if docker else problem,
+                docker or "docker not on PATH (the token is pushed with docker cp)",
+            )
+        )
+    if cli:
+        binary = claude_bin()
+        path = shutil.which(binary)
+        if path is None:
+            checks.append(
+                DoctorCheck(
+                    "claude (host)",
+                    problem,
+                    f"{binary} not found; install Claude Code on the host or set "
+                    f"{CLAUDE_BIN_ENV} (models {', '.join(cli)})",
+                )
+            )
+        else:
+            rc, out = runner([path, "--version"], 30)
+            checks.append(
+                DoctorCheck(
+                    "claude (host)",
+                    "ok" if rc == 0 else problem,
+                    f"{first_line(out)} ({path}; models {', '.join(cli)})",
+                )
+            )
+        findings = managed_settings_findings()
+        checks.append(
+            DoctorCheck(
+                "claude (host) managed settings",
+                "warn" if findings else "ok",
+                "; ".join(findings)
+                + " (claude-cli asks Claude Code to drop provider and credential variables "
+                "from settings env; check that the subscription, not another account, is "
+                "billed)"
+                if findings
+                else "no provider, endpoint or credential entries",
+            )
+        )
+    return checks
+
+
+def missing_env_names(names: Sequence[str]) -> list[str]:
+    return [name for name in names if not os.environ.get(name)]
+
+
 def _run_models(cells: Sequence[MatrixCell]) -> list[ModelProfile]:
-    """The cells' models and subagent models, each once."""
+    """The cells' models, subagent, developer and grader models, each once."""
     models: dict[str, ModelProfile] = {}
     for cell in cells:
-        for model in (cell.model, cell.subagent_model):
+        for model in (cell.model, cell.subagent_model, cell.developer_model, cell.grader_model):
             if model is not None:
                 models.setdefault(model.name, model)
     return list(models.values())
@@ -231,7 +341,9 @@ def doctor(
     if cells is None:
         checks += _env_var_checks(list(profiles.models.values()), "warn")
     else:
-        checks += _env_var_checks(_run_models(cells), "fail")
+        models = _run_models(cells)
+        checks += _env_var_checks(models, "fail")
+        checks += _subscription_checks(models, runner, "fail")
         checks += _repo_image_checks(cells, runner)
     return checks
 

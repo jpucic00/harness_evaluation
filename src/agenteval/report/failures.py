@@ -7,7 +7,10 @@
    type says it ran out of memory. OOM kills of a graded sample come from the agent's own
    run; it is classified normally and the kills are counted separately.
 2. ``gateway_error``: the sample error is a model API failure (rate limit, 5xx,
-   connection reset). Heuristic over the error type or the start of its message.
+   connection reset), or the Claude subscription could not serve the sample
+   (``SubscriptionUnavailableError``: a plan limit, a refused login, an API error, or a
+   halt after one of those earlier in the run). Heuristic over the error type or the start
+   of its message.
 3. ``bridge_error``: the sample error comes from the Inspect model bridge or proxy.
 4. ``infra_cancelled``: the sample was cancelled (operator limit or a cancellation error).
 5. ``infra_error``: any other sample error (setup, sandbox, scorer crash), or
@@ -84,7 +87,7 @@ _GATEWAY = re.compile(
     r"RateLimitError|APIConnectionError|APITimeoutError|APIStatusError|InternalServerError|"
     r"ServiceUnavailable|overloaded|Server disconnected|rate limit|"
     r"\b(?:HTTP|status|error)(?: code)?:? ?(?:429|500|502|503|504|529)\b|"
-    r"RemoteProtocolError",
+    r"RemoteProtocolError|SubscriptionUnavailableError",
     re.I,
 )
 _BRIDGE = re.compile(r"sandbox_agent_bridge|agent bridge|model bridge|bridge proxy", re.I)

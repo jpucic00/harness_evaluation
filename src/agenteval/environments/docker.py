@@ -121,12 +121,15 @@ def compose_config(
     ``image`` replaces the profile's image (repo task images, also never pulled) and
     ``resources`` the profile's memory, CPU and pids limits where it sets them.
 
-    ``filtered_network`` (``agenteval dev`` on a Claude subscription only): an
-    egress-denying environment gets Docker's default bridge network plus ``NET_ADMIN``,
-    so ``egress.sh`` can deny the agent user with nftables while the session's egress
-    proxy, running as another user, reaches Anthropic. The default bridge, not a compose
-    network, because its containers use the host's DNS servers directly instead of
-    Docker's resolver on loopback, which the agent could otherwise query.
+    ``filtered_network`` (Claude subscription eval cells and ``agenteval dev`` sessions
+    only): an egress-denying environment gets Docker's default bridge network plus
+    ``NET_ADMIN``, so ``egress.sh`` can deny egress with nftables while the egress proxy,
+    running as its own user, reaches Anthropic. Eval cells deny every user but the
+    proxy's (``egress.sh apply filtered``; root and the grader too), dev sessions the
+    agent user. Every other egress-denying cell keeps ``network_mode: none``. The default
+    bridge, not a compose network, because its containers use the host's DNS servers
+    directly instead of Docker's resolver on loopback, which the agent could otherwise
+    query.
     """
     settings = docker_settings(env)
     service: dict[str, Any] = {

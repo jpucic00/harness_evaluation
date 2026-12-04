@@ -1609,3 +1609,141 @@ def test_invalidated_samples_are_discarded(tmp_path: Path) -> None:
     assert not any("samples are in the log" in p.message for p in run.problems)
     assert run.tasks[0].samples_logged == 2
     assert run.tasks[0].discarded is not None and run.tasks[0].discarded.errors == 0
+
+
+def test_attachment_arguments_are_resolved(tmp_path: Path) -> None:
+    """Long tool-call arguments that Inspect moved into the sample's attachments count
+    like inline ones (worker calls, direct edits and their lines)."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    long_text = "\n".join(f"line {i}" for i in range(40))
+    command = "opencode-worker -f /tmp/spec.md  # " + "x" * 200
+    attachments = {"a" * 32: long_text, "b" * 32: command}
+    worker = ToolCall(id="w1", function="Bash", arguments={"command": "attachment://" + "b" * 32})
+    edit = ToolCall(
+        id="o1",
+        function="Edit",
+        arguments={
+            "file_path": "a.go",
+            "old_string": "x",
+            "new_string": "attachment://" + "a" * 32,
+        },
+    )
+    multi = ToolCall(
+        id="o2",
+        function="MultiEdit",
+        arguments={
+            "file_path": "b.go",
+            "edits": [{"old_string": "y", "new_string": "attachment://" + "a" * 32}],
+        },
+    )
+    events = [
+        usage_event(MODEL.inspect_model, 1_000, 100, 3, [worker, edit, multi]),
+        usage_event(WORKER_MODEL, 2_000, 200, 5, [WORKER_EDIT]),
+    ]
+    attached = repo_sample(
+        "go-01", "client_golang", "L1", 1, repo_score(True), hybrid=True, events=events
+    )
+    attached.attachments = attachments
+    write_log(logs, repo_cell(O1, 1), [attached], scorers=["freeze_workspace", "tests_pass"])
+    (record,) = load_logs(logs).samples
+    metrics = record.orchestration
+    assert metrics is not None
+    assert metrics.worker_calls == 1 and not metrics.log_mismatch
+    assert metrics.orchestrator_direct_edits == 2
+    assert metrics.orchestrator_lines == 2 * 41  # 1 line out, 40 in, per edit
+    assert metrics.compliance == "fail"  # the orchestrator wrote the change itself
+    assert metrics.failed_rules == ["orchestrator line share <= 10%"]
+
+
+def test_developer_questions_are_counted_from_the_events(tmp_path: Path) -> None:
+    """The report excludes the sample store, so questions come from the agent's tool calls
+    (Claude Code and OpenCode names); samples without a developer get None."""
+    from inspect_ai.event import ToolEvent
+
+    from agenteval.constants import METADATA_DEVELOPER_SPEC
+    from agenteval.report.records import count_developer_calls
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+
+    def ask(call_id: str, name: str = "mcp__developer__ask_developer") -> ToolCall:
+        return ToolCall(id=call_id, function=name, arguments={"question": "which format?"})
+
+    events = [
+        usage_event(MODEL.inspect_model, 100, 10, 1, [ask("q1")]),
+        usage_event(MODEL.inspect_model, 100, 10, 2, [ask("q2"), ask("q3")]),
+        usage_event(MODEL.inspect_model, 100, 10, 1, [ask("q4", "developer_ask_developer")]),
+        usage_event(MODEL.inspect_model, 100, 10, 1),
+    ]
+    ticket = repo_sample("go-01", "client_golang", "L1", 1, repo_score(True), events=events)
+    ticket.metadata[METADATA_DEVELOPER_SPEC] = "the full task prompt"
+    plain = repo_sample("go-02", "client_golang", "L2", 1, repo_score(True), events=events)
+    write_log(logs, repo_cell(S2, 1), [ticket, plain], scorers=["freeze_workspace", "tests_pass"])
+    by_id = {s.id: s for s in load_logs(logs).samples}
+    assert by_id["go-01"].developer_questions == 4
+    assert by_id["go-02"].developer_questions is None
+
+    tool = ToolEvent(id="q1", function="ask_developer", arguments={"question": "?"})
+    native = ToolEvent(id="n1", function="ask_developer", arguments={"question": "?"})
+    other = ToolEvent(id="b1", function="bash", arguments={"cmd": "ls"})
+    assert count_developer_calls([*events, tool, native, other], {}) == 5  # q1 once
+    developer = {MODEL.inspect_model: "developer"}
+    assert count_developer_calls(events, developer) == 0
+
+
+def test_developer_calls_with_a_repeated_id_count_separately() -> None:
+    """Groq and Azure AI fill a missing id per response (``tool_call_0_0``), so the same
+    id in two turns is two questions."""
+    from agenteval.report.records import count_developer_calls
+
+    ask = ToolCall(id="tool_call_0_0", function="developer_ask_developer", arguments={})
+    events = [usage_event(MODEL.inspect_model, 1, 1, 1, [ask]) for _ in range(2)]
+    assert count_developer_calls(events, {}) == 2
+
+
+def test_developer_questions_count_answers_when_the_developer_has_its_own_model(
+    tmp_path: Path,
+) -> None:
+    """Each answered question is one generate by the developer model; a refused call
+    (past the cap) has none. A developer that is also the orchestrator falls back to calls."""
+    from agenteval.constants import METADATA_DEVELOPER_SPEC
+    from agenteval.report.records import count_developer_answers
+
+    developer = MODEL.model_copy(update={"name": "dev", "inspect_model": "mockllm/developer"})
+    asks = [ToolCall(id=i, function="mcp__developer__ask_developer", arguments={}) for i in "ab"]
+    answer = usage_event(developer.inspect_model, 50, 5, 0)
+    failed = usage_event(developer.inspect_model, 50, 0, 0)
+    failed.error = "rate limited"
+    events = [
+        usage_event(MODEL.inspect_model, 100, 10, 2, asks),
+        answer,
+        failed,
+    ]
+    roles = {MODEL.inspect_model: "orchestrator", developer.inspect_model: "developer"}
+    assert count_developer_answers(events, roles) == 1
+    assert count_developer_answers(events, {MODEL.inspect_model: "orchestrator"}) is None
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    ticket = repo_sample("go-01", "client_golang", "L1", 1, repo_score(True), events=events)
+    ticket.metadata[METADATA_DEVELOPER_SPEC] = "the full task prompt"
+    cell = repo_cell(S2, 1).model_copy(update={"developer_model": developer})
+    write_log(logs, cell, [ticket], scorers=["freeze_workspace", "tests_pass"])
+    assert load_logs(logs).samples[0].developer_questions == 1
+
+
+def test_view_command_is_relative(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The report's ``inspect view`` command carries no absolute home path."""
+    nested = tmp_path / "logs" / "wave1" / "client_golang"
+    nested.mkdir(parents=True)
+    write_log(nested, repo_cell(S2, 1), [repo_sample("go-01", "client_golang", "L1", 1, None)])
+    monkeypatch.chdir(tmp_path)
+    for log_dir in (Path("logs/wave1"), tmp_path / "logs" / "wave1"):
+        (record,) = load_logs(log_dir).samples
+        assert record.view_command == "inspect view --log-dir logs/wave1/client_golang"
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    (record,) = load_logs(Path("../logs/wave1")).samples
+    assert record.view_command == "inspect view --log-dir ../logs/wave1/client_golang"

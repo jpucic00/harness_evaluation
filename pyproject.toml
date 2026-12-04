@@ -26,6 +26,7 @@ agenteval = "agenteval.cli:main"
 
 [project.entry-points.inspect_ai]
 agenteval = "agenteval._registry"
+agenteval-providers = "agenteval.providers"
 
 [dependency-groups]
 dev = [

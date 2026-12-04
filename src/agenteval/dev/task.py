@@ -17,13 +17,10 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import shlex
 import signal
-import socket
 import subprocess
 import sys
-import tempfile
 import termios
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -52,7 +49,7 @@ from inspect_swe._claude_code.env import (
 )
 from inspect_swe._claude_code.model import ClaudeCodeModels, resolve_claude_code_models
 
-from agenteval import constants
+from agenteval import constants, subscription_token
 from agenteval.config import EnvironmentProfile, HarnessProfile, ModelProfile
 from agenteval.dev.review import DevIO, visible_text
 from agenteval.dev.session import Mount
@@ -65,8 +62,10 @@ from agenteval.harnesses.sandbox_exec import (
     render_template,
 )
 from agenteval.models import build_model
+from agenteval.suites import setup as eval_setup
 from agenteval.suites.setup import (
     SandboxUser,
+    proxy_source,
     resolve_user,
     run_root,
     run_root_sh,
@@ -583,9 +582,9 @@ async def base_setup(sbox: SandboxEnvironment, spec: DevSpec, user: SandboxUser)
         ("dev", "ptyrelay.py", RELAY, "0644"),
         ("dev", "dev_repo.py", DEV_REPO, "0644"),
         ("dev", "think_shim.py", THINK_SHIM, "0644"),
-        ("dev", "egress_proxy.py", EGRESS_PROXY, "0644"),
     ):
         await install_root_file(sbox, path, script_source(name, folder).decode(), mode)
+    await install_root_file(sbox, EGRESS_PROXY, proxy_source().decode(), "0644")
     policy = await run_root(
         sbox,
         ["/bin/sh", EGRESS, "apply", spec.dev_env.egress, "--uid", str(user.uid)],
@@ -734,56 +733,23 @@ async def start_think_shim(sbox: SandboxEnvironment, user: SandboxUser) -> None:
 async def push_token(
     sbox: SandboxEnvironment, handle: EnvHandle, spec: DevSpec, user: SandboxUser
 ) -> None:
-    """Copy the subscription token to ``TOKEN_FILE`` (readable by the agent only).
-
-    It goes with ``docker cp`` / ``ssh``, not Inspect's ``write_file``, which would
-    put it in the session log.
-    """
+    """Copy the subscription token to ``TOKEN_FILE`` (readable by the agent only), with
+    ``docker cp`` / ``ssh`` rather than Inspect (``agenteval.subscription_token``)."""
     if not spec.subscription_token:
         raise RuntimeError("no subscription token for an access: subscription model")
-    fd, local = tempfile.mkstemp(prefix="agenteval-token-")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(spec.subscription_token)
-        await handle.push(Path(local), TOKEN_FILE)
-    finally:
-        os.remove(local)
-    await run_root(
-        sbox,
-        ["/bin/sh", "-c", 'chown "$1" "$2" && chmod 0400 "$2"', "sh", str(user.uid), TOKEN_FILE],
-        "token permissions",
+    await subscription_token.push_token(
+        sbox, handle, spec.subscription_token, TOKEN_FILE, owner=str(user.uid)
     )
 
 
-async def resolve_hosts(hosts: Sequence[str]) -> dict[str, list[str]]:
-    """IPv4 addresses of ``hosts`` as the host machine resolves them.
-
-    The proxy gets them pinned: on Tart the environment's resolver may not forward
-    lookups off the box (``egress.sh``'s resolver guard), so it could not resolve them.
-    """
-    found: dict[str, list[str]] = {}
-    for host in hosts:
-        try:
-            infos = await anyio.getaddrinfo(host, 443, family=socket.AF_INET)
-        except OSError as ex:
-            raise RuntimeError(f"cannot resolve {host} on this machine: {ex}") from ex
-        found[host] = list(dict.fromkeys(str(info[4][0]) for info in infos))
-    return found
+resolve_hosts = eval_setup.resolve_hosts
 
 
 async def start_egress_proxy(sbox: SandboxEnvironment, pins: Mapping[str, Sequence[str]]) -> None:
     """Start ``egress_proxy.py`` as ``PROXY_USER``; returns once it listens."""
-    await run_root(
-        sbox,
-        ["install", "-m", "0644", "-o", PROXY_USER, "/dev/null", PROXY_LOG],
-        "egress proxy log",
+    await eval_setup.start_egress_proxy(
+        sbox, pins, user=PROXY_USER, script=EGRESS_PROXY, log_mode="0644"
     )
-    cmd = ["python3", "-I", EGRESS_PROXY, "--listen", str(PROXY_PORT), "--log", PROXY_LOG]
-    cmd += [a for host in SUBSCRIPTION_HOSTS for a in ("--allow", host)]
-    cmd += [a for host, ips in pins.items() for a in ("--resolve", f"{host}={','.join(ips)}")]
-    result = await sbox.exec([*cmd, "--daemon"], user=PROXY_USER, cwd="/", timeout=60)
-    if not result.success:
-        raise RuntimeError(f"cannot start the egress proxy: {result.stderr.strip()}")
 
 
 async def stop_agent(sbox: SandboxEnvironment, user: SandboxUser) -> None:

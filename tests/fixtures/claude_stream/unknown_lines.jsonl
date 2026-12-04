@@ -1,0 +1,10 @@
+{"type": "system", "subtype": "init", "cwd": "/workspace", "session_id": "5f0c2a6e-0000-4000-8000-000000000001", "tools": ["Task", "Bash", "Edit", "Read", "mcp__developer__ask_developer"], "mcp_servers": [{"name": "developer", "status": "connected"}], "model": "claude-sonnet-5-5", "permissionMode": "bypassPermissions", "apiKeySource": "none", "claude_code_version": "2.1.292", "uuid": "u-init"}
+this is not json
+[1, 2, 3]
+{"type": "stream_event", "event": {"type": "content_block_delta"}}
+{"type": "system", "subtype": "hook_response", "hook_name": "x"}
+{"type": "assistant", "message": "not an object"}
+{"type": "user", "message": {"content": 42}}
+{"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning", "rateLimitType": "seven_day", "utilization": 0.9}}
+{"type": "assistant", "message": {"id": "msg_01", "model": "claude-sonnet-5-5", "content": [{"type": "tool_use", "id": "toolu_01", "name": "Bash", "input": "not a dict"}, "junk"], "usage": {"input_tokens": "x", "output_tokens": 3}}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "ok", "session_id": "5f0c2a6e-0000-4000-8000-000000000001", "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 0, "outputTokens": 7}, "<synthetic>": {"inputTokens": 1}}}

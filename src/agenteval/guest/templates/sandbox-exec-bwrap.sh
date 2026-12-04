@@ -170,9 +170,11 @@ sx_parse_port() {
 }
 
 # Collect the bridge ports into sx_ports (and a local HTTPS proxy's, which
-# agenteval dev uses for Claude subscription sessions).
+# agenteval dev uses for Claude subscription sessions). AGENTEVAL_BRIDGE_URL is the
+# bridge of a subscription orchestrator, which has no ANTHROPIC_BASE_URL.
 sx_bridge_ports() {
-    for sx_url in "${OPENAI_BASE_URL-}" "${ANTHROPIC_BASE_URL-}" "${HTTPS_PROXY-}"; do
+    for sx_url in "${OPENAI_BASE_URL-}" "${ANTHROPIC_BASE_URL-}" "${AGENTEVAL_BRIDGE_URL-}" \
+        "${HTTPS_PROXY-}"; do
         sx_pp=$(sx_parse_port "$sx_url") || continue
         sx_add sx_ports "$sx_pp"
     done

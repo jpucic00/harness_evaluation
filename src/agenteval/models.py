@@ -27,6 +27,7 @@ from inspect_ai._util.http_defaults_httpx2 import default_client_kwargs
 from inspect_ai.model import Model, get_model
 from openai import DefaultAsyncHttpxClient
 
+import agenteval.providers  # noqa: F401  (registers the subscription/ and claude-cli/ models)
 from agenteval.config import Connection, ModelProfile
 
 TLS_ENV = (

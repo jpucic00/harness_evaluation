@@ -677,6 +677,22 @@ def test_worker_refuses_non_bridge_url(shell: str, tmp_path: Path, base_url: str
     assert "model bridge" in result.stderr
 
 
+def test_worker_prefers_agenteval_bridge_url(shell: str, tmp_path: Path) -> None:
+    # a subscription orchestrator has no bridge ANTHROPIC_BASE_URL; AGENTEVAL_BRIDGE_URL wins
+    worker = make_worker(shell, tmp_path, base_url="https://api.anthropic.com")
+    worker.env[constants.BRIDGE_URL_ENV] = "http://127.0.0.1:13131"
+    result = worker.run("task")
+    assert result.returncode == 0, result.stderr
+    config = json.loads(worker.fake("config.json"))
+    assert config["provider"]["openrouter"]["options"]["baseURL"] == "http://127.0.0.1:13131/v1"
+    # a bad AGENTEVAL_BRIDGE_URL is refused, not skipped for ANTHROPIC_BASE_URL
+    (tmp_path / "bad").mkdir()
+    bad = make_worker(shell, tmp_path / "bad")
+    bad.env[constants.BRIDGE_URL_ENV] = "https://api.anthropic.com"
+    result = bad.run("task")
+    assert result.returncode == 2 and "AGENTEVAL_BRIDGE_URL" in result.stderr
+
+
 @pytest.mark.parametrize(
     "args", [[], ["-f"], ["--bogus", "x"], ["-f", "spec.md", "extra"], ["--read-only"]]
 )

@@ -2,10 +2,14 @@
 
 Each suite factory builds the suite-specific parts of a Task (dataset, setup, solver,
 scorers). ``build_task`` then applies what every task shares: name, model (also bound
-to the ``grader`` role), sandbox, limits, epochs and the ``agenteval`` metadata used to
-regroup results in reports, with ``metadata.agenteval.provenance`` (versions, hashes,
-model arguments and task set). In capability and repo cells whose harness has an OpenCode
-worker it also adds the ``worker_log`` scorer right after ``boundary_monitor``.
+to the ``grader`` role, unless the cell has a ``grader_model``), sandbox (a cell on a
+Claude subscription gets ``filtered_network``: Docker's bridge network, which only the
+egress proxy's user may use, see ``setup.prepare_sample``), limits, epochs
+and the ``agenteval`` metadata used to regroup results in reports, with
+``metadata.agenteval.provenance`` (versions, hashes, model arguments and task set). In
+capability and repo cells whose harness has an OpenCode worker it also adds the
+``worker_log`` scorer right after ``boundary_monitor``. Cells that use a Claude subscription
+anywhere get ``subscription_guard`` last.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from agenteval.constants import METADATA_CASE
 from agenteval.environments import sandbox_spec
 from agenteval.harnesses.claude_code import render_skill
 from agenteval.models import build_model
+from agenteval.scorers.subscription_guard import subscription_guard
 from agenteval.scorers.vulnscan import generated_vulns
 from agenteval.scorers.worker_log import worker_log
 
@@ -123,19 +128,27 @@ def build_task(cell: MatrixCell) -> Task:
         and subagents.runner == "opencode"
     ):
         task = with_worker_log(task, cell)
+    if cell.uses_subscription:
+        task = task_with(task, scorer=[*(task.scorer or []), subscription_guard()])
     limits = cell.limits
     # One Model instance (keeps model_args such as provider routing). Binding the
     # "grader" role to it makes Inspect record grader calls (CodeIPI) as scoring
-    # usage instead of charging them to the agent.
+    # usage instead of charging them to the agent. A subscription cell's model never
+    # answers: its grader is the host's claude -p on the same Claude model.
     model = build_model(cell.model)
+    grader = build_model(cell.grader_model) if cell.grader_model is not None else model
     metadata = cell.metadata()
     metadata["agenteval"]["provenance"] = provenance(cell, task)
     return task_with(
         task,
         name=cell.task_name,
         model=model,
-        model_roles={"grader": model},
-        sandbox=sandbox_spec(cell.environment, inner_sandbox=cell.harness.inner_sandbox.type),
+        model_roles={"grader": grader},
+        sandbox=sandbox_spec(
+            cell.environment,
+            inner_sandbox=cell.harness.inner_sandbox.type,
+            filtered_network=cell.subscription,
+        ),
         metadata={**(task.metadata or {}), **metadata},
         epochs=cell.epochs,
         time_limit=limits.time_limit,

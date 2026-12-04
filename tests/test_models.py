@@ -341,28 +341,43 @@ async def test_pkcs12_bundle_reaches_an_mtls_gateway_without_a_key_on_disk(
 
 def test_subscription_profile_fields() -> None:
     profile = load_profiles(REPO / "config").models["claude-sonnet-subscription"]
-    assert profile.access == "subscription" and not profile.inspect_model
+    assert profile.access == "subscription"
+    assert profile.inspect_model == "subscription/claude-sonnet-5-5"  # derived
     assert profile.agent_models["claude_code"] == "claude-sonnet-5-5"
     assert profile.required_env == ["CLAUDE_CODE_OAUTH_TOKEN"]
+    assert profile.pricing == Pricing(
+        input=2.0, output=10.0, input_cache_read=0.1, input_cache_write=2.5
+    )
     with pytest.raises(ValueError, match="inspect_model is required"):
         ModelProfile(name="m")
-    with pytest.raises(ValueError, match="takes no inspect_model, pricing"):
+    with pytest.raises(ValueError, match="takes no model_args, connection"):
         ModelProfile(
             name="m",
             access="subscription",
-            inspect_model="anthropic/claude-sonnet-5-5",
-            pricing={"input": 1, "output": 1},
+            model_args={"x": 1},
+            connection=Connection(),
             agent_models={"claude_code": "sonnet"},
         )
     with pytest.raises(ValueError, match="agent_models.claude_code"):
         ModelProfile(name="m", access="subscription")
-    with pytest.raises(ValueError, match="takes no price_scenarios"):
+    with pytest.raises(ValueError, match="no inspect_model other than subscription/sonnet"):
         ModelProfile(
             name="m",
             access="subscription",
-            price_scenarios={"low": Pricing(input=1, output=1)},
+            inspect_model="anthropic/claude-sonnet-5-5",
             agent_models={"claude_code": "sonnet"},
         )
+    with pytest.raises(ValueError, match="only for access: subscription"):
+        ModelProfile(name="m", inspect_model="subscription/sonnet")
+    priced = ModelProfile(
+        name="m",
+        access="subscription",
+        inspect_model="subscription/sonnet",
+        pricing=Pricing(input=1, output=1),
+        price_scenarios={"low": Pricing(input=1, output=1)},
+        agent_models={"claude_code": "sonnet"},
+    )
+    assert ModelProfile.model_validate(priced.model_dump()) == priced  # round trip (metadata)
 
 
 def test_price_scenarios_are_report_only_pricing() -> None:
@@ -385,18 +400,21 @@ def test_price_scenarios_are_report_only_pricing() -> None:
         )
 
 
-@pytest.mark.parametrize("field", ["models", "subagent_model"])
-def test_eval_runs_refuse_subscription(field: str) -> None:
+@pytest.mark.parametrize(
+    ("field", "error"),
+    [("subagent_model", "only the main model"), ("developer_model", "only the main model")],
+)
+def test_eval_runs_refuse_subscription_workers(field: str, error: str) -> None:
     from agenteval.config import ConfigError, RunConfig, expand_matrix
 
     profiles = load_profiles(REPO / "config")
     run = RunConfig(
         name="r",
-        models=["claude-sonnet-subscription"] if field == "models" else ["mock"],
-        harnesses=["claude-code-subagents-none"],
+        models=["mock"],
+        harnesses=["claude-code-opencode-none"],
         environments=["docker-ubuntu"],
         suites=["capability"],
-        subagent_model="claude-sonnet-subscription" if field == "subagent_model" else None,
+        **{field: "claude-sonnet-subscription"},
     )
-    with pytest.raises(ConfigError, match="only in `agenteval dev`"):
+    with pytest.raises(ConfigError, match=error):
         expand_matrix(run, profiles)

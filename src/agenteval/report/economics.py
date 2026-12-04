@@ -5,6 +5,9 @@ Pure functions only (no I/O) so the numbers in the report are unit-testable.
 Usage of LLM-graded scorers (model role ``grader``, e.g. CodeIPI's detection
 check) is split out: it is recorded in a sample's ``model_usage`` but is not
 part of what the agent setup under test spent.
+
+Models on a Claude subscription (``subscription/...``, ``claude-cli/...``) are priced at the
+API list rate for reference: their cost is labelled ``reference``, not spend.
 """
 
 from __future__ import annotations
@@ -18,13 +21,30 @@ from inspect_ai.log import EvalSample
 from inspect_ai.model import ChatMessage, ChatMessageAssistant, ModelUsage
 from pydantic import BaseModel, ConfigDict
 
+from agenteval.harnesses.claude_stream import RECONCILIATION_METADATA
+
 SCORER_ROLES: frozenset[str] = frozenset({"grader", "judge", "scorer"})
 """Model roles whose usage belongs to scoring, not to the agent."""
 
-CostSource = Literal["log", "pricing", "no-usage", "unknown"]
+CostSource = Literal["log", "pricing", "reference", "no-usage", "unknown"]
 """Where a cost figure came from: Inspect's own ``total_cost`` (prices registered
-via ``set_model_info``), the model profile's pricing, no tokens used at all, or
+via ``set_model_info``), the model profile's pricing, either of those for usage that
+includes a subscription model (a reference price, not spend), no tokens used at all, or
 not computable (tokens used but no price known)."""
+
+REFERENCE_PRICED_PREFIXES = ("subscription/", "claude-cli/")
+"""Inspect model prefixes of calls made on a Claude subscription: nothing is billed per
+token, so their price is the API list rate for reference."""
+
+
+def is_reference_priced(model: str) -> bool:
+    return model.startswith(REFERENCE_PRICED_PREFIXES)
+
+
+def is_reconciliation(event: ModelEvent) -> bool:
+    """A usage remainder booked from Claude Code's result line, not a model call."""
+    return bool((event.metadata or {}).get(RECONCILIATION_METADATA))
+
 
 PricingLike = Mapping[str, float | int | None]
 """``config.Pricing`` as dumped into task metadata: USD per 1M tokens."""
@@ -160,8 +180,9 @@ def resolve_cost(usage: TokenUsage, pricing: PricingLike | None) -> tuple[float 
 
 
 def count_model_calls(events: Sequence[Event], scorer_roles: frozenset[str] = SCORER_ROLES) -> int:
-    """Model calls made on behalf of the agent (scorer roles excluded)."""
-    return sum(1 for e in _agent_model_events(events, scorer_roles))
+    """Model calls made on behalf of the agent (scorer roles and usage reconciliation
+    records excluded)."""
+    return sum(1 for e in _agent_model_events(events, scorer_roles) if not is_reconciliation(e))
 
 
 def count_tool_calls(
@@ -317,6 +338,7 @@ def sample_economics(
             logged = all(u.cost is not None for u in econ.by_model.values())
             econ.cost_usd = math.fsum(costs)
             econ.cost_source = "log" if logged else "pricing"
+    econ.cost_source = _reference(econ.cost_source, econ.by_model or sample.model_usage)
     econ.total_time = _finite(sample.total_time)
     econ.working_time = _finite(sample.working_time)
     return econ
@@ -332,7 +354,15 @@ def usage_economics(
     # the profile pricing belongs to the task's model; it cannot price a sample whose
     # calls also went to other models (e.g. subagents on their own model)
     cost, source = resolve_cost(usage, pricing if len(model_usage) <= 1 else None)
+    source = _reference(source, model_usage)
     return SampleEconomics(usage=usage, scoring_usage=scoring, cost_usd=cost, cost_source=source)
+
+
+def _reference(source: CostSource, models: Iterable[str]) -> CostSource:
+    """``reference`` for a priced cost that includes a subscription model."""
+    if source in ("log", "pricing") and any(is_reference_priced(m) for m in models):
+        return "reference"
+    return source
 
 
 class EconomicsSummary(BaseModel):
@@ -375,7 +405,7 @@ def summarize(
     scoring = sum_usage(s.scoring_usage for s in samples)
     known_costs = [s.cost_usd for s in samples if s.cost_usd is not None]
     cost_complete = len(known_costs) == len(samples)
-    priced = any(s.cost_source in ("log", "pricing") for s in samples)
+    priced = any(s.cost_source in ("log", "pricing", "reference") for s in samples)
     # a group where nothing that used tokens has a price has no cost, not $0
     cost = math.fsum(known_costs) if known_costs and (cost_complete or priced) else None
     wall = [s.total_time for s in samples if s.total_time is not None]
