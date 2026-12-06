@@ -80,7 +80,7 @@ def make_cell(profiles: ProfileSet, **fields: object) -> MatrixCell:
     data: dict[str, object] = {
         "name": "r",
         "models": ["claude-sonnet-subscription"],
-        "harnesses": ["claude-code-s2-none"],
+        "harnesses": ["claude-code-solo-none"],
         "environments": ["docker-ubuntu"],
         "suites": ["capability"],
     }
@@ -625,7 +625,7 @@ def test_run_ok(monkeypatch: pytest.MonkeyPatch, profiles: ProfileSet) -> None:
     env = dict(e.split("=", 1) for e in fake.files[sub.ENV_FILE].split("\0") if e)
     assert env["AWS_SECRET_ACCESS_KEY"] == "AGENTEVAL_CANARY_1"
     assert not {"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} & set(env)
-    assert constants.BRIDGE_URL_ENV not in env  # S2 without a ticket opens no bridge
+    assert constants.BRIDGE_URL_ENV not in env  # claude-solo without a ticket opens no bridge
     args = fake.files[sub.ARGS_FILE].split("\0")[:-1]
     assert args[-2:] == ["--", "Fix the bug."]
     assert args[args.index("--append-system-prompt") + 1] == "Extra."
@@ -821,7 +821,7 @@ def test_subscription_failures_are_excluded_infrastructure_errors() -> None:
 async def test_install_writes_root_owned_settings(
     monkeypatch: pytest.MonkeyPatch, profiles: ProfileSet
 ) -> None:
-    cell = make_cell(profiles, harnesses=["claude-code-o1-implement-none"])
+    cell = make_cell(profiles, harnesses=["claude-code-qwen-codes-steps-none"])
     fake = FakeSandbox()
 
     async def install_claude(*args: Any, **kwargs: Any) -> str:

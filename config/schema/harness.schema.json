@@ -58,6 +58,36 @@
       "title": "InnerSandbox",
       "type": "object"
     },
+    "Reviewer": {
+      "additionalProperties": false,
+      "description": "Mode claude-reviews (``agent: opencode`` only): a second model reviews the agent's changes.\n\nThe agent gets a ``request_review`` tool (MCP server ``reviewer``) and is told to call\nit before it finishes; when it finishes with code no review has seen, the harness runs\nthe review itself and, if the reviewer asks for changes, hands the findings back to the\nagent in the same OpenCode session. A follow-up review sees only the changes since the\nprevious one, plus the previous findings. The reviewer is a plain text model on the\nhost (e.g. ``claude-sonnet-cli``, the host's ``claude -p`` without tools): it reads the\nticket and the diff, never the sandbox.",
+      "properties": {
+        "model": {
+          "description": "Model profile name (``config/models``) of the reviewer.",
+          "title": "Model",
+          "type": "string"
+        },
+        "max_reviews": {
+          "default": 3,
+          "description": "Reviews per sample (both triggers together); later requests are refused.",
+          "minimum": 1,
+          "title": "Max Reviews",
+          "type": "integer"
+        },
+        "max_diff_chars": {
+          "default": 150000,
+          "description": "Characters of diff sent per review; a longer diff is cut and the reviewer told so.",
+          "minimum": 1000,
+          "title": "Max Diff Chars",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "title": "Reviewer",
+      "type": "object"
+    },
     "SubagentDef": {
       "additionalProperties": false,
       "description": "A Claude Code custom subagent (written to ``~/.claude/agents/<name>.md``).",
@@ -264,6 +294,18 @@
       "default": null,
       "description": "Workers the agent delegates to (``claude_code`` only)."
     },
+    "reviewer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Reviewer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Reviewer of the agent's changes (mode claude-reviews, ``opencode`` only)."
+    },
     "mode": {
       "anyOf": [
         {
@@ -275,7 +317,7 @@
         }
       ],
       "default": null,
-      "description": "Orchestration mode this profile stands for (e.g. ``S2``, ``O1-explore``); recorded\nin the run and sample metadata so reports can group by it.",
+      "description": "Orchestration mode this profile stands for (e.g. ``claude-solo``,\n``qwen-explores``); recorded in the run and sample metadata so reports can group by it.",
       "title": "Mode"
     },
     "skill": {

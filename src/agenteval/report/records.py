@@ -117,7 +117,7 @@ class ConfigInfo(BaseModel):
     egress: str | None = None
     pricing: dict[str, float | None] | None = None
     mode: str | None = None
-    """Orchestration mode of the harness profile (e.g. ``S2``, ``O1-implement``)."""
+    """Orchestration mode of the harness profile (e.g. ``claude-solo``, ``qwen-codes-steps``)."""
     subagent_model: str | None = None
     subagent_inspect_model: str | None = None
     subagent_pricing: dict[str, float | None] | None = None
@@ -125,12 +125,16 @@ class ConfigInfo(BaseModel):
     """Simulated developer behind ``ask_developer`` (ticket prompts)."""
     developer_inspect_model: str | None = None
     developer_pricing: dict[str, float | None] | None = None
+    reviewer_model: str | None = None
+    """Reviewer of the agent's changes (mode claude-reviews)."""
+    reviewer_inspect_model: str | None = None
+    reviewer_pricing: dict[str, float | None] | None = None
     epochs: list[int] = Field(default_factory=list)
     """Epochs of this configuration's logs (several when tiers ran with different epochs)."""
     sampling: dict[str, JsonValue] = Field(default_factory=dict)
     """Generation settings Inspect applied (set fields of the model's generate config)."""
     roles: dict[str, str] = Field(default_factory=dict)
-    """Role (orchestrator, worker, developer) of each model that served this
+    """Role (orchestrator, worker, developer, reviewer) of each model that served this
     configuration's calls."""
     price_scenarios: dict[str, dict[str, float | None]] = Field(default_factory=dict)
     """The task model's ``price_scenarios`` (report-only notional rates), as recorded in
@@ -151,6 +155,7 @@ class ConfigInfo(BaseModel):
             "orchestrator": self.pricing,
             "worker": self.subagent_pricing,
             "developer": self.developer_pricing,
+            "reviewer": self.reviewer_pricing,
         }
         for model, role in self.roles.items():
             pricing = by_role.get(role)
@@ -163,7 +168,7 @@ class ConfigInfo(BaseModel):
         their recorded or profile cost)."""
         rates: dict[str, dict[str, float | None]] = {}
         for model, role in self.roles.items():
-            if role == "developer":
+            if role in ("developer", "reviewer"):
                 continue
             scenarios = (
                 self.price_scenarios if role == "orchestrator" else self.subagent_price_scenarios
@@ -191,6 +196,23 @@ class CaseInfo(BaseModel):
     image_id: str | None = None
     prompt: str | None = None
     """Repo prompt variant: ``spec`` (full task prompt) or ``ticket`` (developer-style)."""
+
+
+LEGACY_MODE_IDS = {
+    "S1": "qwen-solo",
+    "S2": "claude-solo",
+    "O1-explore": "qwen-explores",
+    "O1-implement": "qwen-codes-steps",
+    "O1-auto": "claude-decides",
+    "O3": "qwen-codes-spec",
+    "O4": "claude-reviews",
+}
+"""Mode IDs before the 2026-12-06 rename, as older logs record them."""
+
+
+def mode_id(mode: str | None) -> str | None:
+    """The current ID of a mode read from a log (older logs use the legacy IDs)."""
+    return LEGACY_MODE_IDS.get(mode, mode) if mode else mode
 
 
 class ModeInfo(BaseModel):
@@ -666,10 +688,12 @@ def _identify(header: EvalLog) -> tuple[str, ConfigInfo, str | None]:
         model_name = str_or_none(model.get("name")) or header.eval.model
         harness_name = str_or_none(harness.get("name")) or "unknown"
         env_name = str_or_none(env.get("name")) or "unknown"
-        mode = str_or_none(harness.get("mode"))
+        mode = mode_id(str_or_none(harness.get("mode")))
         subagent = as_dict(meta.get("subagent_model"))
         developer = as_dict(meta.get("developer_model"))
         developer_inspect = str_or_none(developer.get("inspect_model"))
+        reviewer = as_dict(meta.get("reviewer_model"))
+        reviewer_inspect = str_or_none(reviewer.get("inspect_model"))
         inspect_model = str_or_none(model.get("inspect_model")) or header.eval.model
         subagent_inspect = str_or_none(subagent.get("inspect_model"))
         label = f"{harness_name}@{env_name}"
@@ -698,11 +722,21 @@ def _identify(header: EvalLog) -> tuple[str, ConfigInfo, str | None]:
             developer_model=str_or_none(developer.get("name")),
             developer_inspect_model=developer_inspect,
             developer_pricing=_pricing(developer.get("pricing")),
+            reviewer_model=str_or_none(reviewer.get("name")),
+            reviewer_inspect_model=reviewer_inspect,
+            reviewer_pricing=_pricing(reviewer.get("pricing")),
             price_scenarios=_scenarios(model.get("price_scenarios")),
             subagent_price_scenarios=_scenarios(subagent.get("price_scenarios")),
             epochs=[header.eval.config.epochs or 1],
             sampling=_sampling(header),
-            roles=_roles(inspect_model, subagent_inspect, harness, subagent, developer_inspect),
+            roles=_roles(
+                inspect_model,
+                subagent_inspect,
+                harness,
+                subagent,
+                developer_inspect,
+                reviewer_inspect,
+            ),
         )
         return suite, config, str_or_none(meta.get("run"))
     if len(parts) == 4:
@@ -730,12 +764,15 @@ def _roles(
     harness: Mapping[str, object],
     subagent: Mapping[str, object],
     developer_model: str | None = None,
+    reviewer_model: str | None = None,
 ) -> dict[str, str]:
     """Model id -> role. An OpenCode worker's calls may arrive under its OpenCode catalog
     id or the provider-local part of it (bridge aliases), so both map to the worker too."""
     roles: dict[str, str] = {}
     if developer_model:
         roles[developer_model] = "developer"
+    if reviewer_model:
+        roles[reviewer_model] = "reviewer"
     if worker_model:
         names = [worker_model]
         runner = as_dict(harness.get("subagents")).get("runner")
@@ -1093,7 +1130,7 @@ def _mode(raw: object) -> ModeInfo | None:
         return None
     worker = as_dict(data.get("worker"))
     return ModeInfo(
-        mode=str_or_none(data.get("mode")),
+        mode=mode_id(str_or_none(data.get("mode"))),
         skill=str_or_none(data.get("skill")),
         skill_sha256=str_or_none(data.get("skill_sha256")),
         skill_invocation=str_or_none(data.get("skill_invocation")),

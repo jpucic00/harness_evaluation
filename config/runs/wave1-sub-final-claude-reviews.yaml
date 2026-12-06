@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# Mode claude-reviews next to wave1-sub-final (same tasks, prompts, developer and limits): OpenCode +
+# Qwen does the task, Claude Sonnet reviews its diff before it finishes (at most 3
+# reviews), OpenCode fixes what the review finds. The reviewer is the host's `claude -p`
+# on your Claude subscription (claude-sonnet-cli, priced at the API list rate as a
+# reference cost); Qwen runs on the internal gateway (GATEWAY_BASE_URL, GATEWAY_API_KEY,
+# VPN). Needs CLAUDE_CODE_OAUTH_TOKEN and the three task images. Same log_dir as
+# wave1-sub-final, so one report can cover both runs. 3 samples, roughly 1-3 hours.
+#   agenteval doctor --run wave1-sub-final-claude-reviews
+#   agenteval run wave1-sub-final-claude-reviews --dry-run
+description: "Final (subscription + gateway Qwen): claude-reviews (Qwen codes, Claude reviews) on K3, K6, K21, tickets + developer"
+pairs:
+  - {model: gateway-qwen, harness: opencode-claude-reviews-none}
+developer_model: claude-haiku-subscription
+environments: [docker-ubuntu-repo]
+suites:
+  - name: repo
+    options:
+      ids: [k03-property-replacer-dollar, k06-ecdsa-trailing-bytes,
+            k21-client-node-hostname-executor]
+      prompt: ticket
+epochs: 1
+limits:
+  time_limit: 3600
+  cost_limit: 5.0  # reference cost
+retry_attempts: 0
+log_dir: logs/wave1

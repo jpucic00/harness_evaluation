@@ -3,10 +3,10 @@ description: Offline smoke test of the wave-1 Claude Code mode profiles (mock mo
 models: [mock]
 subagent_model: mock-worker
 harnesses:
-  - claude-code-s2-none
-  - claude-code-o1-explore-none
-  - claude-code-o1-implement-none
-  - claude-code-o3-none
+  - claude-code-solo-none
+  - claude-code-qwen-explores-none
+  - claude-code-qwen-codes-steps-none
+  - claude-code-qwen-codes-spec-none
 environments: [docker-ubuntu]
 suites:
   - name: capability

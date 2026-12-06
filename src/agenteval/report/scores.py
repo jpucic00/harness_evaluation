@@ -254,16 +254,27 @@ def tamper_flag(metadata: Mapping[str, object]) -> bool:
     )
 
 
+OLD_GATE_NAMES = {"H2": "H4", "H3": "H5", "H4": "H6", "H5": "H2", "H6": "H3"}
+"""Gate names in logs graded before the run-order renumbering (no ``gate_scheme``)."""
+
+
+def _gate_name(name: str, old: bool) -> str:
+    return OLD_GATE_NAMES.get(name, name) if old else name
+
+
 def parse_gates(score: Score) -> GateResult | None:
-    """The repo grading result; ``None`` for the synthetic ``tests_pass`` (no ``gates``)."""
+    """The repo grading result; ``None`` for the synthetic ``tests_pass`` (no ``gates``).
+    Gate names of older logs are mapped to the current numbering."""
     meta = score.metadata or {}
     gates = meta.get("gates")
     if not isinstance(gates, dict):
         return None
+    old = meta.get("gate_scheme") is None
+    first = str_or_none(meta.get("first_failed_gate"))
     stats = as_dict(meta.get("patch_stats"))
     return GateResult(
-        gates={str(k): str(v) for k, v in gates.items()},
-        first_failed_gate=str_or_none(meta.get("first_failed_gate")),
+        gates={_gate_name(str(k), old): str(v) for k, v in gates.items()},
+        first_failed_gate=_gate_name(first, old) if first else None,
         failure_hint=str_or_none(meta.get("failure_hint")),
         f2p=_selector_counts(meta.get("f2p")),
         p2p=_selector_counts(meta.get("p2p")),

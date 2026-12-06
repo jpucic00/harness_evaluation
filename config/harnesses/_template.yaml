@@ -55,13 +55,13 @@ env:
 # options: {}
 
 # Orchestration mode this profile stands for (letters, digits, '-'), recorded with every
-# sample, e.g. S1, S2, O1-explore. Default: none.
-# mode: S1
+# sample, e.g. qwen-solo, claude-solo, qwen-explores. Default: none.
+# mode: qwen-solo
 
 # agent: claude_code with subagents.runner: opencode only. Claude Code skill from
-# src/agenteval/guest/skills (o1-explore, o1-implement, o3), installed in ~/.claude/skills
+# src/agenteval/guest/skills (qwen-explores, qwen-codes-steps, qwen-codes-spec), installed in ~/.claude/skills
 # before the run; replaces subagents.instructions. Default: none.
-# skill: o1-implement
+# skill: qwen-codes-steps
 # How the run asks for the skill: slash (the task starts with /<skill>) or system_prompt.
 # Default: slash when skill is set.
 # skill_invocation: slash
@@ -91,3 +91,16 @@ env:
 #   # max_calls: 2
 #   # Appended to the orchestrator's system prompt. Default: a short delegation note.
 #   # instructions: Delegate the coding work to a subagent.
+
+# Mode claude-reviews (agent: opencode only): a second model reviews the agent's changes before it
+# finishes (agenteval.review). The agent gets a request_review tool; if it finishes with
+# unreviewed code the harness runs the review and continues the session with the findings.
+# Default: none.
+# reviewer:
+#   # Model profile of the reviewer: a bridge model or a claude-cli model, not one an
+#   # agent of the run uses.
+#   model: claude-sonnet-cli
+#   # Reviews per sample (both triggers together). Default: 3.
+#   max_reviews: 3
+#   # Characters of diff sent per review; longer diffs are cut. Default: 150000.
+#   max_diff_chars: 150000

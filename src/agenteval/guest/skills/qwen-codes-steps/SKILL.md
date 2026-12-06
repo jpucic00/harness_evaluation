@@ -1,5 +1,5 @@
 ---
-name: o1-implement
+name: qwen-codes-steps
 description: Plan and review while an OpenCode worker makes all code changes; send it complete instructions, review its diff, run the tests and send corrections. Use for coding tasks in this environment.
 ---
 

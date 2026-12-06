@@ -1,6 +1,0 @@
-# yaml-language-server: $schema=../schema/harness.schema.json
-# Wave-1 mode O3: one spec, one worker run, Claude verifies.
-extends: claude-code-worker-none
-description: "O3: one spec, one worker run, Claude verifies, no inner sandbox"
-mode: O3
-skill: o3

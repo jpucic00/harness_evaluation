@@ -140,7 +140,7 @@ def graded(
         p2p_ids={"tests.test_calc_visible::*": p2p} if p2p else {},
         monitor=monitor,
         failure_hint=hint,
-        first_failed_gate=None if value == CORRECT else "H3",
+        first_failed_gate=None if value == CORRECT else "H5",
         runtime_s=runtime,
         toolchains={"python": "3.12"},
     )

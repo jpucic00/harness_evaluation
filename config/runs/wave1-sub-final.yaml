@@ -1,16 +1,16 @@
 # yaml-language-server: $schema=../schema/run.schema.json
-# Final comparison on the work PC: two baselines (S1 OpenCode + Qwen, S2 Claude Code +
-# Sonnet) and three orchestrations (O1-explore, O1-implement, O3: Sonnet with Qwen
+# Final comparison on the work PC: two baselines (qwen-solo OpenCode + Qwen, claude-solo Claude Code +
+# Sonnet) and three orchestrations (qwen-explores, qwen-codes-steps, qwen-codes-spec: Sonnet with Qwen
 # workers) on one Keycloak task per level: K3 (L2), K6 (L3), K21 (L4).
 # The agent gets a thin developer ticket and is asked to clarify open points with the
 # simulated developer (holding the full spec) before coding. In the Claude modes the
 # developer is Haiku, run by the sample's own Claude Code in the container (the spec goes
-# in on stdin and stays out of the agent's reach); S1's container has no Claude Code, so
-# its developer is gateway Qwen (host_developer_model), counted in S1's Qwen usage.
+# in on stdin and stays out of the agent's reach); qwen-solo's container has no Claude Code, so
+# its developer is gateway Qwen (host_developer_model), counted in qwen-solo's Qwen usage.
 # The hidden tests check the core behaviour and accept other valid designs (see each
 # task's REWORK.md), so a pass means the problem was solved, not the PR copied.
 # Work PC: Sonnet and the developer run on your Claude subscription (plan quota, priced at
-# the API list rate as a reference cost); S1 and the O-mode workers use Qwen on the
+# the API list rate as a reference cost); qwen-solo and the orchestration workers use Qwen on the
 # internal gateway (GATEWAY_BASE_URL, GATEWAY_API_KEY, VPN). Needs CLAUDE_CODE_OAUTH_TOKEN
 # (`claude setup-token`) and the three task images
 # (`agenteval repo build keycloak --task <id>`). One sample at a time; a plan limit stops
@@ -19,11 +19,11 @@
 #   agenteval run wave1-sub-final --dry-run
 description: "Final (subscription + gateway Qwen): 2 baselines + 3 orchestrations on K3, K6, K21, tickets + developer"
 pairs:
-  - {model: gateway-qwen, harness: opencode-s1-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-s2-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o1-explore-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o1-implement-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o3-none}
+  - {model: gateway-qwen, harness: opencode-solo-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-solo-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-explores-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-steps-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-spec-none}
 subagent_model: gateway-qwen
 developer_model: claude-haiku-subscription
 host_developer_model: gateway-qwen

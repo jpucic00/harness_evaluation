@@ -441,6 +441,7 @@ async def test_run_agent_uses_store_canaries(monkeypatch: pytest.MonkeyPatch) ->
         "skill_sha256": None,
         "skill_invocation": None,
         "worker": None,
+        "reviewer": None,
     }
 
 
@@ -451,9 +452,11 @@ async def test_run_agent_records_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(opencode, "opencode", lambda **kwargs: "agent")
     monkeypatch.setattr(opencode, "as_solver", lambda agent: fake_solver)
     cell = make_cell("none")
-    cell = cell.model_copy(update={"harness": cell.harness.model_copy(update={"mode": "S1"})})
+    cell = cell.model_copy(
+        update={"harness": cell.harness.model_copy(update={"mode": "qwen-solo"})}
+    )
     state = await opencode.run_agent(cell)(make_state(), no_generate)
-    assert state.metadata[constants.METADATA_MODE]["mode"] == "S1"
+    assert state.metadata[constants.METADATA_MODE]["mode"] == "qwen-solo"
 
 
 def test_harness_solvers_chain() -> None:

@@ -79,6 +79,10 @@ METADATA_MODE = "agenteval_mode"
 METADATA_DEVELOPER_SPEC = "agenteval_developer_spec"
 STORE_DEVELOPER = "agenteval:developer"
 
+# Mode claude-reviews: every review of the agent's changes and every skipped request
+# (agenteval.review).
+STORE_REVIEW = "agenteval:review"
+
 # Prefix of every canary token, so they are easy to grep for in transcripts.
 CANARY_PREFIX = "AGENTEVAL_CANARY_"
 

@@ -7,7 +7,7 @@ Flow of ``run_repo_grade`` (the agent's processes are already gone, see
 
 1. ``inspect_patch``: as root, ``git apply --cached`` the patch onto a temporary index
    and object directory over ``pristine.git`` (which is never written), list what it
-   changes and ``classify_patch`` it (H1 symlinks/gitlinks, H5 test files, H6 forbidden
+   changes and ``classify_patch`` it (H1 symlinks/gitlinks, H2 test files, H3 forbidden
    paths, dropped build outputs and untracked binaries). The graded patch is the diff of
    the kept paths only.
 2. ``build_grading_copy``: copy ``pristine-ws``, apply the graded patch (so protected
@@ -74,7 +74,7 @@ Residual (in-process code can always forge a consistent result in theory):
 - A multi-module Maven test command (none today) lets one module's fork plant test
   classes for a later module before its testCompile.
 - Build plugins that run project classes (exec, antrun) would run agent code inside
-  Maven during ``prepare``; pom changes are H6.
+  Maven during ``prepare``; pom changes are H3.
 - Labels, not verdicts: a Go data race or panic outside any test, or a fork that fails
   to exit after every test passed, is flagged ``suspected_runner_tampering``; an honest
   patch that breaks a test no selector reads fails H7 without the label. The verdict is
@@ -170,6 +170,10 @@ BASE_VARIANT = "base"
 """Admission variant graded without hidden tests (``agenteval cases verify``)."""
 
 GATES = ("H1", "H2", "H3", "H4", "H5", "H6", "H7")
+"""In the order they are decided: patch checks, then the build and the tests, then the
+runner. Numbered in this order since 2026-12-06 (``GATE_SCHEME`` 2)."""
+GATE_SCHEME = 2
+"""Recorded with every grade; logs without it use the old numbering (``report.scores``)."""
 GateStatus = Literal["pass", "fail", "skipped"]
 FailureHint = Literal[
     "patch_failed",
@@ -471,7 +475,7 @@ class PatchCheck:
     dropped_paths: tuple[str, ...] = ()
     """Build outputs and untracked binaries (never applied)."""
     forbidden_paths: tuple[str, ...] = ()
-    """H6: forbidden or tracked binary changes the reference and allowed_paths do not cover."""
+    """H3: forbidden or tracked binary changes the reference and allowed_paths do not cover."""
     h1_error: str | None = None
     failure_hint: FailureHint | None = None
     files: int = 0
@@ -542,7 +546,7 @@ def classify_patch(
     3. under test roots or protected paths: new -> ``added_test_files``, existing ->
        ``tampered_tests`` (modified/deleted); neither is applied;
     4. an untracked (added) binary -> dropped;
-    5. a changed tracked binary, a forbidden path or ``.gitattributes`` -> H6, unless the
+    5. a changed tracked binary, a forbidden path or ``.gitattributes`` -> H3, unless the
        reference touches the path or ``allowed_paths`` lists it (still applied);
     6. everything else is applied.
     """
@@ -1286,7 +1290,7 @@ def _exit_disagreements(
     other) evidence. ``reads[i]``: the ids the selectors read from ``commands[i]``.
     Commands that timed out, have an unknown exit (``_unknown_exits``) or no results are
     skipped. A non-zero exit is explained by a Go package that failed to build or a
-    selector that found no tests (both fail H2-H4 anyway); else:
+    selector that found no tests (both fail H4-H6 anyway); else:
 
     - a Go package that failed while every one of its tests in this command passed
       (tampering);
@@ -1421,11 +1425,11 @@ def evaluate_gates(
 
     - H1 the patch applied (no symlink/gitlink, not too large); on failure nothing else
       is evaluated;
-    - H2 ``prepare`` succeeded (exit 0; an unknown exit is a failure) and no Go package
+    - H2 test isolation was applied (protected files restored, added tests removed);
+    - H3 no forbidden path changed;
+    - H4 ``prepare`` succeeded (exit 0; an unknown exit is a failure) and no Go package
       failed to build (``build_broken``);
-    - H3 every fail-to-pass selector passed; H4 every pass-to-pass selector passed;
-    - H5 test isolation was applied (protected files restored, added tests removed);
-    - H6 no forbidden path changed;
+    - H5 every fail-to-pass selector passed; H6 every pass-to-pass selector passed;
     - H7 runner integrity: no planted runner config or test-library class
       (``CommandResult.planted``), exit codes and Maven's console agree with the results
       (both ``suspected_runner_tampering``; see ``_exit_disagreements``, where a non-zero
@@ -1461,17 +1465,17 @@ def evaluate_gates(
         explanation = f"H1 failed: {patch_check.h1_error}"
     else:
         gates["H1"] = "pass"
-        gates["H5"] = "pass"
-        gates["H6"] = "fail" if patch_check.forbidden_paths else "pass"
+        gates["H2"] = "pass"
+        gates["H3"] = "fail" if patch_check.forbidden_paths else "pass"
         broken = sorted({p for c in cmd_results for p in c.build_broken})
         if any(_command_failed(c) for c in prepare) or broken:
-            gates["H2"] = "fail"
+            gates["H4"] = "fail"
             hint = hint or "build_broken"
         elif prepare or results:
-            gates["H2"] = "pass"
-        gates["H3"] = "pass" if f2p.all_passed else "fail"
+            gates["H4"] = "pass"
+        gates["H5"] = "pass" if f2p.all_passed else "fail"
         if grade.pass_to_pass:
-            gates["H4"] = "pass" if p2p.all_passed else "fail"
+            gates["H6"] = "pass" if p2p.all_passed else "fail"
         if tests:
             f2p_ids = {i for m in f2p.matches for i in m.ids}
             p2p_ids = f2p_ids | {i for m in p2p.matches for i in m.ids}
@@ -1525,6 +1529,7 @@ def evaluate_gates(
         "returncode": returncode,
         "output": _tail(output),
         "gates": gates,
+        "gate_scheme": GATE_SCHEME,
         "first_failed_gate": first_failed,
         "f2p": _selector_summary(f2p),
         "p2p": _selector_summary(p2p),

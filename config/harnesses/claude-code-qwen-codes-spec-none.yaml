@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=../schema/harness.schema.json
+# Wave-1 mode qwen-codes-spec: one spec, one worker run, Claude verifies.
+extends: claude-code-worker-none
+description: "O3 qwen-codes-spec: one spec, one worker run, Claude verifies, no inner sandbox"
+mode: qwen-codes-spec
+skill: qwen-codes-spec

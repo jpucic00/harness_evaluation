@@ -742,12 +742,12 @@ def worker_args(worker: Worker) -> list[str]:
 SKILLS = REPO / "src" / "agenteval" / "guest" / "skills"
 
 
-def skill_harness(skill: str = "o1-explore", **extra: object) -> HarnessProfile:
+def skill_harness(skill: str = "qwen-explores", **extra: object) -> HarnessProfile:
     data: dict[str, object] = {
         "name": "cc-skill",
         "agent": "claude_code",
         "version": "2.1.292",
-        "mode": "O1-explore",
+        "mode": "qwen-explores",
         "skill": skill,
         "subagents": {"runner": "opencode", "model": "worker"},
         **extra,
@@ -757,7 +757,7 @@ def skill_harness(skill: str = "o1-explore", **extra: object) -> HarnessProfile:
 
 def test_skill_files_valid() -> None:
     dirs = sorted(p for p in SKILLS.iterdir() if p.is_dir() and p.name != "__pycache__")
-    assert [d.name for d in dirs] == ["o1-explore", "o1-implement", "o3"]
+    assert [d.name for d in dirs] == ["qwen-codes-spec", "qwen-codes-steps", "qwen-explores"]
     assert not (SKILLS / "__init__.py").exists()
     for directory in dirs:
         text, sha = claude_code.render_skill(skill_harness(directory.name))
@@ -805,7 +805,7 @@ def test_delegation_note_none_with_skill() -> None:
         env={},
         worker=get_model("mockllm/worker"),
     )
-    assert kwargs["system_prompt"] == "Task rules.\n\nUse the /o1-explore skill for this task."
+    assert kwargs["system_prompt"] == "Task rules.\n\nUse the /qwen-explores skill for this task."
 
 
 def test_skills_option_reserved() -> None:
@@ -877,7 +877,7 @@ async def test_install_claude_writes_skill_before_baseline(
     sbox = cast(SandboxEnvironment, fake)
     h = skill_harness()
     await claude_code.install_claude(sbox, h, "agent", subagent_model=WORKER)
-    path = "/home/agent/.claude/skills/o1-explore/SKILL.md"
+    path = "/home/agent/.claude/skills/qwen-explores/SKILL.md"
     assert fake.files[path] == claude_code.render_skill(h)[0]
     assert next(user for cmd, user, _ in fake.execs if cmd[-1] == path) == "agent"
     worker = fake.files[f"{claude_code.OPENCODE_WORKER}.agenteval-tmp"]
@@ -939,10 +939,10 @@ async def _run_agent(monkeypatch: pytest.MonkeyPatch, h: HarnessProfile) -> Task
 async def test_slash_invocation_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     h = skill_harness()
     state = await _run_agent(monkeypatch, h)
-    assert state.messages[1].text == "/o1-explore Fix the bug."
+    assert state.messages[1].text == "/qwen-explores Fix the bug."
     assert state.metadata[constants.METADATA_MODE] == {
-        "mode": "O1-explore",
-        "skill": "o1-explore",
+        "mode": "qwen-explores",
+        "skill": "qwen-explores",
         "skill_sha256": claude_code.render_skill(h)[1],
         "skill_invocation": "slash",
         "worker": {
@@ -963,7 +963,7 @@ def test_slash_prefix_starts_the_user_turn() -> None:
         *messages: ChatMessageSystem | ChatMessageUser | ChatMessageAssistant,
     ) -> TaskState:
         state = TaskState(ModelName("mockllm/model"), 1, 1, "x", list(messages))
-        claude_code.slash_prefixed(state, "o3")
+        claude_code.slash_prefixed(state, "qwen-codes-spec")
         return state
 
     # after an assistant prefill, the prompt starts at the next user message
@@ -972,21 +972,21 @@ def test_slash_prefix_starts_the_user_turn() -> None:
         ChatMessageAssistant(content="ok"),
         ChatMessageUser(content="Fix the bug."),
     )
-    assert [m.text for m in state.messages] == ["earlier", "ok", "/o3 Fix the bug."]
+    assert [m.text for m in state.messages] == ["earlier", "ok", "/qwen-codes-spec Fix the bug."]
     # list content keeps its parts; the first text part gets the prefix
     image = ContentImage(image="data:image/png;base64,AA==")
     state = prefixed(ChatMessageUser(content=[image, ContentText(text="Fix it.")]))
-    assert state.messages[0].content == [image, ContentText(text="/o3 Fix it.")]
+    assert state.messages[0].content == [image, ContentText(text="/qwen-codes-spec Fix it.")]
     state = prefixed(ChatMessageUser(content=[image]))
-    assert state.messages[0].content == [ContentText(text="/o3"), image]
+    assert state.messages[0].content == [ContentText(text="/qwen-codes-spec"), image]
 
 
 async def test_mode_metadata_without_worker(monkeypatch: pytest.MonkeyPatch) -> None:
-    h = harness().model_copy(update={"mode": "S2"})
+    h = harness().model_copy(update={"mode": "claude-solo"})
     state = await _run_agent(monkeypatch, h)
     assert state.messages[1].text == "Fix the bug."
     assert state.metadata[constants.METADATA_MODE] == {
-        "mode": "S2",
+        "mode": "claude-solo",
         "skill": None,
         "skill_sha256": None,
         "skill_invocation": None,

@@ -582,7 +582,7 @@ def _log_facts(headers: Mapping[str, EvalLog]) -> tuple[list[dict[str, Any]], li
             }
         )
         agenteval = (log.eval.metadata or {}).get("agenteval") or {}
-        for role in ("model", "subagent_model", "developer_model"):
+        for role in ("model", "subagent_model", "developer_model", "reviewer_model"):
             profile = agenteval.get(role) if isinstance(agenteval, dict) else None
             if isinstance(profile, dict) and profile.get("name"):
                 models.setdefault(

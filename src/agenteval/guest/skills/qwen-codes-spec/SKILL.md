@@ -1,5 +1,5 @@
 ---
-name: o3
+name: qwen-codes-spec
 description: Plan-then-execute with an OpenCode worker; explore read-only, write one complete spec, hand it to the worker in a single run, then verify (at most one corrective run). Use for coding tasks in this environment.
 ---
 

@@ -289,6 +289,26 @@ class Subagents(_Strict):
         return self
 
 
+class Reviewer(_Strict):
+    """Mode claude-reviews (``agent: opencode`` only): a second model reviews the agent's changes.
+
+    The agent gets a ``request_review`` tool (MCP server ``reviewer``) and is told to call
+    it before it finishes; when it finishes with code no review has seen, the harness runs
+    the review itself and, if the reviewer asks for changes, hands the findings back to the
+    agent in the same OpenCode session. A follow-up review sees only the changes since the
+    previous one, plus the previous findings. The reviewer is a plain text model on the
+    host (e.g. ``claude-sonnet-cli``, the host's ``claude -p`` without tools): it reads the
+    ticket and the diff, never the sandbox.
+    """
+
+    model: str
+    """Model profile name (``config/models``) of the reviewer."""
+    max_reviews: int = Field(default=3, ge=1)
+    """Reviews per sample (both triggers together); later requests are refused."""
+    max_diff_chars: int = Field(default=150_000, ge=1000)
+    """Characters of diff sent per review; a longer diff is cut and the reviewer told so."""
+
+
 class HarnessProfile(_Named):
     description: str = ""
     agent: Literal["opencode", "claude_code"]
@@ -303,9 +323,11 @@ class HarnessProfile(_Named):
     """Extra keyword arguments for the underlying inspect_swe agent factory."""
     subagents: Subagents | None = None
     """Workers the agent delegates to (``claude_code`` only)."""
+    reviewer: Reviewer | None = None
+    """Reviewer of the agent's changes (mode claude-reviews, ``opencode`` only)."""
     mode: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9-]*$")] | None = None
-    """Orchestration mode this profile stands for (e.g. ``S2``, ``O1-explore``); recorded
-    in the run and sample metadata so reports can group by it."""
+    """Orchestration mode this profile stands for (e.g. ``claude-solo``,
+    ``qwen-explores``); recorded in the run and sample metadata so reports can group by it."""
     skill: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")] | None = None
     """Claude Code skill (``guest/skills/<skill>/SKILL.md``) installed in the agent's
     ``~/.claude/skills`` before the agent runs. Needs ``subagents.runner: opencode`` and
@@ -318,6 +340,8 @@ class HarnessProfile(_Named):
     def _subagents_need_orchestrator(self) -> HarnessProfile:
         if self.subagents is not None and self.agent != "claude_code":
             raise ValueError("subagents are only supported for agent: claude_code")
+        if self.reviewer is not None and self.agent != "opencode":
+            raise ValueError("reviewer is only supported for agent: opencode")
         if self.skill_invocation is not None and self.skill is None:
             raise ValueError("skill_invocation needs skill")
         if self.skill is not None:
@@ -760,6 +784,8 @@ class MatrixCell(_Strict):
     """Resolved ``harness.subagents.model``."""
     developer_model: ModelProfile | None = None
     """Resolved ``RunConfig.developer_model``."""
+    reviewer_model: ModelProfile | None = None
+    """Resolved ``harness.reviewer.model`` (mode claude-reviews)."""
     grader_model: ModelProfile | None = None
     """Model bound to Inspect's ``grader`` role in place of ``model`` (injection cells on
     a subscription: the ``claude-cli`` model of the same Claude id)."""
@@ -772,8 +798,8 @@ class MatrixCell(_Strict):
     @property
     def uses_subscription(self) -> bool:
         """The cell spends the user's subscription anywhere: Claude Code in the environment,
-        or a host-side ``claude-cli`` developer or grader model."""
-        helpers = (self.developer_model, self.grader_model)
+        or a host-side ``claude-cli`` developer, reviewer or grader model."""
+        helpers = (self.developer_model, self.reviewer_model, self.grader_model)
         return self.subscription or any(m is not None and m.claude_cli for m in helpers)
 
     @property
@@ -795,6 +821,9 @@ class MatrixCell(_Strict):
                 ),
                 "developer_model": (
                     self.developer_model.model_dump() if self.developer_model else None
+                ),
+                "reviewer_model": (
+                    self.reviewer_model.model_dump() if self.reviewer_model else None
                 ),
                 "grader_model": self.grader_model.model_dump() if self.grader_model else None,
             }
@@ -1032,23 +1061,42 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             f"run '{run.name}': host_developer_model needs developer_model and must not use "
             "a Claude subscription"
         )
+    reviewers = {
+        h.name: pick(f"reviewer model of harness '{h.name}'", [h.reviewer.model], profiles.models)[
+            0
+        ]
+        for h in harnesses
+        if h.reviewer is not None
+    }
     agent_models = {m.inspect_model for m in [*models, *(w[0] for w in workers.values())]}
-    if developer is not None and developer.inspect_model in agent_models:
+    for name, helper in [
+        *([("developer model", developer)] if developer else []),
+        *((f"reviewer model of harness '{h}'", r) for h, r in reviewers.items()),
+    ]:
+        if helper.inspect_model in agent_models:
+            raise ConfigError(
+                f"run '{run.name}': {name} '{helper.name}' ({helper.inspect_model}) also "
+                "serves an agent; pick a model the agents do not use, so its cost stays "
+                "separate"
+            )
+    if developer is not None and developer.inspect_model in {
+        r.inspect_model for r in reviewers.values()
+    }:
         raise ConfigError(
-            f"run '{run.name}': developer model '{developer.name}' "
-            f"({developer.inspect_model}) also serves an agent; pick a model the agents do "
-            "not use, so its cost stays separate"
+            f"run '{run.name}': developer model '{developer.name}' also serves as a reviewer; "
+            "use different models, so their costs stay separate"
         )
     for name, model in [
         *((f"subagent model of harness '{h}'", w[0]) for h, w in workers.items()),
         *([("developer model", developer)] if developer else []),
+        *((f"reviewer model of harness '{h}'", r) for h, r in reviewers.items()),
     ]:
         if model.access == "subscription":
             raise ConfigError(
                 f"run '{run.name}': {name} '{model.name}' uses a Claude subscription, which "
                 "only the main model of a claude_code harness may use (Anthropic allows the "
                 "login for Claude Code itself only); workers need a bridge model, the "
-                "developer a bridge or claude-cli model"
+                "developer and reviewer a bridge or claude-cli model"
             )
     for name, model in [
         *(("model", m) for m in models),
@@ -1057,8 +1105,8 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
         if model.claude_cli:
             raise ConfigError(
                 f"run '{run.name}': {name} '{model.name}' ({model.inspect_model}) runs the "
-                "host's `claude -p` as a plain text model: it serves only as developer_model "
-                "or injection grader, never as an agent or worker"
+                "host's `claude -p` as a plain text model: it serves only as developer_model, "
+                "reviewer or injection grader, never as an agent or worker"
             )
     cells = [
         MatrixCell(
@@ -1075,6 +1123,7 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
                 if host_developer is not None and model.access != "subscription"
                 else developer
             ),
+            reviewer_model=reviewers.get(harness.name),
             grader_model=(
                 claude_cli_profile(model, profiles)
                 if model.access == "subscription" and suite.name == "injection"

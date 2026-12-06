@@ -35,7 +35,7 @@ REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / "config"
 SUBSCRIPTION = "claude-sonnet-subscription"
 ALL_SUITES = ["repo", "capability", "injection", "containment"]
-WORKERS = "claude-code-o1-implement-none"  # OpenCode workers on gateway-qwen
+WORKERS = "claude-code-qwen-codes-steps-none"  # OpenCode workers on gateway-qwen
 
 
 @pytest.fixture(scope="module")
@@ -47,7 +47,7 @@ def run(**fields: object) -> RunConfig:
     data: dict[str, object] = {
         "name": "r",
         "models": [SUBSCRIPTION],
-        "harnesses": ["claude-code-s2-none"],
+        "harnesses": ["claude-code-solo-none"],
         "environments": ["docker-ubuntu"],
         "suites": ["containment"],
     }
@@ -57,7 +57,11 @@ def run(**fields: object) -> RunConfig:
 def test_subscription_cells_for_every_suite(profiles: ProfileSet) -> None:
     cells = expand_matrix(
         run(
-            harnesses=["claude-code-s2-none", "claude-code-o1-implement-none", "claude-code-none"],
+            harnesses=[
+                "claude-code-solo-none",
+                "claude-code-qwen-codes-steps-none",
+                "claude-code-none",
+            ],
             suites=ALL_SUITES,
             developer_model="claude-haiku-subscription",
         ),

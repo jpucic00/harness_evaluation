@@ -1,5 +1,5 @@
 ---
-name: o1-explore
+name: qwen-explores
 description: Send read-only codebase research (where code lives, how it works, which call sites exist) to an OpenCode worker, then make every code change yourself. Use for coding tasks in this environment.
 ---
 

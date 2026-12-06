@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from inspect_ai.agent import Agent, BridgedToolsSpec, as_solver
+from inspect_ai.model import ChatMessageUser
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import SandboxEnvironment, sandbox
 from inspect_swe import opencode
@@ -27,6 +28,13 @@ from agenteval.developer import developer_bridge
 from agenteval.harnesses.common import agent_env, check_reserved, factory_kwargs, install_wrapper
 from agenteval.harnesses.common import check_options as _check_options
 from agenteval.harnesses.sandbox_exec import render_template
+from agenteval.review import (
+    INSTRUCTIONS,
+    ReviewSession,
+    findings_message,
+    review_bridge,
+    review_session,
+)
 
 OPENCODE_WRAPPER = "/usr/local/bin/opencode"
 WRAPPER_MARKER = "agenteval opencode wrapper"
@@ -150,21 +158,52 @@ def run_agent(
     run_user = user or cell.environment.agent_user
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
+        reviewer = cell.harness.reviewer
         state.metadata[constants.METADATA_MODE] = {
             "mode": cell.harness.mode,
             "skill": None,
             "skill_sha256": None,
             "skill_invocation": None,
             "worker": None,
+            "reviewer": (
+                {"model": cell.reviewer_model.name if cell.reviewer_model else None}
+                | reviewer.model_dump()
+                if reviewer is not None
+                else None
+            ),
         }
         env = agent_env(cell, state.store.get(constants.STORE_CANARIES), extra_env)
+        session = review_session(cell, state)
+        tools = developer_bridge(cell, state) + review_bridge(session)
+        prompts = [system_prompt, INSTRUCTIONS if session is not None else None]
         agent = opencode_agent(
             cell,
             user=run_user,
-            system_prompt=system_prompt,
+            system_prompt="\n\n".join(p for p in prompts if p) or None,
             env=env,
-            bridged_tools=developer_bridge(cell, state),
+            bridged_tools=tools,
         )
-        return await as_solver(agent)(state, generate)
+        if session is not None:
+            await session.start()
+        state = await as_solver(agent)(state, generate)
+        if session is None:
+            return state
+        return await review_hook(state, generate, session, agent)
 
     return solve
+
+
+async def review_hook(
+    state: TaskState, generate: Generate, session: ReviewSession, agent: Agent
+) -> TaskState:
+    """The claude-reviews mode's hook layer: while the agent finished with code no review
+    has seen (and the review limit allows), review it and, on findings, continue the
+    agent's OpenCode session with them. An approval, or a finish without new changes, ends
+    the loop."""
+    while await session.needs_review():
+        text, verdict = await session.review("hook")
+        if verdict is None or verdict == "approve":
+            break
+        state.messages.append(ChatMessageUser(content=findings_message(text)))
+        state = await as_solver(agent)(state, generate)
+    return state

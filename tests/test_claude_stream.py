@@ -633,7 +633,7 @@ def test_eval_log_and_report(tmp_path: Path, priced: None) -> None:
             access="subscription",
             agent_models={"claude_code": "claude-sonnet-5-5"},
         ),
-        harness=HarnessProfile(name="claude-code-s2-none", agent="claude_code"),
+        harness=HarnessProfile(name="claude-code-solo-none", agent="claude_code"),
         environment=EnvironmentProfile(name="docker-ubuntu", provider="docker"),
         limits=Limits(),
     )

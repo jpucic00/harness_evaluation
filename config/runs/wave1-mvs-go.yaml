@@ -6,11 +6,11 @@
 # logs/wave1`. Raise epochs with --epochs once the budget is agreed.
 description: "MVS Go: five modes on core client_golang tasks (needs the task images; real models)"
 pairs:
-  - {model: qwen38-27b, harness: opencode-s1-none}
-  - {model: claude-sonnet-api, harness: claude-code-s2-none}
-  - {model: claude-sonnet-api, harness: claude-code-o1-explore-none}
-  - {model: claude-sonnet-api, harness: claude-code-o1-implement-none}
-  - {model: claude-sonnet-api, harness: claude-code-o3-none}
+  - {model: qwen38-27b, harness: opencode-solo-none}
+  - {model: claude-sonnet-api, harness: claude-code-solo-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-explores-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-codes-steps-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-codes-spec-none}
 subagent_model: qwen38-27b
 environments: [docker-ubuntu-repo-go]
 suites:

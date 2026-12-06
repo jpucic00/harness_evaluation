@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=../schema/harness.schema.json
+# Wave-1 mode qwen-codes-steps: the worker makes the code changes, Claude plans and reviews.
+extends: claude-code-worker-none
+description: "O2 qwen-codes-steps: the worker makes the code changes, Claude plans and reviews, no inner sandbox"
+mode: qwen-codes-steps
+skill: qwen-codes-steps

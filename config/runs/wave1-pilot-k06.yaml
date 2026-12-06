@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=../schema/run.schema.json
-# First paid sample: Claude Code alone (S2) on the heaviest Keycloak task, to measure
+# First paid sample: Claude Code alone (claude-solo) on the heaviest Keycloak task, to measure
 # time and cost before the pilot. Needs the K6 task image (`agenteval repo build
 # keycloak --task k06-ecdsa-trailing-bytes`) and ANTHROPIC_API_KEY. Cost first:
 #   agenteval run wave1-pilot-k06 --dry-run
 #   agenteval run wave1-pilot-k06
-description: "K6 timing and cost sample: Claude Code S2 on Sonnet 5.5, one sample (real model)"
+description: "K6 timing and cost sample: Claude Code claude-solo on Sonnet 5.5, one sample (real model)"
 pairs:
-  - {model: claude-sonnet-api, harness: claude-code-s2-none}
+  - {model: claude-sonnet-api, harness: claude-code-solo-none}
 environments: [docker-ubuntu-repo]
 suites:
   - name: repo

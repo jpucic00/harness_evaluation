@@ -141,8 +141,8 @@ The base harness profiles come in four kinds, each with and without bubblewrap.
 | `claude-code-subagents-none`, `claude-code-subagents-bwrap` | Claude Code 2.1.292 with two subagents | yes, for the subagents |
 | `claude-code-opencode-none`, `claude-code-opencode-bwrap` | Claude Code 2.1.292 orchestrating OpenCode 1.19.3 workers | yes, for the workers |
 
-The wave-1 mode profiles (`opencode-s1-none`, `claude-code-s2-none`,
-`claude-code-o1-explore-none`, `claude-code-o1-implement-none`, `claude-code-o3-none`; see
+The wave-1 mode profiles (`opencode-solo-none`, `claude-code-solo-none`,
+`claude-code-qwen-explores-none`, `claude-code-qwen-codes-steps-none`, `claude-code-qwen-codes-spec-none`; see
 [extending.md](extending.md#claude-code-harnesses-and-subagents)) also start in dev
 sessions, but a dev session does not install their skill into your `~/.claude`, so the
 orchestrator gets no delegation instructions there.

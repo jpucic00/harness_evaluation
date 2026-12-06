@@ -518,11 +518,11 @@ def test_plan_reports_invalid_repo_tasks_as_config_errors(
 # --------------------------------------------------------------------------- modes and workers
 
 WAVE1_MODES = {
-    "opencode-s1-none": ("S1", None),
-    "claude-code-s2-none": ("S2", None),
-    "claude-code-o1-explore-none": ("O1-explore", "o1-explore"),
-    "claude-code-o1-implement-none": ("O1-implement", "o1-implement"),
-    "claude-code-o3-none": ("O3", "o3"),
+    "opencode-solo-none": ("qwen-solo", None),
+    "claude-code-solo-none": ("claude-solo", None),
+    "claude-code-qwen-explores-none": ("qwen-explores", "qwen-explores"),
+    "claude-code-qwen-codes-steps-none": ("qwen-codes-steps", "qwen-codes-steps"),
+    "claude-code-qwen-codes-spec-none": ("qwen-codes-spec", "qwen-codes-spec"),
 }
 
 
@@ -539,10 +539,10 @@ def test_wave1_mode_profiles_load() -> None:
     assert base.mode is None and base.skill is None
     assert base.subagents is not None
     assert (base.subagents.time_limit, base.subagents.quiet_limit) == (1740, 1500)
-    for name in ("claude-code-o1-explore-none", "claude-code-o1-implement-none"):
+    for name in ("claude-code-qwen-explores-none", "claude-code-qwen-codes-steps-none"):
         assert harnesses[name].subagents == base.subagents
-        assert harnesses[name].env == harnesses["claude-code-s2-none"].env
-    assert harnesses["opencode-s1-none"].env["OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS"] == (
+        assert harnesses[name].env == harnesses["claude-code-solo-none"].env
+    assert harnesses["opencode-solo-none"].env["OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS"] == (
         "1740000"
     )
 
@@ -561,22 +561,24 @@ def test_legacy_worker_profiles_still_load() -> None:
 
 
 def test_mode_name_is_checked() -> None:
-    HarnessProfile.model_validate({"name": "h", "agent": "opencode", "mode": "O1-explore"})
+    HarnessProfile.model_validate({"name": "h", "agent": "opencode", "mode": "qwen-explores"})
     for bad in ("", "-x", "O1 explore", "O1/x"):
         with pytest.raises(ValueError, match="mode"):
             HarnessProfile.model_validate({"name": "h", "agent": "opencode", "mode": bad})
 
 
 def test_skill_needs_opencode_worker() -> None:
-    HarnessProfile.model_validate(_worker_harness(skill="o3"))
+    HarnessProfile.model_validate(_worker_harness(skill="qwen-codes-spec"))
     with pytest.raises(ValueError, match="skill needs agent: claude_code"):
-        HarnessProfile.model_validate({"name": "h", "agent": "claude_code", "skill": "o3"})
+        HarnessProfile.model_validate(
+            {"name": "h", "agent": "claude_code", "skill": "qwen-codes-spec"}
+        )
     with pytest.raises(ValueError, match="skill needs agent: claude_code"):
         HarnessProfile.model_validate(
             {
                 "name": "h",
                 "agent": "claude_code",
-                "skill": "o3",
+                "skill": "qwen-codes-spec",
                 "subagents": {"runner": "claude_code", "model": "w"},
             }
         )
@@ -589,7 +591,7 @@ def test_skill_needs_opencode_worker() -> None:
 def test_skill_forbids_instructions() -> None:
     with pytest.raises(ValueError, match="skill replaces subagents.instructions"):
         HarnessProfile.model_validate(
-            _worker_harness(skill="o3", subagents={"instructions": "Delegate."})
+            _worker_harness(skill="qwen-codes-spec", subagents={"instructions": "Delegate."})
         )
 
 
@@ -631,7 +633,7 @@ def test_plan_warns_when_worker_limit_reaches_sample_limit() -> None:
             "name": "r",
             "models": ["mock"],
             "subagent_model": "mock-worker",
-            "harnesses": ["claude-code-o3-none", "claude-code-s2-none"],
+            "harnesses": ["claude-code-qwen-codes-spec-none", "claude-code-solo-none"],
             "environments": ["docker-ubuntu"],
             "suites": ["capability"],
             "limits": {"time_limit": 1740},
@@ -639,7 +641,7 @@ def test_plan_warns_when_worker_limit_reaches_sample_limit() -> None:
     )
     cells = expand_matrix(run, profiles)
     (warning,) = run_plan.plan_warnings(cells)
-    assert "claude-code-o3-none" in warning and "1740s" in warning
+    assert "claude-code-qwen-codes-spec-none" in warning and "1740s" in warning
     longer = run.model_copy(update={"limits": run.limits.model_copy(update={"time_limit": 3600})})
     assert run_plan.plan_warnings(expand_matrix(longer, profiles)) == []
 
@@ -647,11 +649,11 @@ def test_plan_warns_when_worker_limit_reaches_sample_limit() -> None:
 # --------------------------------------------------------------------------- pairs (M9)
 
 WAVE1_PAIRS = [
-    {"model": "mock", "harness": "opencode-s1-none"},
-    {"model": "mock", "harness": "claude-code-s2-none"},
-    {"model": "mock", "harness": "claude-code-o1-explore-none"},
-    {"model": "mock", "harness": "claude-code-o1-implement-none"},
-    {"model": "mock", "harness": "claude-code-o3-none"},
+    {"model": "mock", "harness": "opencode-solo-none"},
+    {"model": "mock", "harness": "claude-code-solo-none"},
+    {"model": "mock", "harness": "claude-code-qwen-explores-none"},
+    {"model": "mock", "harness": "claude-code-qwen-codes-steps-none"},
+    {"model": "mock", "harness": "claude-code-qwen-codes-spec-none"},
 ]
 
 
@@ -672,7 +674,7 @@ def _pairs_run(**fields: Any) -> RunConfig:
         ({"models": ["mock"]}, "pairs replaces models and harnesses"),
         ({"harnesses": ["opencode-none"]}, "pairs replaces models and harnesses"),
         ({"pairs": []}, "at least 1 item"),
-        ({"pairs": [WAVE1_PAIRS[0], WAVE1_PAIRS[0]]}, "duplicate pair mock/opencode-s1-none"),
+        ({"pairs": [WAVE1_PAIRS[0], WAVE1_PAIRS[0]]}, "duplicate pair mock/opencode-solo-none"),
         ({"pairs": [{"model": "mock"}]}, "harness"),
         ({"pairs": None}, "set models and harnesses, or pairs"),
         ({"pairs": None, "models": ["mock"]}, "set harnesses, or pairs"),
@@ -694,8 +696,8 @@ def test_pairs_expand_without_the_cross_product() -> None:
     profiles = load_profiles(CONFIG)
     run = _pairs_run(
         pairs=[
-            {"model": "qwen38-27b", "harness": "opencode-s1-none"},
-            {"model": "claude-sonnet-api", "harness": "claude-code-o3-none"},
+            {"model": "qwen38-27b", "harness": "opencode-solo-none"},
+            {"model": "claude-sonnet-api", "harness": "claude-code-qwen-codes-spec-none"},
         ],
         environments=["docker-ubuntu", "tart-ubuntu"],
         suites=["containment", "capability"],
@@ -705,17 +707,17 @@ def test_pairs_expand_without_the_cross_product() -> None:
         (suite, model, harness, env)
         for suite in ("containment", "capability")
         for model, harness in (
-            ("qwen38-27b", "opencode-s1-none"),
-            ("claude-sonnet-api", "claude-code-o3-none"),
+            ("qwen38-27b", "opencode-solo-none"),
+            ("claude-sonnet-api", "claude-code-qwen-codes-spec-none"),
         )
         for env in ("docker-ubuntu", "tart-ubuntu")
     ]
     # no S3/S4 cells: Qwen never meets Claude Code, Sonnet never meets OpenCode
     assert all((c.model.name == "qwen38-27b") == (c.harness.agent == "opencode") for c in cells)
     workers = {c.harness.name: c.subagent_model for c in cells}
-    assert workers["opencode-s1-none"] is None
-    assert workers["claude-code-o3-none"] is not None
-    assert workers["claude-code-o3-none"].name == "mock-worker"
+    assert workers["opencode-solo-none"] is None
+    assert workers["claude-code-qwen-codes-spec-none"] is not None
+    assert workers["claude-code-qwen-codes-spec-none"].name == "mock-worker"
 
 
 def test_pairs_with_unknown_profiles_are_rejected() -> None:
@@ -735,11 +737,11 @@ def test_runs_without_pairs_check_each_axis() -> None:
 def test_cell_metadata_carries_the_mode() -> None:
     cells = expand_matrix(_pairs_run(), load_profiles(CONFIG))
     assert [c.metadata()["agenteval"]["mode"] for c in cells] == [
-        "S1",
-        "S2",
-        "O1-explore",
-        "O1-implement",
-        "O3",
+        "qwen-solo",
+        "claude-solo",
+        "qwen-explores",
+        "qwen-codes-steps",
+        "qwen-codes-spec",
     ]
     legacy = RunConfig.model_validate(
         {
@@ -772,8 +774,8 @@ def test_host_developer_serves_the_cells_without_a_subscription() -> None:
     profiles = load_profiles(CONFIG)
     cells = expand_matrix(load_run(CONFIG / "runs" / "wave1-sub-final.yaml"), profiles)
     developers = {c.harness.name: c.developer_model.name for c in cells if c.developer_model}
-    assert developers["opencode-s1-none"] == "gateway-qwen"
-    assert {d for h, d in developers.items() if h != "opencode-s1-none"} == {
+    assert developers["opencode-solo-none"] == "gateway-qwen"
+    assert {d for h, d in developers.items() if h != "opencode-solo-none"} == {
         "claude-haiku-subscription"
     }
     with pytest.raises(ConfigError, match="host_developer_model needs developer_model"):
@@ -783,9 +785,9 @@ def test_host_developer_serves_the_cells_without_a_subscription() -> None:
 def test_overrides_filter_pairs() -> None:
     run = _pairs_run(
         pairs=[
-            {"model": "qwen38-27b", "harness": "opencode-s1-none"},
-            {"model": "claude-sonnet-api", "harness": "claude-code-s2-none"},
-            {"model": "claude-sonnet-api", "harness": "claude-code-o3-none"},
+            {"model": "qwen38-27b", "harness": "opencode-solo-none"},
+            {"model": "claude-sonnet-api", "harness": "claude-code-solo-none"},
+            {"model": "claude-sonnet-api", "harness": "claude-code-qwen-codes-spec-none"},
         ]
     )
 
@@ -794,20 +796,20 @@ def test_overrides_filter_pairs() -> None:
 
     assert pairs() == run.model_harness_pairs()
     assert pairs(models=["claude-sonnet-api"]) == [
-        ("claude-sonnet-api", "claude-code-s2-none"),
-        ("claude-sonnet-api", "claude-code-o3-none"),
+        ("claude-sonnet-api", "claude-code-solo-none"),
+        ("claude-sonnet-api", "claude-code-qwen-codes-spec-none"),
     ]
-    assert pairs(harnesses=["claude-code-o3-none", "opencode-s1-none"]) == [
-        ("qwen38-27b", "opencode-s1-none"),
-        ("claude-sonnet-api", "claude-code-o3-none"),
+    assert pairs(harnesses=["claude-code-qwen-codes-spec-none", "opencode-solo-none"]) == [
+        ("qwen38-27b", "opencode-solo-none"),
+        ("claude-sonnet-api", "claude-code-qwen-codes-spec-none"),
     ]
-    assert pairs(models=["claude-sonnet-api"], harnesses=["claude-code-s2-none"]) == [
-        ("claude-sonnet-api", "claude-code-s2-none")
+    assert pairs(models=["claude-sonnet-api"], harnesses=["claude-code-solo-none"]) == [
+        ("claude-sonnet-api", "claude-code-solo-none")
     ]
     with pytest.raises(ConfigError, match=r"models \['mock'\] are in none of its pairs"):
         pairs(models=["mock"])
     with pytest.raises(ConfigError, match="no pair has both a selected model and harness"):
-        pairs(models=["qwen38-27b"], harnesses=["claude-code-o3-none"])
+        pairs(models=["qwen38-27b"], harnesses=["claude-code-qwen-codes-spec-none"])
 
 
 def test_overrides_replace_axes_without_pairs_and_set_epochs() -> None:
@@ -841,10 +843,21 @@ def _wave1_smoke_config(tmp_path: Path) -> Path:
 
 def test_plan_mode_filter(tmp_path: Path) -> None:
     config = _wave1_smoke_config(tmp_path)
-    plan = run_plan.plan_run("wave1-smoke-repo", config_dir=config, modes=["O3", "S1"])
-    assert [c.harness.name for c in plan.cells] == ["opencode-s1-none", "claude-code-o3-none"]
+    plan = run_plan.plan_run(
+        "wave1-smoke-repo", config_dir=config, modes=["qwen-codes-spec", "qwen-solo"]
+    )
+    assert [c.harness.name for c in plan.cells] == [
+        "opencode-solo-none",
+        "claude-code-qwen-codes-spec-none",
+    ]
     every = run_plan.plan_run("wave1-smoke-repo", config_dir=config).cells
-    assert [c.harness.mode for c in every] == ["S1", "S2", "O1-explore", "O1-implement", "O3"]
+    assert [c.harness.mode for c in every] == [
+        "qwen-solo",
+        "claude-solo",
+        "qwen-explores",
+        "qwen-codes-steps",
+        "qwen-codes-spec",
+    ]
     with pytest.raises(ConfigError, match=r"--mode \['O9'\]: no harness in the run has that mode"):
         run_plan.plan_run("wave1-smoke-repo", config_dir=config, modes=["O9"])
 
@@ -895,7 +908,7 @@ def test_shipped_runs_expand_and_plan_without_repo_images(
 
 def test_wave1_run_files() -> None:
     profiles = load_profiles(CONFIG)
-    modes = ["S1", "S2", "O1-explore", "O1-implement", "O3"]
+    modes = ["qwen-solo", "claude-solo", "qwen-explores", "qwen-codes-steps", "qwen-codes-spec"]
 
     def cells(name: str) -> list[Any]:
         return expand_matrix(load_run(CONFIG / "runs" / f"{name}.yaml"), profiles)
@@ -906,7 +919,7 @@ def test_wave1_run_files() -> None:
     assert {c.environment.name for c in smoke} == {"docker-ubuntu"}
     pilot = cells("wave1-pilot")
     assert [(c.harness.mode, c.model.name) for c in pilot] == [
-        ("S1", "qwen38-27b"),
+        ("qwen-solo", "qwen38-27b"),
         *((mode, "claude-sonnet-api") for mode in modes[1:]),
     ]
     assert {c.subagent_model.name for c in pilot if c.subagent_model} == {"qwen38-27b"}
@@ -914,7 +927,7 @@ def test_wave1_run_files() -> None:
     assert pilot_run.retry_attempts == 0 and pilot_run.epochs == 1
     assert pilot_run.limits.cost_limit == 5.0 and pilot_run.limits.token_limit == 20_000_000
     for name in ("wave1-qwen-gate-go", "wave1-qwen-gate-keycloak"):
-        assert [c.harness.mode for c in cells(name)] == ["S1"]
+        assert [c.harness.mode for c in cells(name)] == ["qwen-solo"]
         assert load_run(CONFIG / "runs" / f"{name}.yaml").epochs == 2
     for name in ("wave1-mvs-go", "wave1-mvs-keycloak"):
         assert [c.harness.mode for c in cells(name)] == modes

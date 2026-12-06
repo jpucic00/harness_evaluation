@@ -2,14 +2,14 @@
 # Offline end-to-end smoke of the five wave-1 modes on the toy repo task (mock models, no
 # keys, no network). Needs Docker and the toy task image:
 #   docker build --network none -t agenteval/repo-toy-task:test tests/data/repo-image
-# The mock makes no changes, so every tests_pass is I at gate H3.
+# The mock makes no changes, so every tests_pass is I at gate H5.
 description: "Wave-1 smoke: five modes on toy-01 (mock models) in Docker"
 pairs:
-  - {model: mock, harness: opencode-s1-none}
-  - {model: mock, harness: claude-code-s2-none}
-  - {model: mock, harness: claude-code-o1-explore-none}
-  - {model: mock, harness: claude-code-o1-implement-none}
-  - {model: mock, harness: claude-code-o3-none}
+  - {model: mock, harness: opencode-solo-none}
+  - {model: mock, harness: claude-code-solo-none}
+  - {model: mock, harness: claude-code-qwen-explores-none}
+  - {model: mock, harness: claude-code-qwen-codes-steps-none}
+  - {model: mock, harness: claude-code-qwen-codes-spec-none}
 subagent_model: mock-worker
 environments: [docker-ubuntu]
 suites:

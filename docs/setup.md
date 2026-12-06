@@ -365,7 +365,7 @@ needs Claude Code on the host (`claude` on `PATH`, or `AGENTEVAL_CLAUDE_BIN`). A
 run's developer can be `claude-haiku-subscription`: in a subscription cell the sample's own
 Claude Code runs it in the container (as `claudecli`, through the egress proxy, in a 0700
 directory the agent cannot read, with the developer's notes on stdin only), so it needs no
-host `claude`. Cells without a subscription (S1) have no Claude Code in the container; the
+host `claude`. Cells without a subscription (qwen-solo) have no Claude Code in the container; the
 run's `host_developer_model` (e.g. `gateway-qwen`) answers for them. Each host call runs in an empty directory with a
 throwaway config dir, no tools and no settings, gets the token on a file descriptor and no
 `ANTHROPIC_*` variable. This uses Claude Code as a plain text model; whether that counts as
@@ -375,7 +375,7 @@ host's `claude --version`.
 
 #### Work PC: subscription plus gateway Qwen
 
-The `wave1-sub-*` run files put Sonnet on your subscription and S1 and the O-mode workers on
+The `wave1-sub-*` run files put Sonnet on your subscription and qwen-solo and the orchestration workers on
 `gateway-qwen`. On a fresh macOS machine (same setup as above):
 
 1. Steps 2 to 4: uv, the project (`git pull` on `wave1-real-repo`, then `uv sync`), Docker
@@ -388,7 +388,7 @@ The `wave1-sub-*` run files put Sonnet on your subscription and S1 and the O-mod
    (`--all-tasks` for all of them) and `uv run agenteval repo build client_golang --task g10-vec-ttl`.
 4. `uv run agenteval doctor --run wave1-sub-check` and
    `uv run agenteval run wave1-sub-check --dry-run`.
-5. `uv run agenteval run wave1-sub-check`: one S2 sample, plan quota only. Check the report's
+5. `uv run agenteval run wave1-sub-check`: one claude-solo sample, plan quota only. Check the report's
    Economics section (`subscription/claude-sonnet-5-5` with a reference cost) before the
    larger runs: `wave1-sub-tickets`, `wave1-sub-delegation-keycloak`,
    `wave1-sub-delegation-go`.
@@ -426,12 +426,12 @@ The wave-1 repo runs follow the same order:
 | 1. Five modes on the toy task | `uv run agenteval run wave1-smoke-repo` (needs the toy image) | free, offline |
 | 2. Pilot plan | `uv run agenteval run wave1-pilot --dry-run` (needs the task images: `uv run agenteval repo build client_golang --all-tasks`) | free |
 | 3. Pilot | `uv run agenteval run wave1-pilot --limit 1` | 5 samples, at most $5 each (`cost_limit`); needs both keys |
-| 4. S1 gate | `uv run agenteval run wave1-qwen-gate-go --limit 1`, then the full run | Qwen only, 2 epochs |
+| 4. qwen-solo gate | `uv run agenteval run wave1-qwen-gate-go --limit 1`, then the full run | Qwen only, 2 epochs |
 | 5. MVS | `uv run agenteval run wave1-mvs-go --limit 1` (and `wave1-mvs-keycloak`), then the full runs; report: `uv run agenteval report build logs/wave1` | agree the budget after the pilot |
 
 Every real run starts with `--limit 1`: check its cost in the report before the full run.
 
-Narrow a run with `--mode S2` (repeatable), `--model`/`--harness` (in a run with `pairs` they
+Narrow a run with `--mode claude-solo` (repeatable), `--model`/`--harness` (in a run with `pairs` they
 keep only the matching pairs) and `--epochs N`.
 
 Open each result with `uv run agenteval report open` and `uv run agenteval view`.

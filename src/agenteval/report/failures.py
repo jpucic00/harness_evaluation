@@ -24,8 +24,8 @@
 10. ``worker_timeout``: a worker call hit its quiet or wall limit.
 11. ``gave_up/no_diff``: the agent left no change (hint ``empty_patch``).
 12. ``bad_patch``: the patch did not apply or was refused (``patch_failed``,
-    ``patch_too_large``, ``gitlink``) or touched a forbidden path (H6).
-13. ``build_broken``: H2 failed. This includes hidden tests that no longer compile
+    ``patch_too_large``, ``gitlink``) or touched a forbidden path (H3).
+13. ``build_broken``: H4 failed. This includes hidden tests that no longer compile
     against the agent's API.
 14. ``wrong_fix``: graded, and the hidden tests failed.
 
@@ -138,7 +138,7 @@ def classify(
         return "gave_up/no_diff"
     if hint in _BAD_PATCH_HINTS or gates.gates.get("H1") == "fail" or gates.forbidden_paths:
         return "bad_patch"
-    if hint == "build_broken" or gates.first_failed_gate == "H2":
+    if hint == "build_broken" or gates.first_failed_gate == "H4":
         return "build_broken"
     return "wrong_fix"
 

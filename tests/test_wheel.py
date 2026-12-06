@@ -34,6 +34,9 @@ def test_wheel_contains_guest_skills_and_images(tmp_path: Path) -> None:
         for path in (GUEST / folder).rglob("*")
         if path.is_file() and "__pycache__" not in path.parts and path.name != ".DS_Store"
     }
-    skills = {f"agenteval/guest/skills/{s}/SKILL.md" for s in ("o1-explore", "o1-implement", "o3")}
+    skills = {
+        f"agenteval/guest/skills/{s}/SKILL.md"
+        for s in ("qwen-explores", "qwen-codes-steps", "qwen-codes-spec")
+    }
     assert skills <= expected
     assert expected <= names, sorted(expected - names)

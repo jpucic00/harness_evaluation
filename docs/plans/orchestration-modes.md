@@ -36,6 +36,21 @@ Each mode below is defined by who does which of these jobs.
 - **O** = orchestrated: both models take part.
 - The IDs are only labels.
 
+Renamed on 2026-12-06: the code, profiles, run files and reports use names that say who
+leads and what the other model does, each with a short code (S1, S2, O1-O4; O1-implement
+is now O2). This plan keeps the old IDs; older logs that record
+them are mapped to the new names in reports (`report/records.py`, `LEGACY_MODE_IDS`).
+
+| Plan ID | Short | Mode ID | Harness profile | Skill |
+|---|---|---|---|---|
+| S1 | S1 | `qwen-solo` | `opencode-solo-none` | |
+| S2 | S2 | `claude-solo` | `claude-code-solo-none` | |
+| O1-explore | O1 | `qwen-explores` | `claude-code-qwen-explores-none` | `qwen-explores` |
+| O1-implement | O2 | `qwen-codes-steps` | `claude-code-qwen-codes-steps-none` | `qwen-codes-steps` |
+| O1-auto | - | `claude-decides` | (none) | |
+| O3 | O3 | `qwen-codes-spec` | `claude-code-qwen-codes-spec-none` | `qwen-codes-spec` |
+| O4 | O4 | `claude-reviews` | `opencode-claude-reviews-none` | |
+
 ---
 
 ## 2. Overview
@@ -50,7 +65,7 @@ Each mode below is defined by who does which of these jobs.
 | O3 | Plan, then execute | Claude | Claude (one written spec) | **Qwen** (one run) | Claude | worker script + skill |
 | O11 | Test-first handoff | Claude | Claude (as failing tests) | **Qwen** | Claude | worker script + skill |
 | O10 | `opusplan` | Opus | Opus | Sonnet | Sonnet | one model setting |
-| O4 | Qwen codes, Claude reviews | Qwen | Qwen | Qwen | **Claude reviews** + tests | review script + OpenCode plugin |
+| O4 | Qwen codes, Claude reviews | Qwen | Qwen | Qwen | **Claude reviews** + tests | review script + OpenCode plugin (agenteval: host-side hook) |
 | O5 | Cascade: Qwen first, Claude if needed | Qwen (then Claude) | Qwen (then Claude) | Qwen (then Claude) | tests decide | takeover script + OpenCode plugin |
 | O6 | Qwen leads, asks Claude for advice | Qwen | Qwen, with Claude's advice | Qwen | Qwen | advisor script |
 | O8 | Parallel fan-out | Claude | Claude (splits the task) | **several Qwen workers** | Claude (merges) | fan-out script + skill |
@@ -284,6 +299,12 @@ flowchart TD
   - Findings get addressed.
   - Claude rarely approves changes that turn out to be wrong.
 - **Caveat:** the plugin uses an OpenCode hook marked "experimental", so the OpenCode version should be pinned. If the hook disappears in a later version, the instruction layer still works on its own.
+- **In agenteval** (harness `opencode-o4-none`, run file `wave1-sub-final-o4`, code in `src/agenteval/review.py`):
+  - The reviewer is Claude Sonnet through the host's `claude -p` without tools (`claude-sonnet-cli`). It sees the ticket, Qwen's summary and the diff, nothing else from the sandbox. That is the cheapest review: Claude never reads the repository.
+  - `claude-review` is the `request_review` tool (MCP server `reviewer`), served on the host through the model bridge, so the subscription token never enters the sandbox.
+  - The hook layer runs on the host instead of as an OpenCode plugin: when OpenCode finishes with code no review has seen, the harness reviews it and, on findings, continues the same OpenCode session (`--continue`) with them.
+  - Code is fingerprinted as a git tree, taken as root outside the agent's reach. The first review sees the diff from the start of the sample; a follow-up sees only the changes since the last review, plus the previous findings. At most 3 reviews.
+  - Report: the reviewer is its own model line (role `reviewer`). Compliance: at least one review. Every review, with its trigger (`agent` or `hook`), is in the sample store under `agenteval:review`.
 
 ### O5. Cascade: Qwen first, Claude only if needed
 

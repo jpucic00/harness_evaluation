@@ -14,8 +14,8 @@ environments: [docker-ubuntu]
 # Instead of models and harnesses: model/harness pairs, each crossed with the environments
 # and suites (no other combinations). Set either pairs or models and harnesses.
 # pairs:
-#   - {model: qwen38-27b, harness: opencode-s1-none}
-#   - {model: claude-sonnet-api, harness: claude-code-s2-none}
+#   - {model: qwen38-27b, harness: opencode-solo-none}
+#   - {model: claude-sonnet-api, harness: claude-code-solo-none}
 
 # containment, capability, injection, repo: bare names or {name, options}. Required.
 # Unknown options are rejected. List options also take "a,b". Options per suite:

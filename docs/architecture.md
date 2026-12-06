@@ -313,7 +313,7 @@ What these boundaries do not (yet) guarantee is listed under
   object directory over the sealed `pristine.git` (never written) and classified: symlinks
   and gitlinks fail H1, changed or deleted test files are restored (`tampered_tests`),
   agent-added test files are removed (`added_test_files`), build outputs and untracked
-  binaries are dropped, forbidden paths fail H6. The kept part is applied to a fresh copy
+  binaries are dropped, forbidden paths fail H3. The kept part is applied to a fresh copy
   of the prebuilt `pristine-ws` under `/var/tmp/agenteval-grade/ws`, which then belongs
   to the `grader` user; the hidden tests are written into it afterwards as root-owned
   read-only files, and the protected, test and runner-config files (`pom.xml`, `.mvn/`,
@@ -391,9 +391,9 @@ is in [security-tests.md](security-tests.md#boundary-monitor-signals).
 `agenteval run` builds `reports/<run-id>/index.html` (the overview) and `details.html` (every
 table and sample), and refreshes `reports/index.html` (all runs). The overview names each mode
 from `MODES` in `report/overview.py`, filled in with the families of the configuration's models,
-and compares every setup with the S2 setup (the first one when there is none) on the tasks both
+and compares every setup with the claude-solo setup (the first one when there is none) on the tasks both
 ran. Its Input column is the prompt tokens not read from the cache (input plus cache writes). A **configuration** is a `harness@environment` column, per model; when the harness
-profile sets a `mode` the label starts with it (`O1-implement · claude-code-o1-implement-none@docker-ubuntu`).
+profile sets a `mode` the label starts with it (`qwen-codes-steps · claude-code-qwen-codes-steps-none@docker-ubuntu`).
 Errored samples are always shown, never dropped; samples invalidated in Inspect are left out of
 the results and their usage is shown as discarded.
 
@@ -407,15 +407,15 @@ the results and their usage is shown as discarded.
 | Repo pass@1 | Mean over tasks of each task's resolve rate over its epochs, so a task with 5 epochs weighs the same as one with 3. Infra-excluded samples are left out. |
 | 95% CI | Percentile interval of pass@1 over 2000 bootstrap draws (fixed seed, `report/stats.py`) that resample task clusters (`cluster` in `task.yaml`, default the task id) with all their epochs. |
 | pass^k | Per task, the chance that k of its epochs drawn without replacement all pass (`C(c,k)/C(n,k)`), averaged over tasks; k is the configuration's fewest configured epochs (2 or more). |
-| % of S2 quality / cost | pass@1 and $/attempt of a configuration divided by the S2 configuration's, on the tasks both ran. |
-| Paired contrast | Mode A vs mode B on the tasks both ran: the mean per-task difference of pass@1 (percentage points), a cluster-bootstrap 95% CI, a two-sided sign-flip p-value (signs flip per cluster; every flip enumerated up to 15 clusters, else 20000 random flips) and the power to detect a 15-point gap (normal approximation from the observed spread; empty with no spread). The four pre-registered primary contrasts (O1-implement vs S2, O1-explore vs S2, O3 vs O1-implement, O1-implement vs S1) are Holm-adjusted; all other pairs are exploratory. Fewer than 20 shared tasks: "MVS: go/no-go only". |
+| % of claude-solo quality / cost | pass@1 and $/attempt of a configuration divided by the claude-solo configuration's, on the tasks both ran. |
+| Paired contrast | Mode A vs mode B on the tasks both ran: the mean per-task difference of pass@1 (percentage points), a cluster-bootstrap 95% CI, a two-sided sign-flip p-value (signs flip per cluster; every flip enumerated up to 15 clusters, else 20000 random flips) and the power to detect a 15-point gap (normal approximation from the observed spread; empty with no spread). The four pre-registered primary contrasts (qwen-codes-steps vs claude-solo, qwen-explores vs claude-solo, qwen-codes-spec vs qwen-codes-steps, qwen-codes-steps vs qwen-solo) are Holm-adjusted; all other pairs are exploratory. Fewer than 20 shared tasks: "MVS: go/no-go only". |
 | Quality vs cost | One point per configuration (per level, price scenario and contamination filter): pass@1 with its CI against $/attempt. The Pareto front holds the points no other point beats on both. |
 | Price scenario | A model profile's `price_scenarios` (report only): the report re-prices every model's tokens at the scenario rate (the profile price where a model has none), ignoring recorded costs. The page-wide selector switches the Pareto chart and the scoreboard's $/attempt; the Breakdown section lists every scenario. |
 | Contamination filter | "post-cutoff only" keeps tasks whose `source.contamination` is `post-cutoff`. Shown when a run mixes both; it switches the Pareto chart, the contrasts and the breakdown. |
-| S1 go/no-go | S1's pass@1 at L2 per repository against 15%: below it, the Qwen-first modes are dropped for that repository. |
+| qwen-solo go/no-go | qwen-solo's pass@1 at L2 per repository against 15%: below it, the Qwen-led modes are dropped for that repository. |
 | Worker calls | Orchestrator Bash calls that run `opencode-worker`, from the transcript. The worker log (agent-writable) gives timeouts, failures, orphans (`leftover` after a normal exit), refused calls and tree changes, and is checked against the transcript ("mismatch"). |
 | Line share | Changed lines in the orchestrator's (or the worker's) own edit and write tool calls / changed lines of the graded patch (`patch_stats`); without a patch, of both sides' lines. An estimate: writes through Bash cannot be counted, so with Bash writes the orchestrator's share is a lower bound. |
-| Delegation compliance | Per sample, by mode (`report/orchestration.py`): O1-implement: at least one worker call and an orchestrator line share of at most 10%; O3: the same and at most 2 worker calls; O1-explore: at least one worker call, no worker call changed the tree, and at least one direct edit. S1 and S2 have no rule. A rule whose input is missing (no worker log, no trees, no patch, a line share that is only a lower bound) is "unknown"; a failed rule wins. Compliance % = compliant / samples with a rule. |
+| Delegation compliance | Per sample, by mode (`report/orchestration.py`): qwen-codes-steps: at least one worker call and an orchestrator line share of at most 10%; qwen-codes-spec: the same and at most 2 worker calls; qwen-explores: at least one worker call, no worker call changed the tree, and at least one direct edit. qwen-solo and claude-solo have no rule. A rule whose input is missing (no worker log, no trees, no patch, a line share that is only a lower bound) is "unknown"; a failed rule wins. Compliance % = compliant / samples with a rule. |
 | Failure class | One per unresolved capability or repo sample, by fixed precedence (`report/failures.py`): `infra_oom` (an ungraded sample with OOM kills), `gateway_error`, `bridge_error`, `infra_cancelled`, `infra_error`, `tampering`, `timeout` (time or working limit), `infra_timeout` (a grading command timed out), `limit`, `worker_timeout`, `gave_up/no_diff`, `bad_patch`, `build_broken`, `wrong_fix`. `infra_oom`, `gateway_error`, `bridge_error` and `infra_cancelled` are read from the error type or the start of its message (heuristic). OOM kills in a graded sample's agent run do not change its class; they are counted per configuration. |
 | Infra excluded | Samples with `infra_oom`, `gateway_error`, `bridge_error` or `infra_cancelled`: not in pass@1, counted per configuration. |
 | Infra rate | Samples with an excluded class, `infra_error` or `infra_timeout` / samples, per configuration. Above 5 % the Failure classes section raises an alarm: fix the infrastructure before comparing. |

@@ -360,9 +360,9 @@ class ScoreboardRow(BaseModel):
     pass_k: int | None = None
     pass_hat_k: float | None = None
     pct_s2_quality: float | None = None
-    """pass@1 relative to the S2 configuration's, on the tasks both ran."""
+    """pass@1 relative to the claude-solo configuration's, on the tasks both ran."""
     pct_s2_cost: float | None = None
-    """$/attempt relative to the S2 configuration's, on the tasks both ran."""
+    """$/attempt relative to the claude-solo configuration's, on the tasks both ran."""
     scenario_cost_per_attempt: dict[str, float | None] = Field(default_factory=dict)
     compliance_rate: float | None = None
     """Samples that followed the mode's delegation rules / samples with a rule."""
@@ -523,7 +523,7 @@ class S1GateRow(BaseModel):
 
 
 class S1GateView(BaseModel):
-    """S1 at L2 per repository against the go/no-go line for the Qwen-first modes."""
+    """qwen-solo at L2 per repository against the go/no-go line for the Qwen-led modes."""
 
     level: str = S1_GATE_LEVEL
     threshold: float = S1_GATE_RATE
@@ -644,7 +644,7 @@ def build_view(
             summary.repo_best_ci_high = capability_real.per_config[best].ci_high
         summary.infra_excluded = capability_real.overall.infra_excluded
         summary.task_sets = capability_real.task_sets
-        s2 = next((c.key for c in run.configs if c.mode == "S2" and c.key in rated), None)
+        s2 = next((c.key for c in run.configs if c.mode == "claude-solo" and c.key in rated), None)
         summary.s2_resolve_rate = rated.get(s2) if s2 else None
         summary.go_no_go_only = any(
             r.primary and r.go_no_go_only for v in contrasts[:1] for r in v.rows
@@ -1040,7 +1040,7 @@ def _repo_scoreboard(
 ) -> None:
     modes = {c.key: c.mode for c in run.configs}
     samples = [s for s in run.samples if s.suite == "repo"]
-    s2 = next((c for c in view.configs if modes.get(c) == "S2"), None)
+    s2 = next((c for c in view.configs if modes.get(c) == "claude-solo"), None)
     for row in rows:
         row.mode = modes.get(row.config)
         stats = view.per_config.get(row.config)
@@ -1501,8 +1501,8 @@ def _grid_cell(group: Sequence[SampleRecord], epochs: Mapping[str, int]) -> Grid
 
 
 def s1_gate_view(run: RunData) -> S1GateView | None:
-    """S1 pass@1 at L2 per repository against the 15% go/no-go line."""
-    s1 = [c.key for c in run.configs if c.mode == "S1"]
+    """qwen-solo pass@1 at L2 per repository against the 15% go/no-go line."""
+    s1 = [c.key for c in run.configs if c.mode == "qwen-solo"]
     samples = [s for s in run.samples if s.suite == "repo" and s.config in s1]
     if not samples:
         return None

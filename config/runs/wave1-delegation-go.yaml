@@ -5,11 +5,11 @@
 #   agenteval run wave1-delegation-go --dry-run
 description: "Delegation batch, Go: five modes on G10 (real models)"
 pairs:
-  - {model: qwen38-27b, harness: opencode-s1-none}
-  - {model: claude-sonnet-api, harness: claude-code-s2-none}
-  - {model: claude-sonnet-api, harness: claude-code-o1-explore-none}
-  - {model: claude-sonnet-api, harness: claude-code-o1-implement-none}
-  - {model: claude-sonnet-api, harness: claude-code-o3-none}
+  - {model: qwen38-27b, harness: opencode-solo-none}
+  - {model: claude-sonnet-api, harness: claude-code-solo-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-explores-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-codes-steps-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-codes-spec-none}
 subagent_model: qwen38-27b
 environments: [docker-ubuntu-repo-go]
 suites:

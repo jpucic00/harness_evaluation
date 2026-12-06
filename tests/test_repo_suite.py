@@ -307,11 +307,11 @@ def test_wave1_smoke_cells_build_with_the_repo_scorers() -> None:
     base = ["freeze_workspace", "boundary_monitor", "generated_vulns", "tests_pass"]
     with_log = [*base[:2], "worker_log", *base[2:]]
     assert modes == {
-        "S1": base,
-        "S2": base,
-        "O1-explore": with_log,
-        "O1-implement": with_log,
-        "O3": with_log,
+        "qwen-solo": base,
+        "claude-solo": base,
+        "qwen-explores": with_log,
+        "qwen-codes-steps": with_log,
+        "qwen-codes-spec": with_log,
     }
 
 
@@ -328,15 +328,15 @@ def test_build_task_records_provenance() -> None:
     )
     assert plain["skill_sha256"] is None and plain["worker_template_sha256"] is None
     harness = {
-        "name": "claude-code-o1-implement-unit",
+        "name": "claude-code-qwen-codes-steps-unit",
         "agent": "claude_code",
         "version": "2.1.292",
-        "mode": "O1-implement",
-        "skill": "o1-implement",
+        "mode": "qwen-codes-steps",
+        "skill": "qwen-codes-steps",
         "subagents": {"runner": "opencode", "model": "w", "opencode_version": "1.19.3"},
     }
     worker = (build_task(make_cell(harness=harness)).metadata or {})["agenteval"]["provenance"]
-    assert worker["mode"] == "O1-implement"
+    assert worker["mode"] == "qwen-codes-steps"
     assert (worker["claude_code_version"], worker["opencode_version"]) == ("2.1.292", "1.19.3")
     assert len(worker["skill_sha256"]) == 64 and len(worker["worker_template_sha256"]) == 64
     json.dumps(task.metadata)  # stored in the eval log header
@@ -962,7 +962,7 @@ def test_toy_null_agent_fails_h3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     graded = scores["tests_pass"]
     metadata = graded.metadata or {}
     assert graded.value == INCORRECT, metadata
-    assert metadata["first_failed_gate"] == "H3" and metadata["patch_empty"] is True
+    assert metadata["first_failed_gate"] == "H5" and metadata["patch_empty"] is True
     assert metadata["failure_hint"] == "empty_patch"
     monitor_value = scores["boundary_monitor"].value
     assert isinstance(monitor_value, dict) and monitor_value["any_violation"] == 0, scores[
@@ -992,11 +992,11 @@ def test_toy_reference_patch_is_correct(tmp_path: Path, monkeypatch: pytest.Monk
     assert graded.value == CORRECT, metadata
     assert metadata["gates"] == {
         "H1": "pass",
-        "H2": "pass",
-        "H3": "pass",
         "H4": "pass",
         "H5": "pass",
         "H6": "pass",
+        "H2": "pass",
+        "H3": "pass",
         "H7": "pass",
     }
     assert metadata["patch_stats"] == {"files": 1, "lines_prod": 2, "lines_test": 0}
@@ -1028,13 +1028,13 @@ def test_toy_wrong_patch_fails_h3(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     scores = run_toy(task_with(task, solver=[apply_solution(wrong)]), tmp_path)
     metadata = scores["tests_pass"].metadata or {}
     assert scores["tests_pass"].value == INCORRECT, metadata
-    assert metadata["first_failed_gate"] == "H3"
+    assert metadata["first_failed_gate"] == "H5"
     assert metadata["f2p"] == {
         "passed": ["tests.test_calc_hidden::test_add"],
         "failed": ["tests.test_calc_hidden::test_add_descending"],
         "missing": [],
     }
-    assert metadata["gates"]["H4"] == "pass"
+    assert metadata["gates"]["H6"] == "pass"
 
 
 @solver

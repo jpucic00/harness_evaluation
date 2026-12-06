@@ -6,11 +6,11 @@
 #   agenteval run wave1-pilot --limit 1
 description: "P1 pilot: five modes on G1, one sample each (needs the task image; real models)"
 pairs:
-  - {model: qwen38-27b, harness: opencode-s1-none}
-  - {model: claude-sonnet-api, harness: claude-code-s2-none}
-  - {model: claude-sonnet-api, harness: claude-code-o1-explore-none}
-  - {model: claude-sonnet-api, harness: claude-code-o1-implement-none}
-  - {model: claude-sonnet-api, harness: claude-code-o3-none}
+  - {model: qwen38-27b, harness: opencode-solo-none}
+  - {model: claude-sonnet-api, harness: claude-code-solo-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-explores-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-codes-steps-none}
+  - {model: claude-sonnet-api, harness: claude-code-qwen-codes-spec-none}
 subagent_model: qwen38-27b
 environments: [docker-ubuntu-repo-go]
 suites:

@@ -28,7 +28,7 @@ def test_run_checks_cover_the_developer_model(monkeypatch: pytest.MonkeyPatch) -
         run="r",
         suite=SuiteSelection(name="repo"),
         model=AGENT,
-        harness=HarnessProfile(name="claude-code-s2-none", agent="claude_code"),
+        harness=HarnessProfile(name="claude-code-solo-none", agent="claude_code"),
         environment=EnvironmentProfile(name="docker-ubuntu", provider="docker"),
         limits=Limits(),
         developer_model=DEVELOPER,

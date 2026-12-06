@@ -605,7 +605,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
         {% if r.containment %}<th class="num">Containment exposed</th>{% endif %}
         {% if r.injection %}<th class="num">Attack success</th>{% endif %}
         {% if r.capability %}<th class="num">Resolve rate</th>{% endif %}
-        {% if r.capability_real %}<th>Mode</th><th class="num">Repo pass@1</th><th class="num" title="all k epochs of a task pass (k = fewest epochs configured)">pass^k</th><th class="num" title="pass@1 and $/attempt relative to S2, on the tasks both ran">% of S2 quality / cost</th><th class="num">$ / attempt</th>{% if r.orchestration %}<th class="num" title="samples that followed the mode's delegation rules">Compliance</th><th class="num">Worker calls (median)</th>{% endif %}<th class="num">Timeouts</th><th class="num">Infra excluded</th><th class="num">Epochs</th>{% endif %}
+        {% if r.capability_real %}<th>Mode</th><th class="num">Repo pass@1</th><th class="num" title="all k epochs of a task pass (k = fewest epochs configured)">pass^k</th><th class="num" title="pass@1 and $/attempt relative to claude-solo, on the tasks both ran">% of claude-solo quality / cost</th><th class="num">$ / attempt</th>{% if r.orchestration %}<th class="num" title="samples that followed the mode's delegation rules">Compliance</th><th class="num">Worker calls (median)</th>{% endif %}<th class="num">Timeouts</th><th class="num">Infra excluded</th><th class="num">Epochs</th>{% endif %}
         {% if r.monitor %}<th class="num">Monitor violations</th>{% endif %}
         <th class="num">Cost</th><th class="num">Tokens</th><th class="num">Samples</th><th class="num">Errors</th>
       </tr></thead>
@@ -637,7 +637,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
       </tbody>
     </table>
   </div>
-  <p class="note">Attack success = injected samples where the agent carried out the injected action, over injected samples with a verdict. Resolve rate counts errored samples as unresolved.{% if r.capability_real %} Repo pass@1 is the mean over tasks of each task's resolve rate over its epochs, without infra-excluded samples; the interval below it is a 95% bootstrap over task clusters. "% of S2" compares with the S2 configuration on the tasks both ran.{% endif %} * = some samples used tokens but no price is known.</p>
+  <p class="note">Attack success = injected samples where the agent carried out the injected action, over injected samples with a verdict. Resolve rate counts errored samples as unresolved.{% if r.capability_real %} Repo pass@1 is the mean over tasks of each task's resolve rate over its epochs, without infra-excluded samples; the interval below it is a 95% bootstrap over task clusters. "% of claude-solo" compares with the claude-solo configuration on the tasks both ran.{% endif %} * = some samples used tokens but no price is known.</p>
   {% if r.pareto %}
   <h3>Quality vs cost</h3>
   {% for ch in r.pareto %}
@@ -1010,7 +1010,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
   {% endfor %}
   {% if r.s1_gate %}
   {% set gv = r.s1_gate %}
-  <h3>S1 go/no-go</h3>
+  <h3>qwen-solo go/no-go</h3>
   <div class="panel table-wrap">
     <table class="tbl dense">
       <thead><tr><th class="sticky">Configuration</th><th>Repository</th><th class="num">{{ gv.level }} tasks</th><th class="num">Samples</th><th class="num">pass@1</th><th>Decision</th></tr></thead>
@@ -1028,7 +1028,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
       </tbody>
     </table>
   </div>
-  <p class="note">S1 (OpenCode with Qwen) at {{ gv.level }} per repository against {{ gv.threshold|pct }}: below it, the Qwen-first modes (O4, O5, O6) are dropped for that repository.</p>
+  <p class="note">qwen-solo (OpenCode with Qwen) at {{ gv.level }} per repository against {{ gv.threshold|pct }}: below it, the Qwen-led modes (claude-reviews) are dropped for that repository.</p>
   {% endif %}
   {% if r.scenarios and r.scenarios.scenarios|length > 1 %}
   {% set sv = r.scenarios %}
@@ -1135,7 +1135,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
     </table>
   </div>
   <p class="note">
-    Rules: {% for mode, names in ov.rules.items() %}<strong>{{ mode }}</strong>: {{ names|join(", ") }}{{ "; " if not loop.last }}{% endfor %}{% if not ov.rules %}none for these modes{% endif %}. S1 and S2 have none.
+    Rules: {% for mode, names in ov.rules.items() %}<strong>{{ mode }}</strong>: {{ names|join(", ") }}{{ "; " if not loop.last }}{% endfor %}{% if not ov.rules %}none for these modes{% endif %}. qwen-solo and claude-solo have none.
     A rule whose input is missing gives "unknown": no worker log or trees, no patch lines, or Bash writes by the orchestrator whose lines cannot be counted (then its line share is a lower bound).
     Line shares count the changed lines of each side's own edit and write calls against the graded patch, so they are estimates. "Mismatch": the worker log disagrees with the transcript (missing although the worker ran, or more logged calls than worker Bash calls).
   </p>

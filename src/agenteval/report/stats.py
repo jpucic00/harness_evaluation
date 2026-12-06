@@ -29,10 +29,10 @@ POWER_EFFECT = 0.15
 ALPHA = 0.05
 
 PRIMARY_CONTRASTS: tuple[tuple[str, str], ...] = (
-    ("O1-implement", "S2"),
-    ("O1-explore", "S2"),
-    ("O3", "O1-implement"),
-    ("O1-implement", "S1"),
+    ("qwen-codes-steps", "claude-solo"),
+    ("qwen-explores", "claude-solo"),
+    ("qwen-codes-spec", "qwen-codes-steps"),
+    ("qwen-codes-steps", "qwen-solo"),
 )
 """Pre-registered primary contrasts (mode A vs mode B), Holm-corrected; all other pairs
 are exploratory."""

@@ -18,10 +18,10 @@ WORKER = ModelProfile(name="unpriced-worker", inspect_model="mockllm/b")
 DEVELOPER = ModelProfile(name="unpriced-developer", inspect_model="mockllm/c")
 HARNESS = HarnessProfile.model_validate(
     {
-        "name": "claude-code-o1-implement-none",
+        "name": "claude-code-qwen-codes-steps-none",
         "agent": "claude_code",
-        "mode": "O1-implement",
-        "skill": "o1-implement",
+        "mode": "qwen-codes-steps",
+        "skill": "qwen-codes-steps",
         "subagents": {"runner": "opencode", "model": "unpriced-worker"},
     }
 )

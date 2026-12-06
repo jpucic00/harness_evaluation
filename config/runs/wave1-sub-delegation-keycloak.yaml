@@ -2,18 +2,18 @@
 # Delegation batch, Keycloak, on the work PC: wave1-delegation-keycloak with Sonnet on the
 # subscription. Needs the task images (`agenteval repo build keycloak --task <id>`).
 # Work PC: Sonnet runs in the container on your Claude subscription (plan quota, priced at
-# the API list rate as a reference cost); S1 and the O-mode workers use Qwen on the
+# the API list rate as a reference cost); qwen-solo and the orchestration workers use Qwen on the
 # internal gateway (GATEWAY_BASE_URL, GATEWAY_API_KEY, VPN). Needs CLAUDE_CODE_OAUTH_TOKEN
 # (`claude setup-token`). Runs one sample at a time; a plan limit stops the run.
 #   agenteval doctor --run wave1-sub-delegation-keycloak
 #   agenteval run wave1-sub-delegation-keycloak --dry-run
 description: "Delegation batch, Keycloak (subscription + gateway Qwen): five modes on K17, K18, K19, K21"
 pairs:
-  - {model: gateway-qwen, harness: opencode-s1-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-s2-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o1-explore-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o1-implement-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o3-none}
+  - {model: gateway-qwen, harness: opencode-solo-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-solo-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-explores-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-steps-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-spec-none}
 subagent_model: gateway-qwen
 environments: [docker-ubuntu-repo]
 suites:

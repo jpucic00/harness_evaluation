@@ -235,14 +235,16 @@ def test_bash_write_counts() -> None:
 
 
 def test_scratch_writes_are_not_edits() -> None:
-    """O3 writes its spec to /tmp with the Write tool: not a direct edit, no lines."""
+    """qwen-codes-spec writes its spec to /tmp with the Write tool: not a direct edit, no lines."""
     spec = "\n".join(f"spec line {i}" for i in range(40))
     events = [
         event(CLAUDE, [write("/tmp/spec.md", spec), bash("opencode-worker -f /tmp/spec.md")]),
         event(QWEN, [edit("a\nb", "a\nc\nd")]),
         event(CLAUDE, [edit("x", "y", "/tmp/notes.txt")]),
     ]
-    m = with_compliance("O3", orchestration_metrics(events, ROLES, log(("t0", "t1", {}))))
+    m = with_compliance(
+        "qwen-codes-spec", orchestration_metrics(events, ROLES, log(("t0", "t1", {})))
+    )
     assert m.orchestrator_direct_edits == 0 and m.orchestrator_lines == 0
     assert m.worker_lines == 3 and m.orchestrator_line_share == 0.0
     assert m.compliance == "pass"
@@ -327,7 +329,11 @@ def test_logged_invocations_cap_the_transcript_count() -> None:
 
 def test_call_rules_are_unknown_on_a_log_mismatch() -> None:
     m = metrics(worker_calls=3, orchestrator_line_share=0.0, log_mismatch=True)
-    assert compliance("O3", m) == ("unknown", [], ["worker_calls >= 1", "worker_calls <= 2"])
+    assert compliance("qwen-codes-spec", m) == (
+        "unknown",
+        [],
+        ["worker_calls >= 1", "worker_calls <= 2"],
+    )
 
 
 def test_no_trees_means_unknown_changes() -> None:
@@ -342,22 +348,28 @@ def metrics(**fields: object) -> OrchestrationMetrics:
 @pytest.mark.parametrize(
     ("mode", "fields", "verdict", "failed", "unknown"),
     [
-        ("S1", {}, None, [], []),
-        ("S2", {"worker_calls": 3}, None, [], []),
+        ("qwen-solo", {}, None, [], []),
+        ("claude-solo", {"worker_calls": 3}, None, [], []),
         (None, {}, None, [], []),
-        ("O1-implement", {"worker_calls": 1, "orchestrator_line_share": 0.05}, "pass", [], []),
+        ("qwen-codes-steps", {"worker_calls": 1, "orchestrator_line_share": 0.05}, "pass", [], []),
         (
-            "O1-implement",
+            "qwen-codes-steps",
             {"worker_calls": 0, "orchestrator_line_share": 0.5},
             "fail",
             ["worker_calls >= 1", "orchestrator line share <= 10%"],
             [],
         ),
         # no patch lines: the share is unknown
-        ("O1-implement", {"worker_calls": 2}, "unknown", [], ["orchestrator line share <= 10%"]),
+        (
+            "qwen-codes-steps",
+            {"worker_calls": 2},
+            "unknown",
+            [],
+            ["orchestrator line share <= 10%"],
+        ),
         # Bash writes: the share is a lower bound, unknown while it is under the limit ...
         (
-            "O1-implement",
+            "qwen-codes-steps",
             {"worker_calls": 1, "orchestrator_line_share": 0.0, "orchestrator_bash_writes": 1},
             "unknown",
             [],
@@ -365,36 +377,36 @@ def metrics(**fields: object) -> OrchestrationMetrics:
         ),
         # ... and a failure once it is over it
         (
-            "O1-implement",
+            "qwen-codes-steps",
             {"worker_calls": 1, "orchestrator_line_share": 0.3, "orchestrator_bash_writes": 1},
             "fail",
             ["orchestrator line share <= 10%"],
             [],
         ),
-        ("O3", {"worker_calls": 2, "orchestrator_line_share": 0.0}, "pass", [], []),
+        ("qwen-codes-spec", {"worker_calls": 2, "orchestrator_line_share": 0.0}, "pass", [], []),
         (
-            "O3",
+            "qwen-codes-spec",
             {"worker_calls": 3, "orchestrator_line_share": 0.0},
             "fail",
             ["worker_calls <= 2"],
             [],
         ),
         (
-            "O1-explore",
+            "qwen-explores",
             {"worker_calls": 1, "worker_tree_changes": 0, "orchestrator_direct_edits": 2},
             "pass",
             [],
             [],
         ),
         (
-            "O1-explore",
+            "qwen-explores",
             {"worker_calls": 1, "worker_tree_changes": 1, "orchestrator_direct_edits": 0},
             "fail",
             ["worker changed no files", "direct edits >= 1"],
             [],
         ),
         (
-            "O1-explore",
+            "qwen-explores",
             {"worker_calls": 1, "orchestrator_direct_edits": 1},
             "unknown",
             [],
@@ -402,7 +414,7 @@ def metrics(**fields: object) -> OrchestrationMetrics:
         ),
         # a failed rule wins over an unknown one
         (
-            "O1-explore",
+            "qwen-explores",
             {"worker_calls": 0},
             "fail",
             ["worker_calls >= 1", "direct edits >= 1"],
@@ -421,7 +433,12 @@ def test_compliance_per_mode(
 
 
 def test_rule_table_covers_the_wave1_modes() -> None:
-    assert set(COMPLIANCE_RULES) == {"O1-implement", "O3", "O1-explore"}
+    assert set(COMPLIANCE_RULES) == {
+        "qwen-codes-steps",
+        "qwen-codes-spec",
+        "qwen-explores",
+        "claude-reviews",
+    }
 
 
 def test_reconciliation_record_is_no_context() -> None:

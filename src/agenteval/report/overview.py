@@ -18,54 +18,71 @@ STAGES = ("Research", "Plan", "Code", "Review")
 
 ORCH = "orchestrator"
 WORKER = "worker"
+REVIEWER = "reviewer"
 EITHER = "either"
 
 
 class ModeText(BaseModel):
-    """Readable name of an orchestration mode. ``{orchestrator}`` and ``{worker}`` are
-    replaced by the families of the configuration's models."""
+    """Readable name of an orchestration mode. ``{orchestrator}``, ``{worker}`` and
+    ``{reviewer}`` are replaced by the families of the configuration's models."""
 
+    short: str | None
+    """Short code (S1, S2, O1-O4) shown before the name."""
     name: str
     description: str
     stages: tuple[str, str, str, str]
-    """Who does Research, Plan, Code and Review: ``orchestrator``, ``worker`` or ``either``."""
+    """Who does Research, Plan, Code and Review: ``orchestrator``, ``worker``, ``reviewer``
+    or ``either``."""
 
 
 MODES: dict[str, ModeText] = {
-    "S1": ModeText(
-        name="{orchestrator} alone",
+    "qwen-solo": ModeText(
+        short="S1",
+        name="{orchestrator} solo",
         description="{orchestrator} does the whole task without help.",
         stages=(ORCH, ORCH, ORCH, ORCH),
     ),
-    "S2": ModeText(
-        name="{orchestrator} alone",
+    "claude-solo": ModeText(
+        short="S2",
+        name="{orchestrator} solo",
         description="{orchestrator} does the whole task without help.",
         stages=(ORCH, ORCH, ORCH, ORCH),
     ),
-    "O1-explore": ModeText(
-        name="{worker} researches, {orchestrator} codes",
+    "qwen-explores": ModeText(
+        short="O1",
+        name="{worker} explores",
         description="{orchestrator} sends read-only questions about the code to {worker} "
         "and makes every edit itself.",
         stages=(WORKER, ORCH, ORCH, ORCH),
     ),
-    "O1-implement": ModeText(
-        name="{orchestrator} directs, {worker} codes",
+    "qwen-codes-steps": ModeText(
+        short="O2",
+        name="{worker} codes, step by step",
         description="{orchestrator} plans and reviews; {worker} makes every code change.",
         stages=(ORCH, ORCH, WORKER, ORCH),
     ),
-    "O1-auto": ModeText(
+    "claude-decides": ModeText(
+        short=None,
         name="{orchestrator} decides what {worker} does",
         description="{orchestrator} can hand any step to {worker}, with no rule about what.",
         stages=(EITHER, ORCH, EITHER, ORCH),
     ),
-    "O3": ModeText(
-        name="Plan, then {worker} executes",
+    "qwen-codes-spec": ModeText(
+        short="O3",
+        name="{worker} codes from spec",
         description="{orchestrator} writes one spec, {worker} implements it in one run, "
         "{orchestrator} verifies.",
         stages=(ORCH, ORCH, WORKER, ORCH),
     ),
+    "claude-reviews": ModeText(
+        short="O4",
+        name="{reviewer} reviews",
+        description="{orchestrator} does the task; {reviewer} reviews the diff before it "
+        "finishes, and {orchestrator} fixes what the review finds.",
+        stages=(ORCH, ORCH, ORCH, REVIEWER),
+    ),
 }
-BASELINE_MODE = "S2"
+BASELINE_MODE = "claude-solo"
 
 
 class Step(BaseModel):
@@ -293,7 +310,7 @@ def _families(run: RunData) -> list[Family]:
 
 
 def _config_models(config: ConfigInfo) -> list[str]:
-    models = [config.inspect_model, config.subagent_inspect_model]
+    models = [config.inspect_model, config.subagent_inspect_model, config.reviewer_inspect_model]
     return [m for m in models if m]
 
 
@@ -311,10 +328,12 @@ def _names(
         if text is None:
             out[config.key] = (config.label.split(" · ")[0], "", [])
             continue
-        who = {ORCH: orch, WORKER: worker, EITHER: f"{orch} or {worker}"}
+        reviewer = family_of(config.reviewer_inspect_model or config.reviewer_model or "reviewer")
+        who = {ORCH: orch, WORKER: worker, REVIEWER: reviewer, EITHER: f"{orch} or {worker}"}
         slots = {
             ORCH: slot.get(family_of(config.inspect_model or config.model), 0),
             WORKER: slot.get(family_of(config.subagent_inspect_model or ""), 0),
+            REVIEWER: slot.get(family_of(config.reviewer_inspect_model or ""), 0),
             EITHER: 0,
         }
         steps = [
@@ -322,8 +341,15 @@ def _names(
             for stage, role in zip(STAGES, text.stages, strict=True)
         ]
         out[config.key] = (
-            text.name.format(orchestrator=orch, worker=worker),
-            text.description.format(orchestrator=orch, worker=worker),
+            " ".join(
+                p
+                for p in (
+                    text.short,
+                    text.name.format(orchestrator=orch, worker=worker, reviewer=reviewer),
+                )
+                if p
+            ),
+            text.description.format(orchestrator=orch, worker=worker, reviewer=reviewer),
             steps,
         )
     # the same name twice (one mode in several environments, prompts or models)

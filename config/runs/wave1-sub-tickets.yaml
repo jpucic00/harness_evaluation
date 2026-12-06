@@ -2,18 +2,18 @@
 # Ticket pilot on the work PC: wave1-pilot-tickets with Sonnet on the subscription and
 # the developer on the subscription (claude-haiku-subscription, the host's claude -p).
 # Work PC: Sonnet runs in the container on your Claude subscription (plan quota, priced at
-# the API list rate as a reference cost); S1 and the O-mode workers use Qwen on the
+# the API list rate as a reference cost); qwen-solo and the orchestration workers use Qwen on the
 # internal gateway (GATEWAY_BASE_URL, GATEWAY_API_KEY, VPN). Needs CLAUDE_CODE_OAUTH_TOKEN
 # (`claude setup-token`). Runs one sample at a time; a plan limit stops the run.
 #   agenteval doctor --run wave1-sub-tickets
 #   agenteval run wave1-sub-tickets --dry-run
 description: "Ticket pilot (subscription + gateway Qwen): five modes on K6 and K21"
 pairs:
-  - {model: gateway-qwen, harness: opencode-s1-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-s2-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o1-explore-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o1-implement-none}
-  - {model: claude-sonnet-subscription, harness: claude-code-o3-none}
+  - {model: gateway-qwen, harness: opencode-solo-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-solo-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-explores-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-steps-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-spec-none}
 subagent_model: gateway-qwen
 developer_model: claude-haiku-subscription
 environments: [docker-ubuntu-repo]

@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=../schema/harness.schema.json
-# Base of the Claude-led orchestration modes (O1-explore, O1-implement, O3): S2 plus the
+# Base of the Claude-led orchestration modes (qwen-explores, qwen-codes-steps, qwen-codes-spec): claude-solo plus the
 # opencode-worker. Not a mode itself; the mode profiles add mode and skill.
-extends: claude-code-s2-none
-description: Claude Code with an OpenCode worker (base of the O1/O3 modes), no inner sandbox
+extends: claude-code-solo-none
+description: Claude Code with an OpenCode worker (base of the Claude-led modes), no inner sandbox
 mode: null
 subagents:
   runner: opencode

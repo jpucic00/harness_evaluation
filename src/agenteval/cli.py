@@ -358,7 +358,7 @@ def cases_verify(
     "modes",
     multiple=True,
     metavar="NAME",
-    help="Only cells whose harness has this mode (e.g. S2, O1-explore).",
+    help="Only cells whose harness has this mode (e.g. claude-solo, qwen-explores).",
 )
 @click.option("--epochs", type=click.IntRange(min=1), help="Replace the run's epochs.")
 @click.option("--limit", type=click.IntRange(min=1), help="Max samples per task.")

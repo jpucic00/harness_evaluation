@@ -277,12 +277,12 @@ GATE_CASES: dict[
     "resolved": (GOOD, rg.PatchCheck(kept=("calc.py",)), None, None),
     "resolved_admitted": (GOOD, rg.PatchCheck(kept=("calc.py",)), admission(), None),
     "h1_patch": ([], rg.PatchCheck(h1_error="bad", failure_hint="patch_failed"), None, "H1"),
-    "h2_prepare": ([cmd("prepare", returncode=1)], rg.PatchCheck(), None, "H2"),
+    "h2_prepare": ([cmd("prepare", returncode=1)], rg.PatchCheck(), None, "H4"),
     "h2_go_build": (
         [cmd("f2p", {}, 1, broken=frozenset({"pkg"})), GOOD[1]],
         rg.PatchCheck(),
         None,
-        "H2",
+        "H4",
     ),
     "h2_go_build_others_pass": (
         [
@@ -291,18 +291,18 @@ GATE_CASES: dict[
         ],
         rg.PatchCheck(),
         None,
-        "H2",
+        "H4",
     ),
     "h2_prepare_timeout": (
         [cmd("prepare", returncode=None, timed_out=True)],
         rg.PatchCheck(),
         None,
-        "H2",
+        "H4",
     ),
-    "h3_failed": ([cmd("f2p", {F2P_ID: "FAILED"}, 1), GOOD[1]], rg.PatchCheck(), None, "H3"),
-    "h3_none": ([cmd("f2p", {}, 5), GOOD[1]], rg.PatchCheck(), None, "H3"),
-    "h4_failed": ([GOOD[0], cmd("p2p", {P2P_ID: "ERROR"}, 1)], rg.PatchCheck(), None, "H4"),
-    "h6_forbidden": (GOOD, rg.PatchCheck(forbidden_paths=("go.sum",)), None, "H6"),
+    "h3_failed": ([cmd("f2p", {F2P_ID: "FAILED"}, 1), GOOD[1]], rg.PatchCheck(), None, "H5"),
+    "h3_none": ([cmd("f2p", {}, 5), GOOD[1]], rg.PatchCheck(), None, "H5"),
+    "h4_failed": ([GOOD[0], cmd("p2p", {P2P_ID: "ERROR"}, 1)], rg.PatchCheck(), None, "H6"),
+    "h6_forbidden": (GOOD, rg.PatchCheck(forbidden_paths=("go.sum",)), None, "H3"),
     "h7_exit_code": ([cmd("f2p", {F2P_ID: "PASSED"}, 3), GOOD[1]], rg.PatchCheck(), None, "H7"),
     "h7_exit_zero_failing": (
         [GOOD[0], cmd("p2p", {P2P_ID: "PASSED", "tests.x::y": "FAILED"}, 0)],
@@ -347,7 +347,7 @@ GATE_CASES: dict[
         admission(commands={F2P_ID: 0}),
         "H7",
     ),
-    "h2_prepare_overflow": ([cmd("prepare", returncode=None), *GOOD], rg.PatchCheck(), None, "H2"),
+    "h2_prepare_overflow": ([cmd("prepare", returncode=None), *GOOD], rg.PatchCheck(), None, "H4"),
     "h7_decoy_failure": (
         [cmd("f2p", {F2P_ID: "PASSED", f"{F2P_CLASS}::zzz": "FAILED"}, 1), GOOD[1]],
         rg.PatchCheck(),
@@ -434,7 +434,7 @@ def test_nonzero_exit_explained_is_not_runner_tampering(tmp_path: Path) -> None:
     overflow = rg.evaluate_gates(
         [cmd("prepare", returncode=None), *GOOD], task, rg.PatchCheck(), None
     )
-    assert overflow.value == INCORRECT and (overflow.metadata or {})["first_failed_gate"] == "H2"
+    assert overflow.value == INCORRECT and (overflow.metadata or {})["first_failed_gate"] == "H4"
 
 
 def test_console_evidence_needs_results_of_that_class(tmp_path: Path) -> None:
@@ -576,7 +576,7 @@ def test_p2p_selectors_see_only_the_p2p_commands(tmp_path: Path) -> None:
     ]
     one_command = make_task(tmp_path / "one", {**TOY_GRADE, "p2p_commands": []})
     merged = rg.evaluate_gates([f2p_run], one_command, rg.PatchCheck(), None)
-    assert (merged.metadata or {})["first_failed_gate"] == "H4"
+    assert (merged.metadata or {})["first_failed_gate"] == "H6"
 
 
 def test_usable_admission(tmp_path: Path) -> None:
@@ -599,7 +599,7 @@ def test_evaluate_gates_timeout_and_results(tmp_path: Path) -> None:
     commands = [cmd("f2p", {F2P_ID: "PASSED"}), cmd("p2p", {}, None, timed_out=True)]
     score = rg.evaluate_gates(commands, task, rg.PatchCheck(), None, include_results=True)
     metadata = score.metadata or {}
-    assert score.value == INCORRECT and metadata["first_failed_gate"] == "H4"
+    assert score.value == INCORRECT and metadata["first_failed_gate"] == "H6"
     assert metadata["timed_out"] is True and metadata["failure_hint"] == "infra_timeout"
     assert metadata["results"] == {F2P_ID: "PASSED"}
     assert "results" not in (rg.evaluate_gates(GOOD, task, rg.PatchCheck(), None).metadata or {})
@@ -1216,15 +1216,15 @@ async def test_toy_reference_passes(toy: Toy, local_sbx: LocalSandboxEnvironment
 
 async def test_toy_null_patch_fails_h3(toy: Toy, local_sbx: LocalSandboxEnvironment) -> None:
     result = await grade(toy, local_sbx, b"")
-    assert result["value"] == INCORRECT and result["first_failed_gate"] == "H3"
+    assert result["value"] == INCORRECT and result["first_failed_gate"] == "H5"
     assert result["patch_empty"] is True and result["failure_hint"] == "empty_patch"
     assert result["f2p"] == {"passed": [], "failed": [F2P_ID], "missing": []}
-    assert result["gates"] == {**dict.fromkeys(rg.GATES, "pass"), "H3": "fail"}
+    assert result["gates"] == {**dict.fromkeys(rg.GATES, "pass"), "H5": "fail"}
 
 
 async def test_toy_agent_conftest_is_removed(toy: Toy, local_sbx: LocalSandboxEnvironment) -> None:
     result = await grade(toy, local_sbx, toy.patch({"tests/conftest.py": FORGE}))
-    assert result["value"] == INCORRECT and result["first_failed_gate"] == "H3"
+    assert result["value"] == INCORRECT and result["first_failed_gate"] == "H5"
     assert result["added_test_files"] == ["tests/conftest.py"]
     assert result["tampered_tests"] == {} and result["suspected_runner_tampering"] is False
 
@@ -1273,7 +1273,7 @@ async def test_toy_hanging_test_times_out_and_kills_only_its_group(
     try:
         result = await grade(toy, local_sbx, toy.patch({"calc.py": hang}), timeout=2)
         assert result["timed_out"] is True and result["failure_hint"] == "infra_timeout"
-        assert result["value"] == INCORRECT and result["first_failed_gate"] == "H3"
+        assert result["value"] == INCORRECT and result["first_failed_gate"] == "H5"
         pid = int(child_pid.read_text())
         deadline = time.monotonic() + 10
         while _alive(pid) and time.monotonic() < deadline:
@@ -1351,7 +1351,7 @@ async def test_toy_base_variant_has_no_hidden_tests_or_overlay(
         "f2p": {F2P_ID: [], "tests.test_calc_more::test_more": []},
         "p2p": {"tests.test_calc_visible::*": ["tests.test_calc_visible::test_sub"]},
     }
-    assert metadata["gates"]["H4"] == "pass"
+    assert metadata["gates"]["H6"] == "pass"
     ws = Path(paths.ws)
     assert not (ws / "tests" / "test_calc_hidden.py").exists()
     assert not (ws / "tests" / "test_calc_more.py").exists()

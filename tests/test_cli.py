@@ -1420,11 +1420,11 @@ def test_run_dry_run_wave1_smoke_lists_modes_and_repo_tasks(toy_image: dict[str,
     assert result.exit_code == 0, result.output
     assert "tasks=5 epochs=1" in result.output
     for harness, mode in [
-        ("opencode-s1-none", "S1"),
-        ("claude-code-s2-none", "S2"),
-        ("claude-code-o1-explore-none", "O1-explore"),
-        ("claude-code-o1-implement-none", "O1-implement"),
-        ("claude-code-o3-none", "O3"),
+        ("opencode-solo-none", "qwen-solo"),
+        ("claude-code-solo-none", "claude-solo"),
+        ("claude-code-qwen-explores-none", "qwen-explores"),
+        ("claude-code-qwen-codes-steps-none", "qwen-codes-steps"),
+        ("claude-code-qwen-codes-spec-none", "qwen-codes-spec"),
     ]:
         (row,) = [line for line in result.output.splitlines() if f"  {harness}  " in line]
         assert f"  {mode}  " in row and f"repo--{harness}--docker-ubuntu--mock" in row
@@ -1454,13 +1454,24 @@ def test_run_dry_run_wave1_smoke_lists_modes_and_repo_tasks(toy_image: dict[str,
 
 def test_run_dry_run_mode_epochs_and_pair_filters(toy_image: dict[str, bool]) -> None:
     result = invoke(
-        "run", "wave1-smoke-repo", "--mode", "O3", "--mode", "S2", "--epochs", "2", "--dry-run"
+        "run",
+        "wave1-smoke-repo",
+        "--mode",
+        "qwen-codes-spec",
+        "--mode",
+        "claude-solo",
+        "--epochs",
+        "2",
+        "--dry-run",
     )
     assert result.exit_code == 0, result.output
     assert "tasks=2 epochs=2" in result.output
-    assert "claude-code-s2-none" in result.output and "claude-code-o3-none" in result.output
-    assert "opencode-s1-none" not in result.output
-    result = invoke("run", "wave1-smoke-repo", "--harness", "opencode-s1-none", "--dry-run")
+    assert (
+        "claude-code-solo-none" in result.output
+        and "claude-code-qwen-codes-spec-none" in result.output
+    )
+    assert "opencode-solo-none" not in result.output
+    result = invoke("run", "wave1-smoke-repo", "--harness", "opencode-solo-none", "--dry-run")
     assert result.exit_code == 0, result.output
     assert "tasks=1 " in result.output and "claude-code" not in result.output
     result = invoke("run", "wave1-smoke-repo", "--mode", "O9", "--dry-run")
@@ -1474,7 +1485,7 @@ def repo_run_file(tmp_path: Path, options: str) -> Path:
     """A one-pair repo run with the given suite options (YAML flow mapping)."""
     path = tmp_path / "repo-run.yaml"
     path.write_text(
-        "name: repo-run\npairs: [{model: mock, harness: opencode-s1-none}]\n"
+        "name: repo-run\npairs: [{model: mock, harness: opencode-solo-none}]\n"
         f"environments: [docker-ubuntu]\nsuites: [{{name: repo, options: {options}}}]\n"
         "limits: {time_limit: 1200}\n"
     )
@@ -1494,12 +1505,13 @@ def test_profiles_lists_pairs_and_modes() -> None:
     result = invoke("profiles")
     assert result.exit_code == 0, result.output
     assert "5p x 1e x 1s = 5 tasks" in result.output
-    assert "wave1-pilot: qwen38-27b/opencode-s1-none, claude-sonnet-api/claude-code-s2-none" in (
-        result.output
+    assert (
+        "wave1-pilot: qwen38-27b/opencode-solo-none, claude-sonnet-api/claude-code-solo-none"
+        in (result.output)
     )
     lines = result.output.splitlines()
-    (row,) = [line for line in lines if line.startswith("claude-code-o3-none ")]
-    assert "  O3  " in row
+    (row,) = [line for line in lines if line.startswith("claude-code-qwen-codes-spec-none ")]
+    assert "  qwen-codes-spec  " in row
 
 
 def test_doctor_run_checks_only_that_runs_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:

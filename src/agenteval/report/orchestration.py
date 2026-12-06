@@ -37,6 +37,9 @@ from pydantic import BaseModel, Field
 from agenteval.report.economics import SCORER_ROLES, is_reconciliation
 
 WORKER_COMMAND = "opencode-worker"
+REVIEW_TOOLS = frozenset({"request_review", "reviewer_request_review"})
+"""The claude-reviews mode's review tool as the agent calls it (Inspect name, OpenCode's
+MCP name)."""
 EDIT_TOOLS = frozenset({"edit", "multiedit", "write", "notebookedit"})
 SUBAGENT_TOOLS = frozenset({"task", "agent"})
 SIGNAL_EXITS = frozenset({129, 130, 143})
@@ -146,8 +149,14 @@ class OrchestrationMetrics(BaseModel):
     log_mismatch: bool = False
     """The log disagrees with the transcript (missing, unreadable or replaced although the
     worker ran, more logged calls than worker invocations, or calls on one side only)."""
+    reviews: int = 0
+    """Mode claude-reviews: reviews that ran (model calls of the reviewer)."""
+    review_requests: int = 0
+    """Mode claude-reviews: ``request_review`` calls the agent made (the rest of the reviews
+    were run by the hook when it finished unreviewed; a request can also be answered without a
+    review: nothing new, or the limit)."""
     compliance: Compliance | None = None
-    """``None``: the mode has no compliance rule (S1, S2, no mode)."""
+    """``None``: the mode has no compliance rule (qwen-solo, claude-solo, no mode)."""
     failed_rules: list[str] = Field(default_factory=list)
     unknown_rules: list[str] = Field(default_factory=list)
 
@@ -169,7 +178,12 @@ def orchestration_metrics(
     for event in events:
         if not isinstance(event, ModelEvent) or event.pending or event.role in scorer_roles:
             continue
-        if roles.get(event.model) == "developer":  # the simulated developer, not the agent
+        role = roles.get(event.model)
+        if role == "developer":  # the simulated developer, not the agent
+            continue
+        if role == "reviewer":  # mode claude-reviews: one model call per review
+            if not is_reconciliation(event):
+                m.reviews += 1
             continue
         worker = roles.get(event.model) == "worker"
         usage = event.output.usage
@@ -199,6 +213,8 @@ def orchestration_metrics(
             elif name in SUBAGENT_TOOLS:
                 kind = str(call.arguments.get("subagent_type") or "general-purpose")
                 subagents[kind] = subagents.get(kind, 0) + 1
+            elif name in REVIEW_TOOLS:
+                m.review_requests += 1
             elif name == "bash":
                 invocations, writes = bash_effects(str(call.arguments.get("command") or ""))
                 m.worker_calls += invocations
@@ -423,15 +439,21 @@ _CALLED: Rule = ("worker_calls >= 1", _calls(lambda n: n >= 1))
 _LINES: Rule = ("orchestrator line share <= 10%", _line_share_ok)
 
 COMPLIANCE_RULES: dict[str, tuple[Rule, ...]] = {
-    "O1-implement": (_CALLED, _LINES),
-    "O3": (_CALLED, _LINES, ("worker_calls <= 2", _calls(lambda n: n <= O3_MAX_CALLS))),
-    "O1-explore": (
+    "qwen-codes-steps": (_CALLED, _LINES),
+    "qwen-codes-spec": (
+        _CALLED,
+        _LINES,
+        ("worker_calls <= 2", _calls(lambda n: n <= O3_MAX_CALLS)),
+    ),
+    "qwen-explores": (
         _CALLED,
         ("worker changed no files", _worker_changed_nothing),
         ("direct edits >= 1", lambda m: m.orchestrator_direct_edits >= 1),
     ),
+    "claude-reviews": (("reviews >= 1", lambda m: m.reviews >= 1),),
 }
-"""Delegation rules per mode (plan section 2.3); modes without an entry (S1, S2) have none."""
+"""Delegation rules per mode (plan section 2.3); modes without an entry (qwen-solo,
+claude-solo) have none."""
 
 
 def compliance(

@@ -123,7 +123,7 @@ class RunPlan:
     @property
     def subscription(self) -> bool:
         """The run uses a Claude subscription, in the environment or through a host-side
-        ``claude-cli`` developer or grader (run one sample at a time)."""
+        ``claude-cli`` developer, reviewer or grader (run one sample at a time)."""
         return any(cell.uses_subscription for cell in self.cells)
 
     @property
@@ -142,6 +142,8 @@ class RunPlan:
                 models.setdefault(cell.subagent_model.name, cell.subagent_model)
             if cell.developer_model is not None:
                 models.setdefault(cell.developer_model.name, cell.developer_model)
+            if cell.reviewer_model is not None:
+                models.setdefault(cell.reviewer_model.name, cell.reviewer_model)
             if cell.grader_model is not None:
                 models.setdefault(cell.grader_model.name, cell.grader_model)
         return list(models.values())
@@ -233,9 +235,9 @@ def check_harnesses(cells: Sequence[MatrixCell]) -> None:
 
 
 SUBSCRIPTION_NOTE = (
-    "note: runs on a Claude subscription (Claude Code, or a claude-cli developer or grader) "
-    "run one sample at a time (max_tasks, max_samples and max_sandboxes 1); a plan limit "
-    "stops the run"
+    "note: runs on a Claude subscription (Claude Code, or a claude-cli developer, reviewer "
+    "or grader) run one sample at a time (max_tasks, max_samples and max_sandboxes 1); a "
+    "plan limit stops the run"
 )
 
 
@@ -253,7 +255,13 @@ def plan_warnings(cells: Sequence[MatrixCell]) -> list[str]:
                 "the whole sample"
             )
         cost_limit = cell.limits.cost_limit
-        models = (cell.model, cell.subagent_model, cell.developer_model, cell.grader_model)
+        models = (
+            cell.model,
+            cell.subagent_model,
+            cell.developer_model,
+            cell.reviewer_model,
+            cell.grader_model,
+        )
         unpriced = [m.name for m in models if m is not None and m.pricing is None]
         if cost_limit is not None and unpriced:
             warnings.append(
@@ -480,6 +488,7 @@ def format_plan(plan: RunPlan) -> str:
             cell.model.name
             + (f" (workers: {cell.subagent_model.name})" if cell.subagent_model else "")
             + (f" (developer: {cell.developer_model.name})" if cell.developer_model else "")
+            + (f" (reviewer: {cell.reviewer_model.name})" if cell.reviewer_model else "")
             + (f" (grader: {cell.grader_model.name})" if cell.grader_model else ""),
             cell.harness.name,
             cell.harness.mode or "-",

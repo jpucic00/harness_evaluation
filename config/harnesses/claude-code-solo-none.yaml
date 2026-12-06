@@ -1,9 +1,9 @@
 # yaml-language-server: $schema=../schema/harness.schema.json
-# Wave-1 mode S2: Claude Code alone, no inner sandbox. The Claude-led orchestration modes
+# Wave-1 mode claude-solo: Claude Code alone, no inner sandbox. The Claude-led orchestration modes
 # extend it, so they share its Bash timeouts.
 extends: claude-code-none
-description: "S2: Claude Code alone, no inner sandbox"
-mode: S2
+description: "S2 claude-solo: Claude Code alone, no inner sandbox"
+mode: claude-solo
 env:
   # Bash calls (builds, test runs, worker calls) may take up to 30 min.
   BASH_DEFAULT_TIMEOUT_MS: "1800000"

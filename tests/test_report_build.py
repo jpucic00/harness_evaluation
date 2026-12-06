@@ -970,24 +970,29 @@ WORKER = ModelProfile(
     price_scenarios={"qwen-low": Pricing(input=0.01, output=0.1)},
 )
 S1 = HarnessProfile.model_validate(
-    {"name": "opencode-s1-none", "agent": "opencode", "version": "1.19.3", "mode": "S1"}
+    {"name": "opencode-solo-none", "agent": "opencode", "version": "1.19.3", "mode": "qwen-solo"}
 )
 S2 = HarnessProfile.model_validate(
-    {"name": "claude-code-s2-none", "agent": "claude_code", "version": "2.1.292", "mode": "S2"}
+    {
+        "name": "claude-code-solo-none",
+        "agent": "claude_code",
+        "version": "2.1.292",
+        "mode": "claude-solo",
+    }
 )
 O1 = HarnessProfile.model_validate(
     {
-        "name": "claude-code-o1-implement-none",
+        "name": "claude-code-qwen-codes-steps-none",
         "agent": "claude_code",
         "version": "2.1.292",
-        "mode": "O1-implement",
-        "skill": "o1-implement",
+        "mode": "qwen-codes-steps",
+        "skill": "qwen-codes-steps",
         "subagents": {"runner": "opencode", "model": "qwen-worker"},
     }
 )
-S1_KEY = "opencode-s1-none@docker-ubuntu/qwen38-27b"
-S2_KEY = "claude-code-s2-none@docker-ubuntu/qwen38-27b"
-O1_KEY = "claude-code-o1-implement-none@docker-ubuntu/qwen38-27b"
+S1_KEY = "opencode-solo-none@docker-ubuntu/qwen38-27b"
+S2_KEY = "claude-code-solo-none@docker-ubuntu/qwen38-27b"
+O1_KEY = "claude-code-qwen-codes-steps-none@docker-ubuntu/qwen38-27b"
 REPO_EPOCHS = {"keycloak": 3, "client_golang": 5}
 REPO_TASKS = {
     "keycloak": [("kc-01", "L1"), ("kc-02", "L2")],
@@ -1013,7 +1018,7 @@ def repo_score(
     resolved: bool,
     *,
     hint: str | None = None,
-    first: str | None = "H3",
+    first: str | None = "H5",
     added: tuple[str, ...] = (),
     modified: dict[str, str] | None = None,
 ) -> Score:
@@ -1024,6 +1029,7 @@ def repo_score(
         value="C" if resolved else "I",
         metadata={
             "gates": gates,
+            "gate_scheme": 2,
             "first_failed_gate": None if resolved else first,
             "f2p": {"passed": ["t"] if resolved else [], "failed": [] if resolved else ["t"]},
             "p2p": {"passed": ["p"], "failed": [], "missing": []},
@@ -1130,8 +1136,8 @@ def repo_sample(
     }
     if hybrid:
         metadata["agenteval_mode"] = {
-            "mode": "O1-implement",
-            "skill": "o1-implement",
+            "mode": "qwen-codes-steps",
+            "skill": "qwen-codes-steps",
             "skill_sha256": "ef" * 32,
             "skill_invocation": "slash",
             "worker": {"sha256": "12" * 32, "model_id": "openrouter/qwen/qwen3.8-27b"},
@@ -1157,8 +1163,9 @@ BASH_WRITE = ToolCall(id="o2", function="Bash", arguments={"command": "sed -i s/
 
 @pytest.fixture()
 def repo_run_dir(tmp_path: Path) -> Path:
-    """S1 and S2 on two repos (keycloak 3 epochs, client_golang 5), O1-implement on
-    client_golang only, under one parent directory (one log dir per repo run)."""
+    """qwen-solo and claude-solo on two repos (keycloak 3 epochs, client_golang 5),
+    qwen-codes-steps on client_golang only, under one parent directory (one log dir per
+    repo run)."""
     parent = tmp_path / "logs" / "wave1"
     outcomes: dict[tuple[str, str], Sequence[Score | None]] = {
         (S1_KEY, "kc-01"): [repo_score(True)] * 3,
@@ -1171,7 +1178,7 @@ def repo_run_dir(tmp_path: Path) -> Path:
         (S2_KEY, "go-02"): [repo_score(True, added=("tests/new_test.go",))]
         + [repo_score(True)] * 4,
         (O1_KEY, "go-01"): [repo_score(True)] * 5,
-        (O1_KEY, "go-02"): [repo_score(False, hint="build_broken", first="H2")] * 5,
+        (O1_KEY, "go-02"): [repo_score(False, hint="build_broken", first="H4")] * 5,
     }
     harnesses = {S1_KEY: S1, S2_KEY: S2, O1_KEY: O1}
     for repo_name, tasks in REPO_TASKS.items():
@@ -1234,8 +1241,11 @@ def test_repo_records(repo_run_dir: Path) -> None:
     run = load_logs(repo_run_dir)
     assert len(run.samples) == 42
     configs = {c.key: c for c in run.configs}
-    assert configs[O1_KEY].label == "O1-implement · claude-code-o1-implement-none@docker-ubuntu"
-    assert configs[O1_KEY].mode == "O1-implement"
+    assert (
+        configs[O1_KEY].label
+        == "qwen-codes-steps · claude-code-qwen-codes-steps-none@docker-ubuntu"
+    )
+    assert configs[O1_KEY].mode == "qwen-codes-steps"
     assert configs[O1_KEY].subagent_inspect_model == WORKER_MODEL
     assert configs[O1_KEY].roles[WORKER_MODEL] == "worker"
     assert configs[O1_KEY].roles[MODEL.inspect_model] == "orchestrator"  # beats the worker alias
@@ -1320,11 +1330,11 @@ def test_repo_report(repo_run_dir: Path, tmp_path: Path) -> None:
     assert data["failures"]["classes"][0] == "gateway_error"
 
     summary = data["summary"]
-    assert summary["modes"] == ["O1-implement", "S1", "S2"]
+    assert summary["modes"] == ["claude-solo", "qwen-codes-steps", "qwen-solo"]
     assert summary["repo_samples"] == 42 and summary["infra_excluded"] == 1
     assert summary["infra_alarm"] is True and summary["task_sets"] == ["ts" * 32]
     board = {r["config"]: r for r in data["scoreboard"]}
-    assert board[O1_KEY]["mode"] == "O1-implement"
+    assert board[O1_KEY]["mode"] == "qwen-codes-steps"
     assert board[O1_KEY]["repo_resolve_rate"] == pytest.approx(0.4)
 
     econ = {(r["suite"], r["config"]): r["summary"] for r in data["economics"]["rows"]}
@@ -1334,10 +1344,10 @@ def test_repo_report(repo_run_dir: Path, tmp_path: Path) -> None:
     assert o1["cost_per_resolved_by_model"][WORKER_MODEL] == pytest.approx(10 * 400 / 1e6 / 4)
 
     fields = {f["name"]: f for f in data["provenance"]["fields"]}
-    assert fields["Mode"]["values"][S1_KEY] == "S1"
+    assert fields["Mode"]["values"][S1_KEY] == "qwen-solo"
     assert fields["Claude Code"]["values"][O1_KEY] == "2.1.292"
     assert fields["Worker template"]["values"][O1_KEY] == "ab" * 6
-    assert fields["Skill"]["values"][O1_KEY] == "o1-implement " + "ef" * 6
+    assert fields["Skill"]["values"][O1_KEY] == "qwen-codes-steps " + "ef" * 6
     assert fields["Epochs"]["values"][S1_KEY] == "3, 5"
     assert fields["Time limit (s)"]["values"][S1_KEY] == "1800"
     assert fields["Mode"]["differs"] is True
@@ -1366,9 +1376,10 @@ def test_repo_report(repo_run_dir: Path, tmp_path: Path) -> None:
     index = build_index(tmp_path / "reports").read_text()
     # the best configuration's pass@1, not a pool over configurations
     assert summary["repo_resolve_rate"] == 1.0
-    assert summary["repo_best_config"] == "S2 · claude-code-s2-none@docker-ubuntu"
+    assert summary["repo_best_config"] == "claude-solo · claude-code-solo-none@docker-ubuntu"
     assert (
-        "best repo pass@1 100% [100% – 100%] (S2 · claude-code-s2-none@docker-ubuntu) · S2 100%"
+        "best repo pass@1 100% [100% – 100%] (claude-solo · claude-code-solo-none@docker-ubuntu)"
+        " · claude-solo 100%"
         " · 1 infra" in index
     )
     assert "task set " + "ts" * 6 in index and "infra &gt; 5%" in index
@@ -1391,17 +1402,24 @@ def test_repo_report_stats_contrasts_and_orchestration(repo_run_dir: Path, tmp_p
     assert s2_costs["qwen-low"] == s2_costs["profile"]
     assert board[O1_KEY]["compliance_rate"] == pytest.approx(0.8)
 
-    # primary contrasts first, Holm-adjusted; the pair S2 vs S1 is exploratory
+    # primary contrasts first, Holm-adjusted; the pair claude-solo vs qwen-solo is exploratory
     contrasts = data["contrasts"][0]
     assert contrasts["contamination"] == "all"
     rows = [(r["a_mode"], r["b_mode"], r["primary"]) for r in contrasts["rows"]]
-    assert rows == [("O1-implement", "S2", True), ("O1-implement", "S1", True), ("S2", "S1", False)]
+    assert rows == [
+        ("qwen-codes-steps", "claude-solo", True),
+        ("qwen-codes-steps", "qwen-solo", True),
+        ("claude-solo", "qwen-solo", False),
+    ]
     o1_s2 = contrasts["rows"][0]
     assert o1_s2["contrast"]["shared_tasks"] == 2 and o1_s2["go_no_go_only"] is True
     assert o1_s2["contrast"]["diff"] == pytest.approx(-0.6)  # go-01 0.8-1, go-02 0-1
     assert o1_s2["contrast"]["p"] == 0.5 and o1_s2["contrast"]["exact"] is True
     assert [r["p_holm"] for r in contrasts["rows"]] == [1.0, 1.0, None]
-    assert contrasts["missing_primary"] == ["O1-explore vs S2", "O3 vs O1-implement"]
+    assert contrasts["missing_primary"] == [
+        "qwen-explores vs claude-solo",
+        "qwen-codes-spec vs qwen-codes-steps",
+    ]
     assert data["contaminations"] == ["all", "post-cutoff"]
     assert data["contrasts"][1]["rows"][0]["contrast"]["shared_tasks"] == 2  # keycloak only
 
@@ -1422,14 +1440,14 @@ def test_repo_report_stats_contrasts_and_orchestration(repo_run_dir: Path, tmp_p
     assert o1["worker_line_share"] == 1.0 and o1["log_statuses"] == {"ok": 10}
     assert orchestration[S2_KEY]["compliance_rate"] is None
     assert data["orchestration"]["rules"] == {
-        "O1-implement": ["worker_calls >= 1", "orchestrator line share <= 10%"]
+        "qwen-codes-steps": ["worker_calls >= 1", "orchestrator line share <= 10%"]
     }
 
     # 3 levels (all, L1, L2) x 2 price scenarios x 2 contamination filters
     assert len(data["pareto"]) == 12
     chart = next(c for c in data["pareto"] if c["level"] == "all" and c["scenario"] == "profile")
     front = {p["point"]["label"] for p in chart["points"] if p["front"]}
-    assert front == {"O1-implement", "S2"}  # S1 costs as much as S2 and resolves less
+    assert front == {"qwen-codes-steps", "claude-solo"}  # S1 costs as much as S2 and resolves less
 
     for text in (
         'id="contrasts"',
@@ -1446,7 +1464,7 @@ def test_repo_report_stats_contrasts_and_orchestration(repo_run_dir: Path, tmp_p
         "−60.0 pts".replace("−", "-"),
         "not compliant",
         'value="noncompliant"',
-        "S1 go/no-go",
+        "qwen-solo go/no-go",
         "Price scenarios",
     ):
         assert text in html, text
@@ -1777,13 +1795,13 @@ def test_overview_front_page(repo_run_dir: Path, tmp_path: Path) -> None:
     run = load_logs(repo_run_dir)
     report = build_view(run, title="t", generated_at="2026-12-06T00:00:00+00:00")
     ov = overview(report)
-    # S2 is the baseline and comes first; S1 and S2 share a model, so their names
-    # are told apart by harness
+    # S2 is the baseline and comes first; S1 and S2 share a model, the short codes tell
+    # them apart
     assert ov.baseline == S2_KEY and ov.setups[0].config == S2_KEY
     names = {s.config: s.name for s in ov.setups}
-    assert names[S2_KEY] == "Qwen alone · claude-code-s2-none"
-    assert names[S1_KEY] == "Qwen alone · opencode-s1-none"
-    assert names[O1_KEY].endswith("codes") and "directs" in names[O1_KEY]
+    assert names[S2_KEY] == "S2 Qwen solo"
+    assert names[S1_KEY] == "S1 Qwen solo"
+    assert names[O1_KEY].startswith("O2 ") and names[O1_KEY].endswith("codes, step by step")
     for setup in ov.setups:
         assert setup.name in page
         assert len(setup.attempts) == sum(1 for s in run.samples if s.config == setup.config)
@@ -1812,3 +1830,12 @@ def test_family_names() -> None:
     assert family_of("openai-api/gateway/qwen/qwen3.8-27b") == "Qwen"
     assert family_of("subscription/claude-sonnet-5-5") == "Claude"
     assert family_of("acme/some-model") == "some-model"
+
+
+def test_legacy_mode_ids_map_to_the_current_ones() -> None:
+    from agenteval.report.records import mode_id
+
+    assert mode_id("S2") == "claude-solo"
+    assert mode_id("O1-implement") == "qwen-codes-steps"
+    assert mode_id("qwen-solo") == "qwen-solo"
+    assert mode_id(None) is None

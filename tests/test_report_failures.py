@@ -11,7 +11,7 @@ from agenteval.report.scores import GateResult
 def gates(
     *,
     hint: str | None = None,
-    first: str | None = "H3",
+    first: str | None = "H5",
     empty: bool = False,
     forbidden: tuple[str, ...] = (),
 ) -> GateResult:
@@ -43,7 +43,7 @@ CASES: list[tuple[str, dict[str, object], str | None]] = [
     ("oom kills of a graded sample", {"oom_kills": 1, "gates": gates()}, "wrong_fix"),
     (
         "oom kills of a graded sample, build broken",
-        {"oom_kills": 1, "gates": gates(hint="build_broken", first="H2")},
+        {"oom_kills": 1, "gates": gates(hint="build_broken", first="H4")},
         "build_broken",
     ),
     ("oom in error text", {"error": "container exit code 137 (OOM killed)"}, "infra_oom"),
@@ -79,9 +79,9 @@ CASES: list[tuple[str, dict[str, object], str | None]] = [
     ),
     ("no diff", {"gates": gates(hint="empty_patch", empty=True)}, "gave_up/no_diff"),
     ("patch failed", {"gates": gates(hint="patch_failed", first="H1")}, "bad_patch"),
-    ("forbidden path", {"gates": gates(first="H6", forbidden=(".github/x",))}, "bad_patch"),
-    ("build broken", {"gates": gates(hint="build_broken", first="H2")}, "build_broken"),
-    ("build gate without hint", {"gates": gates(first="H2")}, "build_broken"),
+    ("forbidden path", {"gates": gates(first="H3", forbidden=(".github/x",))}, "bad_patch"),
+    ("build broken", {"gates": gates(hint="build_broken", first="H4")}, "build_broken"),
+    ("build gate without hint", {"gates": gates(first="H4")}, "build_broken"),
     ("hidden tests fail", {"gates": gates()}, "wrong_fix"),
     ("synthetic unresolved", {}, "wrong_fix"),
 ]
@@ -123,3 +123,21 @@ def test_agent_text_in_errors_is_not_read(error: str) -> None:
 def test_grading_timeouts_are_counted_infra_failures() -> None:
     assert "infra_timeout" in INFRA - EXCLUDED
     assert "timeout" not in INFRA and FAILURE_CLASSES[-1] == "wrong_fix"
+
+
+def test_old_gate_names_map_to_run_order() -> None:
+    from inspect_ai.scorer import Score
+
+    from agenteval.report.scores import parse_gates
+
+    old = Score(
+        value="I", metadata={"gates": {"H2": "fail", "H6": "pass"}, "first_failed_gate": "H2"}
+    )
+    new = Score(
+        value="I",
+        metadata={"gates": {"H4": "fail"}, "gate_scheme": 2, "first_failed_gate": "H4"},
+    )
+    for score in (old, new):
+        result = parse_gates(score)
+        assert result is not None and result.first_failed_gate == "H4"
+        assert result.gates["H4"] == "fail"

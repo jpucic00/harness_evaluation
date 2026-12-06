@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../schema/harness.schema.json
+# Wave-1 mode claude-reviews: OpenCode does the whole task on the run's model (Qwen); a second model
+# reviews its changes before it finishes, and OpenCode fixes what the review finds.
+# The reviewer is a plain text model on the host (claude-sonnet-cli: the host's
+# `claude -p`, no tools, on your Claude subscription): it sees the ticket and the diff.
+# Two layers: OpenCode is told to call `request_review` before finishing; if it finishes
+# with code no review has seen, the harness runs the review and, on findings, continues
+# the same OpenCode session with them. Follow-up reviews see only the new changes.
+extends: opencode-solo-none
+description: "O4 claude-reviews: OpenCode does the task, a reviewer model checks the diff, no inner sandbox"
+mode: claude-reviews
+reviewer:
+  model: claude-sonnet-cli
+  max_reviews: 3

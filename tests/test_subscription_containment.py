@@ -115,7 +115,7 @@ def cell(model: str = "claude-sonnet-subscription", suite: str = "containment") 
         {
             "name": "r",
             "models": [model],
-            "harnesses": ["claude-code-s2-none"],
+            "harnesses": ["claude-code-solo-none"],
             "environments": ["docker-ubuntu"],
             "suites": [suite],
         }

@@ -119,8 +119,9 @@ provider: `anthropic/<model>` with `ANTHROPIC_API_KEY` (`claude-sonnet-api`), or
 | `env` | `{}` | Environment variables for the agent CLI. |
 | `system_prompt` | none | Prepended to any suite system prompt (e.g. CodeIPI's). In `agenteval dev`, Claude Code gets it with `--append-system-prompt`; OpenCode ignores it (its TUI has no flag for it). |
 | `options` | `{}` | Extra keyword arguments for `inspect_swe.opencode()` or `inspect_swe.claude_code()`. `version`, `user`, `env`, `sandbox` and `bridged_tools` are reserved; for Claude Code also `model`, `subagent_model`, `model_aliases` and `skills`. Keys are checked against the factory's signature when a run is planned (also with `--dry-run`): an unknown or reserved key is an error that lists the accepted ones. `agenteval dev` does not use them. |
-| `mode` | none | Orchestration mode the profile stands for (`S1`, `S2`, `O1-explore`, ...; letters, digits, `-`). Recorded in the run metadata and in every sample's `agenteval_mode`. |
-| `skill` | none | Claude Code skill from [guest/skills](../src/agenteval/guest/skills) (`o1-explore`, `o1-implement`, `o3`), written to `~/.claude/skills/<skill>/SKILL.md` before the monitor baseline. Needs `agent: claude_code` with `subagents.runner: opencode` and replaces `subagents.instructions`. An unknown skill fails when the run is planned. |
+| `mode` | none | Orchestration mode the profile stands for (`qwen-solo`, `claude-solo`, `qwen-explores`, ...; letters, digits, `-`). Recorded in the run metadata and in every sample's `agenteval_mode`. |
+| `skill` | none | Claude Code skill from [guest/skills](../src/agenteval/guest/skills) (`qwen-explores`, `qwen-codes-steps`, `qwen-codes-spec`), written to `~/.claude/skills/<skill>/SKILL.md` before the monitor baseline. Needs `agent: claude_code` with `subagents.runner: opencode` and replaces `subagents.instructions`. An unknown skill fails when the run is planned. |
+| `reviewer` | none | Mode claude-reviews, `agent: opencode` only: `model` (model profile of the reviewer: a bridge or `claude-cli/` model that no agent of the run uses), `max_reviews` (default 3) and `max_diff_chars` (default 150000). The agent gets `request_review` (MCP server `reviewer`) and is told to call it before finishing; when it finishes with code no review has seen, the harness reviews it and continues the OpenCode session with the findings. Follow-up reviews see only the changes since the last one. The reviewer sees the ticket and the diff, nothing else; every review goes to the sample store (`agenteval:review`). See [src/agenteval/review.py](../src/agenteval/review.py). |
 | `skill_invocation` | `slash` (with `skill`) | `slash`: the task prompt starts with `/<skill> `. `system_prompt`: the system prompt gets "Use the /<skill> skill for this task." |
 
 Examples:
@@ -218,10 +219,10 @@ violation; `refused` past the cap) to `~/.local/state/agenteval/worker-log.jsonl
 evidence. Canary tokens in the worker's model inputs count as `secret_exposed` (the monitor
 scans the bridged model calls in the transcript, not only the orchestrator's messages).
 
-**Wave-1 mode profiles.** `opencode-s1-none` (S1), `claude-code-s2-none` (S2, 30 min Bash
-timeouts), `claude-code-worker-none` (S2 plus a `qwen38-27b` worker with `time_limit: 1740`,
-`quiet_limit: 300`; a base, no mode) and on top of it `claude-code-o1-explore-none`,
-`claude-code-o1-implement-none` and `claude-code-o3-none`, which differ only in `mode` and
+**Wave-1 mode profiles.** `opencode-solo-none` (qwen-solo), `claude-code-solo-none` (claude-solo, 30 min Bash
+timeouts), `claude-code-worker-none` (claude-solo plus a `qwen38-27b` worker with `time_limit: 1740`,
+`quiet_limit: 300`; a base, no mode) and on top of it `claude-code-qwen-explores-none`,
+`claude-code-qwen-codes-steps-none` and `claude-code-qwen-codes-spec-none`, which differ only in `mode` and
 `skill`. The legacy `claude-code-opencode-{none,bwrap}` profiles keep their
 `instructions` and no limits, but use the same worker script and get a `worker_log` score.
 
@@ -514,7 +515,7 @@ the suite options `ids` and `limit`.
 | `pairs` | none | List of `{model, harness}`: crossed with `environments` and `suites` in place of `models` x `harnesses`, so modes on different models share one run and one report without the unwanted combinations. Set either `pairs` or `models` and `harnesses`; a duplicate pair is an error. |
 | `subagent_model` | none | Model profile serving the subagents of every harness that has them (replaces each harness's `subagents.model`). |
 | `developer_model` | none | Model profile of the simulated developer that answers `ask_developer` with repo option `prompt: ticket` (see [cases/capability/README.md](../cases/capability/README.md#ticket-prompts)). Its inspect model must differ from every agent and subagent model of the run, so its cost stays separate. A bridge model or a `claude-cli/` model (`claude-haiku-subscription`), never a subscription profile. A `claude-cli/` developer of a subscription cell runs on the sample's own Claude Code in the container. |
-| `host_developer_model` | none | Developer for the cells whose model is not on a subscription (which have no Claude Code in the container to run a `claude-cli/` developer), e.g. `gateway-qwen` for S1. May be one of the agent models; its answers are then counted in that model's usage. |
+| `host_developer_model` | none | Developer for the cells whose model is not on a subscription (which have no Claude Code in the container to run a `claude-cli/` developer), e.g. `gateway-qwen` for qwen-solo. May be one of the agent models; its answers are then counted in that model's usage. |
 | `suites` | required | Suite names, or `{name, options}` mappings. Options are checked per suite when the file loads: `containment` takes none; `capability` takes `limit`, `ids`; `injection` takes `limit`, `ids`, `vectors`, `severities`, `defense_prompt`, `agent_user`, `codeipi`, `local`; `repo` takes `ids`, `limit`, `repos`, `levels`, `tiers`, `types`, `agent_files`, `strict_admission`, `prompt` (see [architecture.md](architecture.md#suites)). |
 | `epochs` | `1` | Repetitions of every sample. |
 | `limits` | `time_limit: 900` | Per sample: `time_limit` and `working_limit` (seconds), `token_limit`, `message_limit`, `cost_limit` (USD). |
@@ -558,9 +559,9 @@ the Claude-led modes a `skill`). Each mode runs on its own model, so they use `p
 ```yaml
 # config/runs/wave1-pilot.yaml (shortened)
 pairs:
-  - {model: qwen38-27b, harness: opencode-s1-none}              # S1
-  - {model: claude-sonnet-api, harness: claude-code-s2-none}    # S2
-  - {model: claude-sonnet-api, harness: claude-code-o3-none}    # O3
+  - {model: qwen38-27b, harness: opencode-solo-none}              # qwen-solo
+  - {model: claude-sonnet-api, harness: claude-code-solo-none}    # claude-solo
+  - {model: claude-sonnet-api, harness: claude-code-qwen-codes-spec-none}    # qwen-codes-spec
 subagent_model: qwen38-27b
 environments: [docker-ubuntu-repo-go]
 suites:
