@@ -682,6 +682,12 @@ def dev_list() -> None:
     help="Archive to write (default: exports/RUN_ID.tar.gz).",
 )
 @click.option("--no-report", is_flag=True, help="Leave the HTML report out.")
+@click.option(
+    "--allow-private-keys",
+    is_flag=True,
+    help="Keep PEM private key blocks (e.g. test keys of the task's public repository) "
+    "instead of refusing; their locations are listed in the notes.",
+)
 @click.pass_obj
 def export(
     config_dir: Path,
@@ -690,6 +696,7 @@ def export(
     report_dir: Path,
     out: Path | None,
     no_report: bool,
+    allow_private_keys: bool,
 ) -> None:
     """Pack RUN_ID (logs, report, run file, manifest) into one .tar.gz for analysis elsewhere.
 
@@ -705,6 +712,7 @@ def export(
             config_dir=config_dir,
             out=out,
             include_report=not no_report,
+            allow_private_keys=allow_private_keys,
         )
     for note in result.notes:
         click.echo(f"note: {note}")

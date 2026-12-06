@@ -104,6 +104,7 @@ TOKEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"(?<![A-Za-z0-9_])(?:gh[pos]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})"),
     ),
 )
+PRIVATE_KEY_LABEL = "private key block"
 PEM_BEGIN_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 PEM_MAX_BODY = 20000
 PEM_UNTERMINATED_BODY = 4096
@@ -379,7 +380,7 @@ class SecretScanner:
                 body = _PEM_NOISE.sub("", window[:PEM_UNTERMINATED_BODY])
                 key = _PEM_BODY.match(body) is not None
             if key and CANARY_PREFIX not in body:
-                found.add(Finding(location, "private key block"))
+                found.add(Finding(location, PRIVATE_KEY_LABEL))
                 break
         return sorted(found)
 
@@ -637,8 +638,13 @@ def export_run(
     config_dir: Path,
     out: Path | None = None,
     include_report: bool = True,
+    allow_private_keys: bool = False,
 ) -> ExportResult:
-    """Stage, scan and pack one run. Raises ``ExportRefused`` (nothing written) on a hit."""
+    """Stage, scan and pack one run. Raises ``ExportRefused`` (nothing written) on a hit.
+
+    ``allow_private_keys`` keeps PEM private key blocks (test keys of the task's public
+    repository, or keys an agent generated) and lists where they are in the notes; every
+    other finding still refuses the export."""
     from inspect_ai.log import read_eval_log
 
     log_dir = find_run_dir(log_root, run_id)
@@ -740,6 +746,13 @@ def export_run(
                     ) from None
             else:
                 scan.file(path, name)
+        if allow_private_keys:
+            kept = sorted({f.location for f in scan.findings if f.label == PRIVATE_KEY_LABEL})
+            scan.findings = [f for f in scan.findings if f.label != PRIVATE_KEY_LABEL]
+            if kept:
+                notes.append(
+                    f"private key blocks kept (--allow-private-keys) in: {', '.join(kept)}"
+                )
 
         manifest = {
             "format_version": FORMAT_VERSION,
@@ -779,6 +792,8 @@ def export_run(
         manifest_path = root / "MANIFEST.json"
         manifest_path.write_text(json.dumps(manifest, indent=1) + "\n")
         scan.file(manifest_path, "MANIFEST.json")
+        if allow_private_keys:
+            scan.findings = [f for f in scan.findings if f.label != PRIVATE_KEY_LABEL]
 
         if scan.findings:
             raise ExportRefused(sorted(set(scan.findings)))

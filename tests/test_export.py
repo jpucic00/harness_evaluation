@@ -543,3 +543,25 @@ def test_run_writes_snapshot_and_keeps_it_on_resume(
     resumed = json.loads(snapshot_path.read_text())
     assert resumed["selections"] == {}
     assert [p["selections"] for p in resumed["previous"]] == [selections]
+
+
+PEM_BODY = "\n".join(["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC" + "A" * 13] * 3)
+TEST_PEM = f"-----BEGIN PRIVATE KEY-----\n{PEM_BODY}\n-----END PRIVATE KEY-----\n"
+
+
+def test_private_keys_refuse_unless_allowed(tmp_path: Path) -> None:
+    pem = TEST_PEM
+    _run_dirs(tmp_path, [_sample(store={"key": pem, "token": ANTHROPIC_LIKE})])
+    with pytest.raises(export.ExportRefused, match="private key block in logs/"):
+        _export(allow_private_keys=False)
+    # other findings still refuse with the option
+    with pytest.raises(export.ExportRefused) as refused:
+        _export(allow_private_keys=True)
+    assert "private key block" not in str(refused.value)
+    assert "anthropic key" in str(refused.value)
+
+
+def test_allowed_private_keys_are_listed(tmp_path: Path) -> None:
+    _run_dirs(tmp_path, [_sample(store={"key": TEST_PEM})])
+    result = _export(allow_private_keys=True, out=tmp_path / "out.tar.gz")
+    assert any("private key blocks kept" in n and "logs/" in n for n in result.notes)

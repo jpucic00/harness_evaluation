@@ -462,7 +462,11 @@ Inspect writes into every log of a gateway run, so it is replaced first: the URL
 `<GATEWAY_BASE_URL>` and its host name `<GATEWAY_BASE_URL host>` in every packed file (a
 note counts the files); only a form the replacement missed (base64, URL-encoded) still
 refuses. Any hit refuses the export and writes nothing; the message names
-the variable or pattern and where it was found, never the value. A `required_env` variable
+the variable or pattern and where it was found, never the value. Repository tasks can put
+real-looking private keys in the logs (test keys of the public repository an agent read,
+keys it generated for a crypto task); after checking the locations, `--allow-private-keys`
+keeps private key blocks and lists where they are in a note, while every other finding
+still refuses. A `required_env` variable
 that is not set in the exporting shell (or `.env`) cannot be checked; the export says so in a
 note, so export from a shell where the run's keys are set. Absolute home paths
 (`/Users/<name>/`, `/home/<name>/`) are only counted, in the output and in `MANIFEST.json`.
