@@ -388,8 +388,11 @@ is in [security-tests.md](security-tests.md#boundary-monitor-signals).
 
 ## Reports and economics
 
-`agenteval run` builds `reports/<run-id>/index.html` and refreshes `reports/index.html` (all
-runs). A **configuration** is a `harness@environment` column, per model; when the harness
+`agenteval run` builds `reports/<run-id>/index.html` (the overview) and `details.html` (every
+table and sample), and refreshes `reports/index.html` (all runs). The overview names each mode
+from `MODES` in `report/overview.py`, filled in with the families of the configuration's models,
+and compares every setup with the S2 setup (the first one when there is none) on the tasks both
+ran. Its Input column is the prompt tokens not read from the cache (input plus cache writes). A **configuration** is a `harness@environment` column, per model; when the harness
 profile sets a `mode` the label starts with it (`O1-implement · claude-code-o1-implement-none@docker-ubuntu`).
 Errored samples are always shown, never dropped; samples invalidated in Inspect are left out of
 the results and their usage is shown as discarded.

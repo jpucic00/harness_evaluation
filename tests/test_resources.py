@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from agenteval.report.build import build_report
+from agenteval.report.build import DETAILS_FILE, build_report
 from agenteval.report.resources_view import (
     load_resources,
     nice_scale,
@@ -42,6 +42,11 @@ VZ = (
     "com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/"
     "com.apple.Virtualization.VirtualMachine"
 )
+
+
+def details_html(page: Path) -> str:
+    """The full report written next to the overview ``index.html``."""
+    return page.with_name(DETAILS_FILE).read_text()
 
 
 # --------------------------------------------------------------------------- parsing
@@ -372,7 +377,8 @@ def test_report_renders_resources_section(tmp_path: Path) -> None:
     logs.mkdir()
     _write_log(logs / RESOURCES_FILE, _ticks(), providers=["tart"])
     page = build_report(logs, tmp_path / "out", title="t")
-    html = page.read_text()
+    html = details_html(page)
+    assert "Machine load" in page.read_text()
     assert 'id="resources"' in html and "Host CPU" in html and "Tart VMs" in html
     data = json.loads((tmp_path / "out" / "data.json").read_text())
     assert data["summary"]["host_cpu_seconds"] == pytest.approx(12.0 + 3.0)
@@ -381,5 +387,5 @@ def test_report_renders_resources_section(tmp_path: Path) -> None:
 def test_report_without_resources_has_no_section(tmp_path: Path) -> None:
     logs = tmp_path / "logs"
     logs.mkdir()
-    html = build_report(logs, tmp_path / "out", title="t").read_text()
+    html = details_html(build_report(logs, tmp_path / "out", title="t"))
     assert 'id="resources"' not in html

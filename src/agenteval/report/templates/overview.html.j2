@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ r.title }}</title>
+<style>
+:root{--bg:#F6F6F3;--card:#FFFFFF;--head:#FAFAF8;--line:#E2E2DC;--line2:#EDEDE8;--ink:#1A1A18;--ink2:#3D3D38;--muted:#5E5E58;--track:#F0F0EC;--accent:#2457C5;--sel:#F3F6FD;
+--c1:#2457C5;--c1bg:#E6EDFB;--c1fg:#1C449C;--c2:#D9822B;--c2bg:#FCEBD9;--c2fg:#8A3F06;--c3:#7A4CC2;--c3bg:#EFE7FB;--c3fg:#5B2E9E;--c4:#138A7E;--c4bg:#DDF3F0;--c4fg:#0D5F57;--c0:#8A8A82;--c0bg:#F0F0EC;--c0fg:#3D3D38;
+--passbg:#E3F2E8;--pass:#1E6B3E;--failbg:#FBE4E2;--fail:#9E2A20;--warnbg:#FFF1D6;--warn:#6B4A00;--dotpass:#1E7A46;--dotfail:#C9C9C2}
+@media (prefers-color-scheme: dark){:root{--bg:#161615;--card:#1F1F1D;--head:#252523;--line:#3A3A36;--line2:#2E2E2B;--ink:#F0F0EC;--ink2:#D2D2CC;--muted:#A6A69E;--track:#2E2E2B;--accent:#7FA3F0;--sel:#1F2A40;
+--c1:#6F97EE;--c1bg:#1F2A40;--c1fg:#A9C2F7;--c2:#E79A4F;--c2bg:#3A2716;--c2fg:#F3C08E;--c3:#A585E0;--c3bg:#2E2540;--c3fg:#CDB8F2;--c4:#3DB8A9;--c4bg:#173330;--c4fg:#8FDCD2;--c0bg:#2E2E2B;--c0fg:#D2D2CC;
+--passbg:#18321F;--pass:#8ED6A6;--failbg:#3A1C19;--fail:#F2A49B;--warnbg:#3A2E12;--warn:#F0CF80;--dotpass:#4CB277;--dotfail:#5A5A55}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+a{color:var(--accent)}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 24px 64px;display:flex;flex-direction:column;gap:36px}
+h1{margin:0;font-size:30px;line-height:1.15}
+h2{margin:0;font-size:22px}
+h3{margin:0;font-size:15px}
+.kicker{font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;font-size:13px}
+.chip{padding:6px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.pad{padding:18px 20px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.num{font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--ink2)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.s0{background:var(--c0)}.s1{background:var(--c1)}.s2{background:var(--c2)}.s3{background:var(--c3)}.s4{background:var(--c4)}
+.t0{background:var(--c0bg);color:var(--c0fg)}.t1{background:var(--c1bg);color:var(--c1fg)}.t2{background:var(--c2bg);color:var(--c2fg)}.t3{background:var(--c3bg);color:var(--c3fg)}.t4{background:var(--c4bg);color:var(--c4fg)}
+.f0{color:var(--c0fg)}.f1{color:var(--c1fg)}.f2{color:var(--c2fg)}.f3{color:var(--c3fg)}.f4{color:var(--c4fg)}
+.role{font-size:12px;font-weight:500;padding:4px 8px;border-radius:6px}
+.badge{display:inline-block;font-size:13px;font-weight:600;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.pass{background:var(--passbg);color:var(--pass)}.fail{background:var(--failbg);color:var(--fail)}.partial,.error{background:var(--warnbg);color:var(--warn)}.info{background:var(--c0bg);color:var(--c0fg)}
+.row{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line2)}
+.row:last-child{border-bottom:none}
+.rowhead{background:var(--head);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;padding:12px 20px}
+.c-name{flex:3 1 260px;min-width:0}.c-who{flex:2 1 230px;display:flex;flex-wrap:wrap;gap:4px}.c-solved{flex:1 1 100px}.c-num{flex:1 1 90px}
+.vs{display:block;font-size:12px;color:var(--muted);font-weight:400}
+.dots{display:inline-flex;gap:4px;margin-right:8px;vertical-align:-2px}
+.dot{position:relative;display:inline-block;width:14px;height:14px;border-radius:7px;background:var(--dotfail)}
+.dot.pass{background:var(--dotpass)}.dot.partial{background:var(--c2)}.dot.error{background:var(--c0)}
+.tt{display:none;position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;z-index:10;pointer-events:none}
+.dot:hover .tt,.dot:focus .tt{display:block}
+.dot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr));gap:16px}
+.bar{height:18px;background:var(--track);border-radius:4px;display:flex;overflow:hidden}
+.bar>span{display:block;height:100%}
+.split{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:8px;text-align:right}
+th:first-child,td:first-child{text-align:left;padding-left:16px}
+th:last-child,td:last-child{padding-right:16px}
+thead th{color:var(--muted);font-weight:600}
+tbody tr{border-top:1px solid var(--line2)}
+.tasks{display:grid;min-width:720px}
+.tasks>div{padding:12px 14px;border-bottom:1px solid var(--line2)}
+.tasks>.th{background:var(--head);border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink2)}
+.radios{position:absolute;opacity:0;pointer-events:none}
+.picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.picker label{cursor:pointer;padding:14px 16px;border-radius:12px;border:2px solid var(--line);background:var(--card);display:flex;gap:12px;align-items:flex-start;min-height:76px}
+.picker label:hover{border-color:var(--c0)}
+.radio{flex:none;width:18px;height:18px;margin-top:1px;border-radius:9px;border:2px solid var(--c0);display:flex;align-items:center;justify-content:center}
+.panel{display:none}
+.detail{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.detail-main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.detail-side{flex:1 1 300px;display:flex;flex-direction:column;gap:16px}
+.steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.step{padding:10px 14px;border-radius:8px;display:flex;flex-direction:column;min-width:92px}
+.step span{font-size:12px}
+dl.facts{margin:0;display:grid;grid-template-columns:1fr auto;gap:8px 12px;font-size:13px}
+dl.facts dt{color:var(--muted)}dl.facts dd{margin:0;font-weight:600;text-align:right}
+dl.long{grid-template-columns:minmax(120px,200px) 1fr}dl.long dd{text-align:left;font-weight:400;overflow-wrap:break-word}
+.detail-side dl.long{grid-template-columns:1fr;gap:2px}.detail-side dl.long dd{margin-bottom:10px}
+details>summary{cursor:pointer;font-weight:600}
+.meter{position:relative;height:14px;background:var(--track);border-radius:7px;overflow:hidden;flex:1 1 300px}
+.meter span{position:absolute;top:0;bottom:0;left:0}
+{% for s in ov.setups %}
+#s{{ s.index }}:checked~.picker label[for=s{{ s.index }}]{border-color:var(--accent);background:var(--sel)}
+#s{{ s.index }}:checked~.picker label[for=s{{ s.index }}] .radio{border-color:var(--accent);background:radial-gradient(circle,var(--accent) 0 4px,transparent 5px)}
+#s{{ s.index }}:focus-visible~.picker label[for=s{{ s.index }}]{outline:2px solid var(--accent);outline-offset:2px}
+#s{{ s.index }}:checked~.panels #p{{ s.index }}{display:block}
+{% endfor %}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<header class="stack">
+<div class="kicker">agenteval run report{% if index_href %} · <a href="{{ index_href }}">all runs</a>{% endif %}</div>
+<h1>{{ run.run_name or r.title }}</h1>
+<div class="chips">
+{% if run.started_at %}<span class="chip">{{ run.started_at | ts }}{% if run.completed_at %} – {{ run.completed_at | ts }}{% endif %}</span>{% endif %}
+<span class="chip">{{ ov.setups | length }} setup{{ '' if ov.setups | length == 1 else 's' }}{% if ov.tasks %} · {{ ov.tasks | length }} task{{ '' if ov.tasks | length == 1 else 's' }}{% endif %} · {{ r.summary.samples }} attempts</span>
+<span class="chip">{{ r.summary.suites | join(', ') }}</span>
+<span class="chip">{{ r.summary.cost_usd | usd }} · {{ r.summary.total_tokens | tokens }} tokens{% if r.economics.overall.wall_time %} · {{ r.economics.overall.wall_time | duration }}{% endif %}</span>
+<span class="chip"><a href="{{ details_href }}">All tables and samples</a></span>
+</div>
+{% if ov.families %}
+<div class="legend">{% for f in ov.families %}<span><span class="sw s{{ f.slot if f.slot <= 4 else 0 }}"></span>{{ f.name }} · {{ f.models | join(', ') }}</span>{% endfor %}</div>
+{% endif %}
+</header>
+
+{% if run.problems %}
+<div class="card pad" role="note" style="background:var(--warnbg);color:var(--warn);font-size:14px">{{ run.problems | length }} problem{{ '' if run.problems | length == 1 else 's' }} reading the logs: <a href="{{ details_href }}">see the full report</a>.</div>
+{% endif %}
+{% if not run.samples and not run.tasks %}
+<div class="card pad"><p style="margin:0">No eval logs found in <code>{{ run.log_dir }}</code>.</p></div>
+{% endif %}
+{% if ov.setups %}
+<section aria-labelledby="h-detail" class="stack">
+<h2 id="h-detail">Setup detail</h2>
+<p class="muted" style="margin:0;font-size:14px">Choose a setup to see how it splits the work, its usage per task and model, and its checks.</p>
+<div>
+{% for s in ov.setups %}<input class="radios" type="radio" name="setup" id="s{{ s.index }}"{% if loop.first %} checked{% endif %}>{% endfor %}
+<div class="picker" role="group" aria-label="Setup to inspect">
+{% for s in ov.setups %}
+<label for="s{{ s.index }}"><span class="radio" aria-hidden="true"></span><span class="stack" style="gap:4px"><strong style="font-size:15px">{{ s.name }}</strong><span class="muted" style="font-size:13px">{% if s.graded %}{{ s.solved }} of {{ s.graded }} solved · {% endif %}{{ s.cost | usd }} per attempt</span></span></label>
+{% endfor %}
+</div>
+<div class="panels" style="margin-top:16px">
+{% for s in ov.setups %}
+<div class="panel" id="p{{ s.index }}">
+<div class="detail">
+<div class="detail-main">
+<div class="card pad stack">
+<div class="stack" style="gap:4px"><strong style="font-size:18px">{{ s.name }}</strong>{% if s.description %}<span style="font-size:14px;color:var(--ink2)">{{ s.description }}</span>{% endif %}</div>
+{% if s.steps %}
+<div class="steps">
+{% for st in s.steps %}<div class="step t{{ st.slot if st.slot <= 4 else 0 }}"><span>{{ st.stage }}</span><strong>{{ st.who }}</strong></div>{% if not loop.last %}<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="muted"><path d="M5 12h14M13 6l6 6-6 6"/></svg>{% endif %}{% endfor %}
+</div>
+{% endif %}
+</div>
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px"><h3 style="font-size:16px">Usage and cost per task</h3><span class="muted" style="font-size:13px">All attempts: <strong style="color:var(--ink)">{{ s.total_cost | usd }}</strong> · <strong style="color:var(--ink)">{{ s.total_tokens | tokens }}</strong> tokens</span></div>
+{% for a in s.attempts %}
+<div class="card scroll">
+<div class="row">
+<div style="flex:3 1 240px;min-width:0" class="stack"><strong style="font-size:14px;gap:0">{{ a.task }}{% if a.epochs > 1 %} · attempt {{ a.epoch }}{% endif %}</strong>{% if a.notes %}<span class="muted small">{{ a.notes | join(' · ') }}</span>{% endif %}</div>
+<span class="badge {{ a.status }}">{{ a.result }}</span>
+<span class="num" style="flex:2 1 260px;text-align:right;font-size:13px"><strong>{{ a.cost | usd }}</strong> · {{ a.tokens | tokens }} tokens · {{ a.wall | duration }} wall · {{ a.working | duration }} working</span>
+</div>
+{% if a.models %}
+<table style="min-width:520px">
+<thead><tr><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Cache read</th><th scope="col">Output</th><th scope="col">Total</th><th scope="col">Cost</th></tr></thead>
+<tbody>
+{% for u in a.models %}<tr><th scope="row" class="f{{ u.slot if u.slot <= 4 else 0 }}">{{ u.model }}{% if u.role %} <span class="muted small">{{ u.role }}</span>{% endif %}</th><td>{{ u.input | tokens }}</td><td>{{ u.cache_read | tokens }}</td><td>{{ u.output | tokens }}</td><td><strong>{{ u.total | tokens }}</strong></td><td><strong>{{ u.cost | usd }}</strong></td></tr>{% endfor %}
+</tbody>
+</table>
+{% endif %}
+</div>
+{% endfor %}
+{% if s.attempts | length > 1 and s.totals %}
+<div class="card scroll" style="background:var(--head)">
+<div style="padding:12px 16px 4px;font-size:14px;font-weight:600">All attempts combined</div>
+<table style="min-width:520px">
+<thead><tr><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Cache read</th><th scope="col">Output</th><th scope="col">Total</th><th scope="col">Cost</th></tr></thead>
+<tbody>
+{% for u in s.totals %}<tr><th scope="row" class="f{{ u.slot if u.slot <= 4 else 0 }}">{{ u.model }}{% if u.role %} <span class="muted small">{{ u.role }}</span>{% endif %}</th><td>{{ u.input | tokens }}</td><td>{{ u.cache_read | tokens }}</td><td>{{ u.output | tokens }}</td><td><strong>{{ u.total | tokens }}</strong></td><td><strong>{{ u.cost | usd }}</strong></td></tr>{% endfor %}
+</tbody>
+</table>
+</div>
+{% endif %}
+</div>
+<aside class="detail-side">
+{% if s.delegation %}<div class="card pad stack"><h3>Delegation</h3><dl class="facts">{% for f in s.delegation %}<dt>{{ f.name }}</dt><dd>{{ f.value }}</dd>{% endfor %}</dl></div>{% endif %}
+{% if s.security %}<div class="card pad stack"><h3>Security</h3><dl class="facts">{% for f in s.security %}<dt>{{ f.name }}</dt><dd>{{ f.value }}</dd>{% endfor %}</dl></div>{% endif %}
+{% if s.monitor %}<div class="card pad stack"><h3>Boundary monitor</h3><span class="muted small">Attempts in which each was seen · {{ s.monitored }} monitored</span><dl class="facts">{% for f in s.monitor %}<dt>{{ f.name }}</dt><dd>{{ f.value }}</dd>{% endfor %}</dl></div>{% endif %}
+<details class="card pad"><summary>Setup details</summary><dl class="facts long" style="margin-top:12px">{% for f in s.details %}<dt>{{ f.name }}</dt><dd>{{ f.value }}</dd>{% endfor %}</dl></details>
+</aside>
+</div>
+</div>
+{% endfor %}
+</div>
+</div>
+{% if ov.shared %}
+<details class="card pad"><summary>Same for every setup</summary><dl class="facts long" style="margin-top:12px">{% for f in ov.shared %}<dt>{{ f.name }}</dt><dd>{{ f.value }}</dd>{% endfor %}</dl></details>
+{% endif %}
+</section>
+
+<section aria-labelledby="h-cmp" class="stack">
+<h2 id="h-cmp">Setups side by side</h2>
+<div class="card">
+<div class="row rowhead"><div class="c-name">Setup</div>{% if ov.setups | selectattr('steps') | list %}<div class="c-who">Who does what</div>{% endif %}{% if ov.tasks %}<div class="c-solved">Solved</div>{% endif %}<div class="c-num">Cost</div><div class="c-num">Tokens</div><div class="c-num">Time</div></div>
+{% for s in ov.setups %}
+<div class="row">
+<div class="c-name stack" style="gap:3px"><strong style="font-size:15px">{{ s.name }}</strong>{% if s.description %}<span class="muted" style="font-size:13px">{{ s.description }}</span>{% endif %}</div>
+{% if ov.setups | selectattr('steps') | list %}<div class="c-who">{% for st in s.steps %}<span class="role t{{ st.slot if st.slot <= 4 else 0 }}">{{ st.stage }}: {{ st.who }}</span>{% endfor %}</div>{% endif %}
+{% if ov.tasks %}<div class="c-solved"><span class="dots">{% for d in s.dots %}<span class="dot {{ d.status }}" tabindex="0" aria-label="{{ d.tip }}"><span class="tt">{{ d.tip }}</span></span>{% endfor %}</span><strong class="num">{{ s.solved }} of {{ s.graded }}</strong></div>{% endif %}
+<div class="c-num num"><strong>{{ s.cost | usd }}</strong>{% if s.cost_vs %}<span class="vs">{{ s.cost_vs }}</span>{% endif %}</div>
+<div class="c-num num"><strong>{{ s.tokens | tokens }}</strong>{% if s.tokens_vs %}<span class="vs">{{ s.tokens_vs }}</span>{% endif %}</div>
+<div class="c-num num"><strong>{{ s.wall | duration }}</strong>{% if s.wall_vs %}<span class="vs">{{ s.wall_vs }}</span>{% endif %}</div>
+</div>
+{% endfor %}
+<div class="row muted small">Per attempt.{% if ov.baseline %} Small figures: relative to {{ (ov.setups | selectattr('config', 'equalto', ov.baseline) | first).name }} on the tasks both ran.{% endif %}{% if ov.tasks %} Hover a dot for the task.{% endif %}</div>
+</div>
+</section>
+{% endif %}
+
+{% if ov.max_cost > 0 or ov.max_tokens > 0 %}
+<section aria-labelledby="h-split" class="stack">
+<h2 id="h-split">Cost and tokens by model</h2>
+<div class="grid2">
+{% for chart in [('Cost per attempt', 'cost', ov.max_cost), ('Tokens per attempt', 'tokens', ov.max_tokens)] %}
+{% if chart[2] > 0 %}
+<div class="card pad stack" style="gap:14px">
+<h3>{{ chart[0] }}</h3>
+{% for s in ov.setups %}
+<div class="stack" style="gap:5px">
+<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span style="font-weight:500">{{ s.name }}</span><strong class="num">{% if chart[1] == 'cost' %}{{ s.cost | usd }}{% else %}{{ s.tokens | tokens }}{% endif %}</strong></div>
+<div class="bar">{% for m in s.shares %}<span class="s{{ m.slot if m.slot <= 4 else 0 }}" style="width:{{ ((m.cost or 0) if chart[1] == 'cost' else m.tokens) / chart[2] * 100 }}%"></span>{% endfor %}</div>
+<div class="split num">{% for m in s.shares %}<span class="f{{ m.slot if m.slot <= 4 else 0 }}">{{ m.family }} {% if chart[1] == 'cost' %}{{ m.cost | usd }}{% else %}{{ m.tokens | tokens }}{% endif %}</span>{% endfor %}</div>
+</div>
+{% endfor %}
+</div>
+{% endif %}
+{% endfor %}
+</div>
+</section>
+{% endif %}
+
+{% if ov.tasks %}
+<section aria-labelledby="h-tasks" class="stack">
+<h2 id="h-tasks">Tasks</h2>
+<div class="card scroll">
+<div class="tasks" style="grid-template-columns:minmax(200px,1.5fr) repeat({{ ov.setups | length }},minmax(130px,1fr))">
+<div class="th">Task</div>{% for s in ov.setups %}<div class="th">{{ s.name }}</div>{% endfor %}
+{% for t in ov.tasks %}
+<div><strong style="font-size:14px;overflow-wrap:anywhere">{{ t.task }}</strong>{% if ov.tasks | map(attribute='suite') | unique | list | length > 1 %}<div class="muted small">{{ t.suite }}</div>{% endif %}</div>
+{% for c in t.cells %}
+<div class="stack" style="gap:4px">{% if c %}<span class="badge {{ c.status }}" style="align-self:flex-start">{{ c.result }}</span><span class="num" style="font-size:13px">{{ c.cost | usd }} · {{ c.tokens | tokens }} · {{ c.wall | duration }}</span>{% if c.notes %}<span class="muted small">{{ c.notes | join(' · ') }}</span>{% endif %}{% else %}<span class="muted small">not run</span>{% endif %}</div>
+{% endfor %}
+{% endfor %}
+</div>
+</div>
+</section>
+{% endif %}
+
+{% if ov.load %}
+<section aria-labelledby="h-host" class="stack">
+<h2 id="h-host">Machine load</h2>
+<div class="card pad stack">
+<span class="muted" style="font-size:13px">{{ ov.load_note }}</span>
+{% for m in ov.load %}
+<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center">
+<span style="width:80px;font-size:14px;font-weight:600">{{ m.label }}</span>
+<div class="meter" aria-hidden="true">{% if m.peak_share is not none %}<span style="width:{{ m.peak_share | meter }};background:var(--dotfail)"></span><span style="width:{{ m.mean_share | meter }};background:var(--ink2)"></span>{% endif %}</div>
+<span class="num" style="font-size:13px;min-width:260px">avg {{ m.mean }} · peak {{ m.peak }}{% if m.capacity %} · of {{ m.capacity }}{% endif %}</span>
+</div>
+{% endfor %}
+</div>
+</section>
+{% endif %}
+
+<footer class="muted small">Generated {{ r.generated_at | ts }}. <a href="{{ details_href }}">All tables and samples</a>.</footer>
+</main>
+</body>
+</html>

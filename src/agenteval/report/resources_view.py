@@ -192,6 +192,8 @@ class ResourcesView(BaseModel):
     """All groups (not ``other``)."""
     peak_mem: int = 0
     """Highest memory of all groups together at one tick."""
+    peak_cpu: float = 0.0
+    """Highest CPU of all groups together at one tick."""
 
 
 class SampleLike(Protocol):
@@ -230,6 +232,7 @@ def resources_view(
         skipped=log.skipped,
         total_cpu_seconds=sum(g.cpu_seconds for g in groups),
         peak_mem=max(sum(r.mem for r in t.groups.values()) for t in ticks),
+        peak_cpu=max(sum(r.cpu for r in t.groups.values()) for t in ticks),
     )
     if present:
         points = _buckets(ticks, present)

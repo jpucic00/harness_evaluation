@@ -56,6 +56,7 @@ from agenteval.harnesses.claude_stream import (
     StreamOutcome,
 )
 from agenteval.report import build_report
+from agenteval.report.build import DETAILS_FILE
 from agenteval.report.economics import count_model_calls, sample_economics
 
 FIXTURES = Path(__file__).parent / "fixtures" / "claude_stream"
@@ -63,6 +64,11 @@ MODEL = "subscription/claude-sonnet-5-5"
 HAIKU = "subscription/claude-haiku-5-5"
 COST = ModelCost(input=2.0, output=10.0, input_cache_read=0.1, input_cache_write=2.5)
 FAKE_TOKEN = "sk-ant-oat01-FAKE-0123456789abcdef"
+
+
+def details_html(page: Path) -> str:
+    """The full report written next to the overview ``index.html``."""
+    return page.with_name(DETAILS_FILE).read_text()
 
 
 def lines(name: str) -> list[str]:
@@ -653,7 +659,7 @@ def test_eval_log_and_report(tmp_path: Path, priced: None) -> None:
     assert econ.cost_source == "reference" and econ.cost_usd is not None
 
     out = tmp_path / "reports" / "run1"
-    html = build_report(log_dir, out).read_text()
+    html = details_html(build_report(log_dir, out))
     data = json.loads((out / "data.json").read_text())
     (config,) = data["run"]["configs"]
     assert config["reference_priced"] == [MODEL]

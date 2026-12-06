@@ -20,6 +20,12 @@ from agenteval.config import (
     SuiteSelection,
 )
 from agenteval.report import build_index, build_report
+from agenteval.report.build import DETAILS_FILE
+
+
+def details_html(page: Path) -> str:
+    """The full report written next to the overview ``index.html``."""
+    return page.with_name(DETAILS_FILE).read_text()
 
 
 @scorer(metrics=[], name="tests_pass")
@@ -54,7 +60,7 @@ def test_mockllm_eval_report(tmp_path: Path) -> None:
     assert logs[0].status == "success"
 
     out = tmp_path / "reports" / "run1"
-    html = build_report(log_dir, out).read_text()
+    html = details_html(build_report(log_dir, out))
     data = json.loads((out / "data.json").read_text())
 
     assert data["summary"]["run_name"] == "mock-run"

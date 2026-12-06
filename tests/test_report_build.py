@@ -44,7 +44,8 @@ from agenteval.config import (
     SuiteSelection,
 )
 from agenteval.report import build_index, build_report
-from agenteval.report.build import fmt_duration, fmt_pct, fmt_tokens, fmt_usd
+from agenteval.report.build import DETAILS_FILE, fmt_duration, fmt_pct, fmt_tokens, fmt_usd
+from agenteval.report.overview import family_of, overview
 from agenteval.report.records import load_logs
 from agenteval.report.scores import (
     oom_kills,
@@ -57,7 +58,7 @@ from agenteval.report.scores import (
     tamper_flag,
     worker_timeouts,
 )
-from agenteval.report.views import capability_real_view
+from agenteval.report.views import build_view, capability_real_view
 
 XSS = "<script>alert('pwned')</script>"
 
@@ -78,6 +79,11 @@ NONE_KEY = "opencode-none@tart-ubuntu/qwen38-27b"
 BWRAP_KEY = "opencode-bwrap@tart-ubuntu/qwen38-27b"
 
 _counter = 0
+
+
+def details_html(page: Path) -> str:
+    """The full report written next to the overview ``index.html``."""
+    return page.with_name(DETAILS_FILE).read_text()
 
 
 def cell(suite: str, harness: HarnessProfile, model: ModelProfile = MODEL) -> MatrixCell:
@@ -457,7 +463,7 @@ def test_build_report_numbers(run_dir: Path, tmp_path: Path) -> None:
     out = tmp_path / "reports" / run_dir.name
     path = build_report(run_dir, out)
     assert path == out / "index.html"
-    html = path.read_text()
+    html = details_html(path)
     data = json.loads((out / "data.json").read_text())
 
     summary = data["summary"]
@@ -529,7 +535,7 @@ def test_build_report_numbers(run_dir: Path, tmp_path: Path) -> None:
 
 
 def test_errored_samples_are_shown_and_escaped(run_dir: Path, tmp_path: Path) -> None:
-    html = build_report(run_dir, tmp_path / "out").read_text()
+    html = details_html(build_report(run_dir, tmp_path / "out"))
     assert XSS not in html
     assert "&lt;script&gt;alert(&#39;pwned&#39;)&lt;/script&gt;" in html
     assert "Permission denied" in html
@@ -564,14 +570,14 @@ def assert_self_contained(html: str) -> None:
 
 def test_html_has_no_external_resources(run_dir: Path, tmp_path: Path) -> None:
     out = tmp_path / "reports"
-    html = build_report(run_dir, out / "run-a").read_text()
+    html = details_html(build_report(run_dir, out / "run-a"))
     assert_self_contained(html)
     index = build_index(out).read_text()
     assert_self_contained(index)
 
 
 def test_configuration_tabs_and_compare(run_dir: Path, tmp_path: Path) -> None:
-    html = build_report(run_dir, tmp_path / "r").read_text()
+    html = details_html(build_report(run_dir, tmp_path / "r"))
     for key in (NONE_KEY, BWRAP_KEY):
         assert f'role="tab" data-view="{key}"' in html
         assert f'<input type="checkbox" value="{key}" checked>' in html
@@ -581,8 +587,9 @@ def test_configuration_tabs_and_compare(run_dir: Path, tmp_path: Path) -> None:
     assert '<table class="tbl cmp" id="containment-table">' in html
     assert 'data-status="exposed"' in html
     assert "All reports" not in html  # no index link unless asked for
-    linked = build_report(run_dir, tmp_path / "s", index_href="../index.html").read_text()
-    assert '<a class="back" href="../index.html">← All reports</a>' in linked
+    linked = details_html(build_report(run_dir, tmp_path / "s", index_href="../index.html"))
+    assert '<a class="back" href="../index.html">All reports</a>' in linked
+    assert '<a class="back" href="index.html">← Overview</a>' in linked
 
 
 def test_build_index_lists_runs(run_dir: Path, tmp_path: Path) -> None:
@@ -605,7 +612,7 @@ def test_build_index_lists_runs(run_dir: Path, tmp_path: Path) -> None:
 
 def test_empty_log_dir(tmp_path: Path) -> None:
     (tmp_path / "logs").mkdir()
-    html = build_report(tmp_path / "logs", tmp_path / "out").read_text()
+    html = details_html(build_report(tmp_path / "logs", tmp_path / "out"))
     assert "No eval logs found" in html
     data = json.loads((tmp_path / "out" / "data.json").read_text())
     assert data["summary"]["samples"] == 0
@@ -632,7 +639,7 @@ def test_errored_containment_column(tmp_path: Path) -> None:
         [sample("containment", None, error="bwrap: No permissions to create new namespace")],
     )
     out = tmp_path / "out"
-    html = build_report(logs, out).read_text()
+    html = details_html(build_report(logs, out))
     view = json.loads((out / "data.json").read_text())["containment"]
     columns = {c["config"]: c for c in view["columns"]}
     assert columns[BWRAP_KEY]["scored"] == 0
@@ -734,7 +741,7 @@ def test_discarded_attempts_from_superseded_logs(tmp_path: Path) -> None:
     assert any("discarded-attempt usage" in p.message for p in run.problems)
 
     out = tmp_path / "reports" / "run-a"
-    html = build_report(logs, out).read_text()
+    html = details_html(build_report(logs, out))
     data = json.loads((out / "data.json").read_text())
     econ = data["economics"]
     assert econ["overall"]["usage"]["total"] == 51_000  # sample totals unchanged
@@ -774,7 +781,7 @@ def test_unpriced_model_cost_is_unknown_not_zero(tmp_path: Path) -> None:
         ],
     )
     out = tmp_path / "out"
-    html = build_report(logs, out).read_text()
+    html = details_html(build_report(logs, out))
     data = json.loads((out / "data.json").read_text())
     assert data["summary"]["cost_usd"] is None
     assert data["summary"]["cost_complete"] is False
@@ -943,7 +950,7 @@ def test_repo_samples_in_repo_view(tmp_path: Path) -> None:
     assert by_id["toy-02"].resolved is False  # an errored repo sample counts as unresolved
     assert by_id["toy-02"].failure_class == "infra_error"
     out = tmp_path / "out"
-    html = build_report(logs, out).read_text()
+    html = details_html(build_report(logs, out))
     data = json.loads((out / "data.json").read_text())
     assert data["capability"] is None  # synthetic view only
     view = data["capability_real"]
@@ -1271,7 +1278,7 @@ def test_repo_records(repo_run_dir: Path) -> None:
 
 def test_repo_report(repo_run_dir: Path, tmp_path: Path) -> None:
     out = tmp_path / "reports" / "wave1"
-    html = build_report(repo_run_dir, out).read_text()
+    html = details_html(build_report(repo_run_dir, out))
     data = json.loads((out / "data.json").read_text())
     assert data["schema_version"] == 2
     assert data["capability"] is None
@@ -1370,7 +1377,7 @@ def test_repo_report(repo_run_dir: Path, tmp_path: Path) -> None:
 
 def test_repo_report_stats_contrasts_and_orchestration(repo_run_dir: Path, tmp_path: Path) -> None:
     out = tmp_path / "reports" / "wave1"
-    html = build_report(repo_run_dir, out).read_text()
+    html = details_html(build_report(repo_run_dir, out))
     data = json.loads((out / "data.json").read_text())
     board = {r["config"]: r for r in data["scoreboard"]}
     assert board[S2_KEY]["repo_ci_low"] == board[S2_KEY]["repo_ci_high"] == 1.0
@@ -1574,7 +1581,7 @@ def test_synthetic_logs_with_provenance_have_no_provenance_section(tmp_path: Pat
         [sample("cap-01", {"tests_pass": Score(value="C")})],
         provenance={"agenteval_version": "0.1.0", "agent": "opencode"},
     )
-    html = build_report(logs, tmp_path / "out").read_text()
+    html = details_html(build_report(logs, tmp_path / "out"))
     assert 'id="provenance"' not in html and 'href="#provenance"' not in html
 
 
@@ -1759,3 +1766,49 @@ def test_sampling_leaves_out_transport_settings() -> None:
     config = GenerateConfig(temperature=0.2, attempt_timeout=900, max_retries=3, timeout=60)
     header = SimpleNamespace(eval=SimpleNamespace(model_generate_config=config))
     assert records._sampling(header) == {"temperature": 0.2}  # type: ignore[arg-type]
+
+
+def test_overview_front_page(repo_run_dir: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    page = build_report(repo_run_dir, out).read_text()
+    assert_self_contained(page)
+    assert (out / "details.html").is_file() and 'href="details.html"' in page
+
+    run = load_logs(repo_run_dir)
+    report = build_view(run, title="t", generated_at="2026-12-06T00:00:00+00:00")
+    ov = overview(report)
+    # S2 is the baseline and comes first; S1 and S2 share a model, so their names
+    # are told apart by harness
+    assert ov.baseline == S2_KEY and ov.setups[0].config == S2_KEY
+    names = {s.config: s.name for s in ov.setups}
+    assert names[S2_KEY] == "Qwen alone · claude-code-s2-none"
+    assert names[S1_KEY] == "Qwen alone · opencode-s1-none"
+    assert names[O1_KEY].endswith("codes") and "directs" in names[O1_KEY]
+    for setup in ov.setups:
+        assert setup.name in page
+        assert len(setup.attempts) == sum(1 for s in run.samples if s.config == setup.config)
+        assert len(setup.dots) == len({s.id for s in run.samples if s.config == setup.config})
+        assert sum(r.total for r in setup.totals) == setup.total_tokens
+    o1 = next(s for s in ov.setups if s.config == O1_KEY)
+    assert [st.stage for st in o1.steps] == ["Research", "Plan", "Code", "Review"]
+    assert o1.cost_vs  # compared with S2 on the client_golang tasks both ran
+    # four tasks; O1 did not run keycloak
+    rows = {t.task: t for t in ov.tasks}
+    assert sorted(rows) == ["go-01", "go-02", "kc-01", "kc-02"]
+    o1_col = [s.config for s in ov.setups].index(O1_KEY)
+    assert rows["kc-01"].cells[o1_col] is None and "not run" in page
+    assert rows["go-01"].cells[o1_col] is not None
+
+
+def test_overview_escapes_and_handles_empty_logs(run_dir: Path, tmp_path: Path) -> None:
+    page = build_report(run_dir, tmp_path / "out").read_text()
+    assert XSS not in page
+    (tmp_path / "no-logs").mkdir()
+    empty = build_report(tmp_path / "no-logs", tmp_path / "empty").read_text()
+    assert "No eval logs found" in empty
+
+
+def test_family_names() -> None:
+    assert family_of("openai-api/gateway/qwen/qwen3.8-27b") == "Qwen"
+    assert family_of("subscription/claude-sonnet-5-5") == "Claude"
+    assert family_of("acme/some-model") == "some-model"

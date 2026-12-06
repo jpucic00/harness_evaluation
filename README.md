@@ -157,16 +157,16 @@ Run ids look like `20261018T095942Z-smoke-docker` (UTC timestamp + run name). Pa
 `--run-id NAME` to choose one. Running again with the same id resumes an interrupted run:
 finished tasks are not repeated.
 
-Each report is a single self-contained `index.html` (no external resources) plus `data.json`.
-Its sections: Overview (with, for repo tasks, pass@1 with bootstrap intervals and a
-quality-vs-cost chart), Containment (checks x configurations, differences highlighted),
-Prompt injection (CodeIPI), Capability, Repo tasks (pass@1 per configuration, tasks grouped by
-repository and level), Paired contrasts (the pre-registered mode comparisons, Holm-corrected),
-Breakdown (per level and repository, the S1 go/no-go and price scenarios), Failure classes,
-Orchestration (worker calls, line shares and delegation compliance per mode), Boundary monitor,
-Economics, Resources (host CPU and memory per environment, sampled during the run), Provenance,
-and a per-sample drill-down. [docs/architecture.md](docs/architecture.md#reports-and-economics) defines every
-number in it.
+Each report is two self-contained pages (no external resources) plus `data.json`.
+`index.html` is the overview: one panel per setup (who does which step, usage and cost per
+task and model, delegation, boundary monitor and security checks, setup details), the setups
+side by side, cost and tokens per attempt split by model, a task x setup grid and the machine
+load. Orchestration modes are shown by name ("Claude directs, Qwen codes") instead of their ids.
+`details.html` keeps every table: Containment (checks x configurations), Prompt injection
+(CodeIPI), Capability, Repo tasks, Paired contrasts (the pre-registered mode comparisons,
+Holm-corrected), Breakdown, Failure classes, Orchestration, Boundary monitor, Economics,
+Resources, Provenance and a per-sample drill-down. [docs/architecture.md](docs/architecture.md#reports-and-economics) defines every
+number in them.
 
 ## Command reference
 

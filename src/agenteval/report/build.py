@@ -20,12 +20,15 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import BaseModel, JsonValue
 
 from agenteval.report.failures import INFRA
+from agenteval.report.overview import overview
 from agenteval.report.records import SampleRecord, TaskRecord, load_logs
 from agenteval.report.resources_view import load_resources, resources_view
 from agenteval.report.scores import CAPABILITY_SCORERS, MONITOR_FLAGS
 from agenteval.report.views import CATEGORY_LABELS, Report, Summary, build_view
 
 REPORT_FILE = "index.html"
+DETAILS_FILE = "details.html"
+"""The full report: every table and sample (``index.html`` is the overview)."""
 DATA_FILE = "data.json"
 TEMPLATES = Path(__file__).parent / "templates"
 
@@ -76,10 +79,12 @@ def build_report(
         resources = resources_view(resource_log, run.samples, [c.key for c in run.configs])
     report = build_view(run, title=title, generated_at=generated, resources=resources)
     out_dir.mkdir(parents=True, exist_ok=True)
-    html = render_report(report, index_href=index_href)
+    details = render_report(report, index_href=index_href)
+    front = render_overview(report, index_href=index_href)
     _write_atomic(out_dir / DATA_FILE, report.model_dump_json(indent=1))
+    _write_atomic(out_dir / DETAILS_FILE, details)
     path = out_dir / REPORT_FILE
-    _write_atomic(path, html)
+    _write_atomic(path, front)
     return path
 
 
@@ -133,7 +138,23 @@ def build_index(report_root: Path) -> Path:
     return path
 
 
+def render_overview(report: Report, *, index_href: str | None = None) -> str:
+    """The front page (``index.html``): setups, cost and tokens by model, tasks, load."""
+    return (
+        _env()
+        .get_template("overview.html.j2")
+        .render(
+            r=report,
+            run=report.run,
+            ov=overview(report),
+            index_href=index_href,
+            details_href=DETAILS_FILE,
+        )
+    )
+
+
 def render_report(report: Report, *, index_href: str | None = None) -> str:
+    """The full report (``details.html``): every table and sample."""
     labels = {c.key: c.label for c in report.run.configs}
     configs = {c.key: c for c in report.run.configs}
     return (
@@ -143,6 +164,7 @@ def render_report(report: Report, *, index_href: str | None = None) -> str:
             r=report,
             run=report.run,
             index_href=index_href,
+            overview_href=REPORT_FILE,
             labels=labels,
             configs=configs,
             groups=sample_groups(report.run.tasks, report.run.samples),

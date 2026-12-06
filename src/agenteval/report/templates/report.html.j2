@@ -397,7 +397,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
 <header class="top">
   <div class="wrap">
     <div>
-      {% if index_href %}<a class="back" href="{{ index_href }}">← All reports</a>{% endif %}
+      <a class="back" href="{{ overview_href }}">← Overview</a>{% if index_href %} <a class="back" href="{{ index_href }}">All reports</a>{% endif %}
       <h1>{{ r.title }}</h1>
       <div class="sub">
         {% if run.run_name %}Run <strong>{{ run.run_name }}</strong> · {% endif %}
