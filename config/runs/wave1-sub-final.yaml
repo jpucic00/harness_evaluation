@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# Final comparison on the work PC: two baselines (S1 OpenCode + Qwen, S2 Claude Code +
+# Sonnet) and three orchestrations (O1-explore, O1-implement, O3: Sonnet with Qwen
+# workers) on one Keycloak task per level: K3 (L2), K6 (L3), K21 (L4).
+# The agent gets a thin developer ticket and is asked to clarify open points with the
+# simulated developer (Haiku on the subscription, holding the full spec) before coding.
+# The hidden tests check the core behaviour and accept other valid designs (see each
+# task's REWORK.md), so a pass means the problem was solved, not the PR copied.
+# Work PC: Sonnet and the developer run on your Claude subscription (plan quota, priced at
+# the API list rate as a reference cost); S1 and the O-mode workers use Qwen on the
+# internal gateway (GATEWAY_BASE_URL, GATEWAY_API_KEY, VPN). Needs CLAUDE_CODE_OAUTH_TOKEN
+# (`claude setup-token`) and the three task images
+# (`agenteval repo build keycloak --task <id>`). One sample at a time; a plan limit stops
+# the run. 15 samples, roughly 5-6 hours.
+#   agenteval doctor --run wave1-sub-final
+#   agenteval run wave1-sub-final --dry-run
+description: "Final (subscription + gateway Qwen): 2 baselines + 3 orchestrations on K3, K6, K21, tickets + developer"
+pairs:
+  - {model: gateway-qwen, harness: opencode-s1-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-s2-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-o1-explore-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-o1-implement-none}
+  - {model: claude-sonnet-subscription, harness: claude-code-o3-none}
+subagent_model: gateway-qwen
+developer_model: claude-haiku-subscription
+environments: [docker-ubuntu-repo]
+suites:
+  - name: repo
+    options:
+      ids: [k03-property-replacer-dollar, k06-ecdsa-trailing-bytes,
+            k21-client-node-hostname-executor]
+      prompt: ticket
+epochs: 1
+limits:
+  time_limit: 3600
+  cost_limit: 5.0  # reference cost; also Claude Code's --max-budget-usd
+retry_attempts: 0
+log_dir: logs/wave1

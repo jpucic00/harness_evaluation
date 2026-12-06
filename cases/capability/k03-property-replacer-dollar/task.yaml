@@ -4,9 +4,11 @@
 # place it would describe the fix to the agent. The hidden test is a new class: the PR's test
 # method plus authored ones (trailing '$' incl. an unclosed placeholder and multibyte
 # text, '$' before '}' incl. nested defaults and a '{...}' group in a default, the
-# InputStream variant, and a seeded random round trip of text without "${"). The pinned
-# behaviour of "$${name}" (upstream #55355) is checked inside methods that also fail at
-# the base. All four methods fail at the base, so all are fail-to-pass. The visible
+# InputStream variant, and a seeded random round trip of text without "${"). The tests
+# assert behaviour only, through the two public replaceProperties methods; for "$$"
+# before a placeholder (upstream #55355) they accept today's output or the placeholder
+# resolved, so alternatives/ (correct fixes that differ from the PR) pass; see REWORK.md.
+# All four methods fail at the base, so all are fail-to-pass. The visible
 # StringPropertyReplacerTest stays pass-to-pass; the P2P command leaves out the hidden
 # class and RetryTest's @Disabled method (method level; a skipped id cannot pass
 # admission). common's reactor with -am is 2 projects (parent + common).
@@ -16,6 +18,17 @@ level: L2
 tier: core
 type: bugfix
 summary: A '$' that does not start a placeholder corrupts StringPropertyReplacer output
+ticket: |
+  Texts that go through `StringPropertyReplacer` (common module) get corrupted when they
+  contain a `$` that does not start a `${...}` placeholder. Admins put currency signs in
+  workflow notification texts, theme properties and realm imports, so this shows up in
+  real emails. Examples: `Total: ${amount} $` comes out with a garbage character after
+  the final `$`, and a default value ending in `$`, like `${price:5$}`, is never
+  resolved, so the raw placeholder ends up in the output. The `InputStream` variant even
+  corrupts text without any placeholder if it ends in `$`.
+
+  A `$` that is not part of a placeholder should just be an ordinary character. Please
+  fix both `replaceProperties` variants and add a unit test.
 prompt:
   problem: |
     `StringPropertyReplacer` in the `common` module replaces `${name}` and
@@ -42,10 +55,12 @@ prompt:
       placeholder, or a `{...}` group inside a default value, exactly as it would if the
       `$` were any other character. For example, with `price` and `undefined` not
       defined, `${price:5$}` gives `5$` and `${undefined:$}` gives `$`.
-    - Do not change how a `$` directly before a placeholder (`$${name}`) is handled. With
-      `a` resolving to `A` and `b` to `B`, the `String` variant turns `$${b}` into `$B`
-      and `${a}$${b}` into `A$${b}` today, and the `InputStream` variant leaves `$${b}`
-      unchanged. These results must stay the same.
+    - A `$` directly before a placeholder (`$${name}`, e.g. a currency sign) keeps
+      working. With `b` resolving to `B`, the `String` variant turns `$${b}` into `$B`
+      today and must keep doing so; `$$` must not become an escape. With `a` resolving
+      to `A`, `${a}$${b}` gives `A$${b}` today and the `InputStream` variant leaves
+      `$${b}` unchanged. Keeping those outputs is preferred (a separate change will
+      define `$$`); resolving the placeholder there (`A$B`, `$B`) is acceptable too.
     - Everything else (placeholders, default values, composite keys, nested placeholders,
       `${/}` and `${:}`) behaves as before, and the public API of `StringPropertyReplacer`
       stays unchanged.
@@ -86,7 +101,6 @@ grade:
   wrong_patches:
     - wrong/trailing-only.patch
     - wrong/drop-trailing-dollar.patch
-    - wrong/lookahead-all.patch
     - wrong/closing-brace-depth-zero.patch
   leak_identifiers:
     - StringPropertyReplacerDollarTest

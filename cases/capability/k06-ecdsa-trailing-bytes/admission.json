@@ -1,12 +1,12 @@
 {
   "verdict": "admitted",
-  "context_hash": "253fa690b39b",
+  "context_hash": "5e9712299480",
   "tree": "4f618db8f8b3b8e2c97ddb0119e09da097e2d2dd",
   "toolchains": {
     "java": "21",
     "maven": "3.9.16"
   },
-  "image_id": "sha256:e180fba351b0ba0a1f339d77e7e2dfcb3a7f66303ed9da54732408420f730394",
+  "image_id": "sha256:e25174dbc6833df539a8d33990ba8be1dd7b05c3d4eaa17deb9cc81ecc2601b1",
   "f2p": [
     "org.keycloak.crypto.ServerClientECDSASignatureLengthTest::clientKeyVerifierRejectsAppendedBytes",
     "org.keycloak.crypto.ServerClientECDSASignatureLengthTest::clientKeyVerifierRejectsShortSignatures",
@@ -3662,15 +3662,16 @@
     "org.keycloak.vault.VaultTranscriberTest::testTranscriberWithNullProvider": 6
   },
   "runtimes": {
-    "base": 87.019,
-    "null": 85.819,
-    "reference#1": 88.036,
-    "reference#2": 88.817,
-    "reference#3": 89.797,
-    "wrong:conversion-throws": 86.949,
-    "wrong:core-context-only": 107.333,
-    "wrong:longer-only": 84.727
+    "base": 78.884,
+    "null": 88.507,
+    "reference#1": 84.414,
+    "reference#2": 90.415,
+    "reference#3": 88.635,
+    "wrong:core-context-only": 89.138,
+    "wrong:default-provider-only": 84.458,
+    "wrong:longer-only": 84.932,
+    "wrong:unchecked-throw": 84.007
   },
-  "date": "2026-12-01",
+  "date": "2026-12-06",
   "agenteval_version": "0.1.0"
 }

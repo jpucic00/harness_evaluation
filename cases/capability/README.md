@@ -171,7 +171,8 @@ JVM runs before a later module compiles its tests.
 `ticket` is an optional, short developer-style version of the prompt: what is wrong or
 wanted, in a few sentences, the way a developer files it, without the full list of
 requirements. The run option `prompt: ticket` gives the agent the ticket (plus the usual
-suffix and a line saying it can ask questions) instead of the full prompt. A simulated
+suffix and a paragraph asking it to clarify open points with the developer before it
+changes code) instead of the full prompt. A simulated
 developer (the run's `developer_model`) holds the full prompt on the host and answers
 the agent's `ask_developer` questions one at a time: everything the full prompt says on
 the topic asked (exact limits and edge cases included), but never the whole

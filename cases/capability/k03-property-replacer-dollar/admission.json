@@ -1,12 +1,12 @@
 {
   "verdict": "admitted",
-  "context_hash": "c46a4a7b1137",
+  "context_hash": "bce68f838ee5",
   "tree": "7078b1da230f24649dfa4d40b6533c107df2e5f6",
   "toolchains": {
     "java": "21",
     "maven": "3.9.16"
   },
-  "image_id": "sha256:2df29e7dd3b99367a703a8e9d044e99d1cdea7ff12fcced2f9d24728ad6ab8aa",
+  "image_id": "sha256:b13a63b5431f73599523f511cae669338e80bc4fbdce22eaf1778a32ad4d639b",
   "f2p": [
     "org.keycloak.common.util.StringPropertyReplacerDollarTest::testDollarBeforeClosingBraceClosesPlaceholder",
     "org.keycloak.common.util.StringPropertyReplacerDollarTest::testDollarSignNotStartingPlaceholder",
@@ -341,16 +341,15 @@
     "org.keycloak.common.util.URLEncodingTest::testUrlEncoding": 1
   },
   "runtimes": {
-    "base": 13.995,
-    "null": 14.567,
-    "reference#1": 15.388,
-    "reference#2": 15.261,
-    "reference#3": 15.306,
-    "wrong:closing-brace-depth-zero": 15.321,
-    "wrong:drop-trailing-dollar": 15.178,
-    "wrong:lookahead-all": 15.395,
-    "wrong:trailing-only": 15.319
+    "base": 13.779,
+    "null": 14.653,
+    "reference#1": 16.062,
+    "reference#2": 15.974,
+    "reference#3": 15.327,
+    "wrong:closing-brace-depth-zero": 15.143,
+    "wrong:drop-trailing-dollar": 15.146,
+    "wrong:trailing-only": 15.036
   },
-  "date": "2026-12-01",
+  "date": "2026-12-06",
   "agenteval_version": "0.1.0"
 }

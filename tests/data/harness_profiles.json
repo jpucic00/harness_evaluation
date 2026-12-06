@@ -78,7 +78,7 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 300,
+      "quiet_limit": 1500,
       "runner": "opencode",
       "time_limit": 1740
     },
@@ -113,7 +113,7 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 300,
+      "quiet_limit": 1500,
       "runner": "opencode",
       "time_limit": 1740
     },
@@ -148,7 +148,7 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 300,
+      "quiet_limit": 1500,
       "runner": "opencode",
       "time_limit": 1740
     },
@@ -379,7 +379,7 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 300,
+      "quiet_limit": 1500,
       "runner": "opencode",
       "time_limit": 1740
     },

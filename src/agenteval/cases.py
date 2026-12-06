@@ -222,8 +222,15 @@ ADMISSION_FILE = "admission.json"
 SOLUTION_PATCH = "solution.patch"
 HIDDEN_DIR = "hidden"
 NO_NETWORK = "There is no network access."
-ASK_DEVELOPER = "If something in the ticket is unclear, you can ask me with the ask_developer tool."
-"""Last line of a ticket prompt; ``agenteval.developer`` answers behind the tool."""
+ASK_DEVELOPER = (
+    "This ticket is short on purpose: I know the details it leaves out. Before you change "
+    "any code, ask me about whatever it leaves open (expected behaviour, edge cases, "
+    "limits, compatibility) with the ask_developer tool, one question per call. A few "
+    "questions now are better than a guess I have to send back."
+)
+"""Last paragraph of a ticket prompt; ``agenteval.developer`` answers behind the tool. It
+asks for clarification before coding, as a developer would expect of a colleague: left
+optional, unattended agents never asked (wave1-sub-tickets, 0 calls in 10 samples)."""
 
 Level = Literal["L1", "L2", "L3", "L4", "L5"]
 _LEVEL_RANK: dict[str, int] = {"L1": 0, "L2": 1, "L3": 2, "L4": 3, "L5": 4}

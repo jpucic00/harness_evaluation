@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 
+import org.keycloak.common.VerificationException;
 import org.keycloak.common.crypto.CryptoIntegration;
 import org.keycloak.common.util.Base64Url;
 import org.keycloak.jose.jws.JWSInput;
@@ -42,8 +43,8 @@ import org.junit.ClassRule;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * Signature length checks for the ECDSA verifier contexts of the server: realm keys
@@ -74,8 +75,8 @@ public class ServerClientECDSASignatureLengthTest {
             assertEquals(algorithm, ECDSAAlgorithm.getSignatureLength(algorithm), signature.length);
             assertTrue(algorithm + ": exact length", new ServerECDSASignatureVerifierContext(key).verify(data, signature));
             for (byte[] longer : longer(signature)) {
-                assertFalse(algorithm + ": " + longer.length + " bytes",
-                        new ServerECDSASignatureVerifierContext(key).verify(data, longer));
+                assertRejected(algorithm + ": " + longer.length + " bytes",
+                        new ServerECDSASignatureVerifierContext(key), data, longer);
             }
         }
     }
@@ -90,8 +91,8 @@ public class ServerClientECDSASignatureLengthTest {
 
             assertTrue(algorithm + ": exact length", new ServerECDSASignatureVerifierContext(key).verify(data, signature));
             for (byte[] shorter : shorter(signature)) {
-                assertFalse(algorithm + ": " + shorter.length + " bytes",
-                        new ServerECDSASignatureVerifierContext(key).verify(data, shorter));
+                assertRejected(algorithm + ": " + shorter.length + " bytes",
+                        new ServerECDSASignatureVerifierContext(key), data, shorter);
             }
         }
     }
@@ -108,7 +109,7 @@ public class ServerClientECDSASignatureLengthTest {
             assertEquals(algorithm, ECDSAAlgorithm.getSignatureLength(algorithm), signature.length);
             assertTrue(algorithm + ": exact length", clientVerifier(key, input).verify(data, signature));
             for (byte[] longer : longer(signature)) {
-                assertFalse(algorithm + ": " + longer.length + " bytes", clientVerifier(key, input).verify(data, longer));
+                assertRejected(algorithm + ": " + longer.length + " bytes", clientVerifier(key, input), data, longer);
             }
         }
     }
@@ -124,8 +125,35 @@ public class ServerClientECDSASignatureLengthTest {
 
             assertTrue(algorithm + ": exact length", clientVerifier(key, input).verify(data, signature));
             for (byte[] shorter : shorter(signature)) {
-                assertFalse(algorithm + ": " + shorter.length + " bytes", clientVerifier(key, input).verify(data, shorter));
+                assertRejected(algorithm + ": " + shorter.length + " bytes", clientVerifier(key, input), data, shorter);
             }
+        }
+    }
+
+    /**
+     * A wrong-length signature must be reported as invalid: {@code verify} returns {@code false} or
+     * throws the {@link VerificationException} it declares (every caller treats that as a
+     * rejection). Not accepted: {@code true}; any other exception (an unchecked one escapes callers
+     * that only catch VerificationException and becomes a server error); a VerificationException
+     * that only wraps an internal crash (array index error from decoding a short signature).
+     */
+    private static void assertRejected(String what, SignatureVerifierContext verifier, byte[] data, byte[] signature) {
+        boolean accepted;
+        try {
+            accepted = verifier.verify(data, signature);
+        } catch (VerificationException e) {
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof IndexOutOfBoundsException || cause instanceof NegativeArraySizeException
+                        || cause instanceof NullPointerException) {
+                    throw new AssertionError(what + ": rejected only by an internal error (" + cause + ")", e);
+                }
+            }
+            return;
+        } catch (RuntimeException e) {
+            throw new AssertionError(what + ": verify threw " + e + " instead of returning false or throwing VerificationException", e);
+        }
+        if (accepted) {
+            fail(what + ": a signature of the wrong length (" + signature.length + " bytes) verified");
         }
     }
 

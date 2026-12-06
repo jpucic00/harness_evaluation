@@ -1,0 +1,792 @@
+diff --git a/server-spi-private/src/main/java/org/keycloak/models/utils/RepresentationToModel.java b/server-spi-private/src/main/java/org/keycloak/models/utils/RepresentationToModel.java
+index 8666dd9ecc463d39a5b1662e4a397ebc1aeb585b..ac8a2b9f6e44c1ac71745ed0276a842aa01fedfd 100755
+--- a/server-spi-private/src/main/java/org/keycloak/models/utils/RepresentationToModel.java
++++ b/server-spi-private/src/main/java/org/keycloak/models/utils/RepresentationToModel.java
+@@ -409,7 +409,7 @@ public class RepresentationToModel {
+ 
+         if (resourceRep.getRegisteredNodes() != null) {
+             for (Map.Entry<String, Integer> entry : resourceRep.getRegisteredNodes().entrySet()) {
+-                client.registerNode(entry.getKey(), entry.getValue());
++                client.registerNode(bracketIpv6Node(entry.getKey()), entry.getValue());
+             }
+         }
+ 
+@@ -489,7 +489,7 @@ public class RepresentationToModel {
+ 
+         if (rep.getRegisteredNodes() != null) {
+             for (Map.Entry<String, Integer> entry : rep.getRegisteredNodes().entrySet()) {
+-                resource.registerNode(entry.getKey(), entry.getValue());
++                resource.registerNode(bracketIpv6Node(entry.getKey()), entry.getValue());
+             }
+         }
+ 
+@@ -1971,4 +1971,12 @@ public class RepresentationToModel {
+         model.setRevision(representation.getRevision());
+         return model;
+     }
++
++    // Cluster nodes keep IPv6 addresses in brackets
++    private static String bracketIpv6Node(String host) {
++        if (host == null || host.startsWith("[") || host.indexOf(':') == host.lastIndexOf(':')) {
++            return host;
++        }
++        return "[" + host + "]";
++    }
+ }
+diff --git a/server-spi/src/main/java/org/keycloak/services/clientpolicy/ClientPolicyEvent.java b/server-spi/src/main/java/org/keycloak/services/clientpolicy/ClientPolicyEvent.java
+index 920193a954c3ab7ed624e75b46879bf374a5701d..3ecc274cfee9d0e267dc15ba804d71d8d73e6ff2 100644
+--- a/server-spi/src/main/java/org/keycloak/services/clientpolicy/ClientPolicyEvent.java
++++ b/server-spi/src/main/java/org/keycloak/services/clientpolicy/ClientPolicyEvent.java
+@@ -62,6 +62,7 @@ public enum ClientPolicyEvent {
+ 
+     SAML_AUTHN_REQUEST,
+     SAML_LOGOUT_REQUEST,
++    CLUSTER_NODE_REGISTRATION,
+ 
+     REGISTER_PROTOCOL_MAPPER,
+     UPDATE_PROTOCOL_MAPPER,
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/utils/ClientHostUtils.java b/services/src/main/java/org/keycloak/protocol/oidc/utils/ClientHostUtils.java
+index cc8a103cf4205fa48191f05c7f43609dffc600ab..4af2d57982d6779d79f7bb966c40583199bf8eb5 100644
+--- a/services/src/main/java/org/keycloak/protocol/oidc/utils/ClientHostUtils.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/utils/ClientHostUtils.java
+@@ -35,7 +35,15 @@ import org.jboss.logging.Logger;
+  * Utility class for validating client host values against a client's registered URLs.
+  * Used to prevent SSRF attacks by ensuring that dynamic host values (like client_session_host)
+  * only reference hosts that are already configured and trusted for the client.
+- * Resolves [CVE-2026-4874] Server-Side Request Forgery via OIDC token endpoint
++ * <p>
++ * The trust model is: an administrator configures/opts in to create a client policy with the
++ * {@code secure-client-node-hostname} executor. This gates the {@code register-node} write
++ * endpoint against an admin-curated regex allowlist. Hostnames that pass that gate are stored
++ * in {@code registeredNodes}. This utility therefore treats {@code registeredNodes} as a
++ * pre-validated set and uses it (together with the management URL) as the source of allowed
++ * hosts for dynamic values such as {@code client_session_host}.
++ * <p>
++ * Resolves [CVE-2026-4874] Server-Side Request Forgery via OIDC token endpoint.
+  */
+ public class ClientHostUtils {
+ 
+@@ -43,14 +51,16 @@ public class ClientHostUtils {
+ 
+     /**
+      * Validates that a hostname matches one of the client's registered nodes
+-     * or the  management URL/Admin URL.
+-     * This validation prevents SSRF attacks by ensuring that
+-     * [1] only hostnames within the Management/Admin URL can be used.
+-     * [2] hostnames matching registered clustered nodes can be used.
+-     * @param hostname the hostname to validate
+-     * @param client the client model containing registered URLs
+-     * @param session the Keycloak session for URL resolution
+-     * @return true if the hostname matches a registered client URL, false otherwise
++     * or the host component of the administrator-configured management URL.
++     * <p>
++     * Registered nodes are trusted here; if the {@code secure-client-node-hostname}
++     * executor is active, hostnames will have been validated at registration time.
++     *
++     * @param hostname the hostname (or {@code host:port}) to validate
++     * @param client   the client model containing registered nodes and management URL
++     * @param session  the Keycloak session used for relative URL resolution
++     * @return {@code true} if the hostname matches a registered node or the management URL host,
++     *         {@code false} otherwise
+      */
+     public static boolean isHostAllowedForClient(String hostname, ClientModel client, KeycloakSession session) {
+         if (hostname == null || hostname.trim().isEmpty()) {
+@@ -64,10 +74,8 @@ public class ClientHostUtils {
+         // Extract just the hostname (strip port if present)
+         String bareHostname = extractHostname(hostname);
+ 
+-        // Extract hostname from the list of managed hosts (if any)
+-        List<String> allowedHosts = extractHostsFromClientManagedHosts(client, hostname);
+-
+-        // Extract allowed hosts from managed/admin URL
++        // Start with hosts from registered cluster nodes and add the host from the management URL as a fallback.
++        List<String> allowedHosts = extractHostsFromRegisteredNodes(client);
+         addHostFromUrl(client.getManagementUrl(), client, session, allowedHosts);
+ 
+         // Check if the hostname matches any allowed host (case-insensitive)
+@@ -89,14 +97,34 @@ public class ClientHostUtils {
+         }
+ 
+         try {
+-            // Prepend a scheme since input is hostname:port, not full URI
+-            return new URI("https://" + hostPort).getHost();
++            // Bare IPv6 (e.g. "2001:db8::1") must be bracketed for the URI parser;
++            // bracketed input (e.g. "[2001:db8::1]") is left as-is.
++            String uriAuthority = looksLikeBareIpv6(hostPort) ? "[" + hostPort + "]" : hostPort;
++            String host = new URI("https://" + uriAuthority).getHost();
++            // URI.getHost() preserves brackets for IPv6 (e.g. "[2001:db8::1]");
++            // strip them so the value round-trips to the bare form used as the node key.
++            return stripBrackets(host);
+         } catch (URISyntaxException e) {
+             logger.debugf("Could not parse hostname: %s", hostPort);
+             return null;
+         }
+     }
+ 
++    private static boolean looksLikeBareIpv6(String host) {
++        if (host.startsWith("[")) {
++            return false;
++        }
++        int firstColon = host.indexOf(':');
++        return firstColon >= 0 && host.indexOf(':', firstColon + 1) >= 0;
++    }
++
++    private static String stripBrackets(String s) {
++        if (s == null) {
++            return null;
++        }
++        return (s.startsWith("[") && s.endsWith("]")) ? s.substring(1, s.length() - 1) : s;
++    }
++
+     private static void addHostFromUrl(String url, ClientModel client, KeycloakSession session, List<String> hosts) {
+         if (url == null || url.isEmpty()) {
+             return;
+@@ -104,7 +132,7 @@ public class ClientHostUtils {
+ 
+         try {
+             String resolved = ResolveRelative.resolveRelativeUri(session, client.getRootUrl(), url);
+-            String host = new URL(resolved).getHost();
++            String host = stripBrackets(new URL(resolved).getHost());
+             if (host != null) {
+                 if (!hosts.contains(host)) {
+                     hosts.add(host);
+@@ -115,15 +143,15 @@ public class ClientHostUtils {
+         }
+     }
+ 
+-    private static List<String> extractHostsFromClientManagedHosts(ClientModel client, String hostname) {
++    /**
++     * Returns the hostnames of all registered cluster nodes for the client.
++     * These are considered pre-validated because they were accepted through the
++     * {@code secure-client-node-hostname} executor allowlist at registration time.
++     */
++    private static List<String> extractHostsFromRegisteredNodes(ClientModel client) {
+         List<String> allowedHosts = new ArrayList<>();
+-        if (hostname == null || hostname.trim().isEmpty()) {
+-            return allowedHosts;
+-        }
+         Optional.ofNullable(client.getRegisteredNodes())
+-                .ifPresent(nodes -> nodes.forEach((host, timestamp) -> {
+-                    allowedHosts.add(host);
+-                }));
++                .ifPresent(nodes -> nodes.keySet().forEach(k -> allowedHosts.add(NodeHosts.bare(k))));
+         return allowedHosts;
+     }
+ }
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/utils/NodeHosts.java b/services/src/main/java/org/keycloak/protocol/oidc/utils/NodeHosts.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..7bf8daca65800723e58799f9475e99138bf1dd0b
+--- /dev/null
++++ b/services/src/main/java/org/keycloak/protocol/oidc/utils/NodeHosts.java
+@@ -0,0 +1,110 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.protocol.oidc.utils;
++
++import java.util.Locale;
++import java.util.Optional;
++import java.util.regex.Pattern;
++
++/**
++ * Cluster node host values: syntax check and the forms used for storage, matching and URLs.
++ * IPv6 addresses are stored in brackets ({@code [2001:db8::1]}); matching uses the bare form.
++ */
++public final class NodeHosts {
++
++    public static final int MAX_LENGTH = 255;
++
++    private static final Pattern DNS_NAME = Pattern.compile(
++            "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\\.?");
++
++    private NodeHosts() {
++    }
++
++    /** The bare, lowercased host if {@code value} is a DNS name, IPv4 or IPv6 address (no port, nothing else). */
++    public static Optional<String> parse(String value) {
++        if (value == null || value.isEmpty()) {
++            return Optional.empty();
++        }
++        String host = bare(value).toLowerCase(Locale.ROOT);
++        if (host.isEmpty() || host.length() > MAX_LENGTH) {
++            return Optional.empty();
++        }
++        if (host.indexOf(':') >= 0) {
++            return isIpv6(host) ? Optional.of(host) : Optional.empty();
++        }
++        if (value.startsWith("[")) {
++            return Optional.empty();
++        }
++        return DNS_NAME.matcher(host).matches() ? Optional.of(host) : Optional.empty();
++    }
++
++    /** Without IPv6 brackets. */
++    public static String bare(String host) {
++        if (host != null && host.length() >= 2 && host.startsWith("[") && host.endsWith("]")) {
++            return host.substring(1, host.length() - 1);
++        }
++        return host;
++    }
++
++    /** The form a node is stored under: IPv6 in brackets, everything else as given. */
++    public static String storageForm(String host) {
++        String bare = bare(host);
++        return bare != null && bare.indexOf(':') >= 0 ? "[" + bare + "]" : host;
++    }
++
++    /** A host usable as the host part of a URL: a bare IPv6 address gets brackets. */
++    public static String uriHost(String host) {
++        if (host == null || host.startsWith("[")) {
++            return host;
++        }
++        int first = host.indexOf(':');
++        return first >= 0 && host.indexOf(':', first + 1) >= 0 ? "[" + host + "]" : host;
++    }
++
++    private static boolean isIpv6(String host) {
++        if (!host.matches("[0-9a-f:.]+") || host.contains(":::")) {
++            return false;
++        }
++        int compressions = host.split("::", -1).length - 1;
++        if (compressions > 1) {
++            return false;
++        }
++        String[] groups = host.split(":", -1);
++        int count = 0;
++        for (int i = 0; i < groups.length; i++) {
++            String g = groups[i];
++            if (g.isEmpty()) {
++                continue;
++            }
++            if (g.indexOf('.') >= 0) {
++                // embedded IPv4, only as the last group
++                if (i != groups.length - 1 || !g.matches("(\\d{1,3}\\.){3}\\d{1,3}")) {
++                    return false;
++                }
++                count += 2;
++            } else if (g.length() > 4) {
++                return false;
++            } else {
++                count++;
++            }
++        }
++        if (host.startsWith(":") && !host.startsWith("::") || host.endsWith(":") && !host.endsWith("::")) {
++            return false;
++        }
++        return compressions == 1 ? count < 8 : count == 8;
++    }
++}
+diff --git a/services/src/main/java/org/keycloak/services/clientpolicy/context/NodeRegistrationContext.java b/services/src/main/java/org/keycloak/services/clientpolicy/context/NodeRegistrationContext.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d03c6a33c26881cb012dbaf1fd1769bf7949817c
+--- /dev/null
++++ b/services/src/main/java/org/keycloak/services/clientpolicy/context/NodeRegistrationContext.java
+@@ -0,0 +1,41 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.services.clientpolicy.context;
++
++import java.util.List;
++
++import org.keycloak.services.clientpolicy.ClientPolicyContext;
++import org.keycloak.services.clientpolicy.ClientPolicyEvent;
++
++/** Hosts about to be stored as cluster nodes of a client. */
++public class NodeRegistrationContext implements ClientPolicyContext {
++
++    private final List<String> hosts;
++
++    public NodeRegistrationContext(List<String> hosts) {
++        this.hosts = List.copyOf(hosts);
++    }
++
++    @Override
++    public ClientPolicyEvent getEvent() {
++        return ClientPolicyEvent.CLUSTER_NODE_REGISTRATION;
++    }
++
++    public List<String> getHosts() {
++        return hosts;
++    }
++}
+diff --git a/services/src/main/java/org/keycloak/services/clientpolicy/executor/NodeHostAllowlistExecutor.java b/services/src/main/java/org/keycloak/services/clientpolicy/executor/NodeHostAllowlistExecutor.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..82a627124282dcfd3ad55cc764d2f725238ea419
+--- /dev/null
++++ b/services/src/main/java/org/keycloak/services/clientpolicy/executor/NodeHostAllowlistExecutor.java
+@@ -0,0 +1,99 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.services.clientpolicy.executor;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Optional;
++import java.util.regex.Pattern;
++import java.util.regex.PatternSyntaxException;
++
++import org.keycloak.OAuthErrorException;
++import org.keycloak.protocol.oidc.utils.NodeHosts;
++import org.keycloak.representations.idm.ClientPolicyExecutorConfigurationRepresentation;
++import org.keycloak.services.clientpolicy.ClientPolicyContext;
++import org.keycloak.services.clientpolicy.ClientPolicyException;
++import org.keycloak.services.clientpolicy.context.NodeRegistrationContext;
++
++import com.fasterxml.jackson.annotation.JsonProperty;
++import org.jboss.logging.Logger;
++
++public class NodeHostAllowlistExecutor implements ClientPolicyExecutorProvider<NodeHostAllowlistExecutor.Config> {
++
++    private static final Logger logger = Logger.getLogger(NodeHostAllowlistExecutor.class);
++    private static final int MAX_PATTERN_LENGTH = 2000;
++
++    private final List<Pattern> patterns = new ArrayList<>();
++
++    public static class Config extends ClientPolicyExecutorConfigurationRepresentation {
++        @JsonProperty(NodeHostAllowlistExecutorFactory.PATTERNS)
++        private List<String> allowed;
++
++        public List<String> getAllowed() {
++            return allowed;
++        }
++
++        public void setAllowed(List<String> allowed) {
++            this.allowed = allowed;
++        }
++    }
++
++    @Override
++    public void setupConfiguration(Config config) {
++        patterns.clear();
++        if (config == null || config.getAllowed() == null) {
++            return;
++        }
++        for (String p : config.getAllowed()) {
++            if (p == null || p.length() > MAX_PATTERN_LENGTH) {
++                continue;
++            }
++            try {
++                patterns.add(Pattern.compile(p));
++            } catch (PatternSyntaxException e) {
++                logger.warnf("Skipping invalid node host pattern '%s'", p);
++            }
++        }
++    }
++
++    @Override
++    public Class<Config> getExecutorConfigurationClass() {
++        return Config.class;
++    }
++
++    @Override
++    public String getProviderId() {
++        return NodeHostAllowlistExecutorFactory.PROVIDER_ID;
++    }
++
++    @Override
++    public void executeOnEvent(ClientPolicyContext context) throws ClientPolicyException {
++        if (!(context instanceof NodeRegistrationContext)) {
++            return;
++        }
++        for (String host : ((NodeRegistrationContext) context).getHosts()) {
++            Optional<String> parsed = NodeHosts.parse(host);
++            if (parsed.isEmpty()) {
++                throw new ClientPolicyException(OAuthErrorException.ACCESS_DENIED, "Not a valid node host");
++            }
++            String candidate = parsed.get();
++            if (patterns.stream().noneMatch(p -> p.matcher(candidate).matches())) {
++                throw new ClientPolicyException(OAuthErrorException.ACCESS_DENIED, "Node host not allowed: " + candidate);
++            }
++        }
++    }
++}
+diff --git a/services/src/main/java/org/keycloak/services/clientpolicy/executor/NodeHostAllowlistExecutorFactory.java b/services/src/main/java/org/keycloak/services/clientpolicy/executor/NodeHostAllowlistExecutorFactory.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..13570082e4e8b60e09cbf3057979211022b1bd3a
+--- /dev/null
++++ b/services/src/main/java/org/keycloak/services/clientpolicy/executor/NodeHostAllowlistExecutorFactory.java
+@@ -0,0 +1,70 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.services.clientpolicy.executor;
++
++import java.util.List;
++
++import org.keycloak.Config;
++import org.keycloak.models.KeycloakSession;
++import org.keycloak.models.KeycloakSessionFactory;
++import org.keycloak.provider.ProviderConfigProperty;
++import org.keycloak.provider.ProviderConfigurationBuilder;
++
++public class NodeHostAllowlistExecutorFactory implements ClientPolicyExecutorProviderFactory {
++
++    public static final String PROVIDER_ID = "secure-client-node-hostname";
++    public static final String PATTERNS = "hostname-allowed-patterns";
++
++    @Override
++    public ClientPolicyExecutorProvider create(KeycloakSession session) {
++        return new NodeHostAllowlistExecutor();
++    }
++
++    @Override
++    public void init(Config.Scope config) {
++    }
++
++    @Override
++    public void postInit(KeycloakSessionFactory factory) {
++    }
++
++    @Override
++    public void close() {
++    }
++
++    @Override
++    public String getId() {
++        return PROVIDER_ID;
++    }
++
++    @Override
++    public String getHelpText() {
++        return "Only cluster node hosts matching one of the patterns can be registered; none configured blocks all.";
++    }
++
++    @Override
++    public List<ProviderConfigProperty> getConfigProperties() {
++        return ProviderConfigurationBuilder.create()
++                .property()
++                .name(PATTERNS)
++                .label("Allowed node hosts")
++                .helpText("Java regular expressions matched against the whole lowercased host, IPv6 without brackets.")
++                .type(ProviderConfigProperty.MULTIVALUED_STRING_TYPE)
++                .add()
++                .build();
++    }
++}
+diff --git a/services/src/main/java/org/keycloak/services/clientregistration/AbstractClientRegistrationProvider.java b/services/src/main/java/org/keycloak/services/clientregistration/AbstractClientRegistrationProvider.java
+index 5ad1eca7f3eab124a3772ed25fe63ea64ea9f5d8..2342bb6e6ee9b3bd1e4f3d8c82efb94453f1a805 100755
+--- a/services/src/main/java/org/keycloak/services/clientregistration/AbstractClientRegistrationProvider.java
++++ b/services/src/main/java/org/keycloak/services/clientregistration/AbstractClientRegistrationProvider.java
+@@ -58,6 +58,7 @@ import org.keycloak.services.ErrorResponseException;
+ import org.keycloak.services.clientpolicy.ClientPolicyException;
+ import org.keycloak.services.clientpolicy.context.DynamicClientRegisteredContext;
+ import org.keycloak.services.clientpolicy.context.DynamicClientUpdatedContext;
++import org.keycloak.services.clientpolicy.context.NodeRegistrationContext;
+ import org.keycloak.services.clientregistration.policy.ClientRegistrationPolicyManager;
+ import org.keycloak.services.clientregistration.policy.RegistrationAuth;
+ import org.keycloak.services.managers.ClientManager;
+@@ -95,6 +96,12 @@ public abstract class AbstractClientRegistrationProvider implements ClientRegist
+         RegistrationAuth registrationAuth = auth.requireCreate(context);
+ 
+         try {
++
++            if (client.getRegisteredNodes() != null && !client.getRegisteredNodes().isEmpty()) {
++                session.clientPolicy().triggerOnEvent(
++                        new NodeRegistrationContext(List.copyOf(client.getRegisteredNodes().keySet())));
++            }
++
+             // Service accounts and authorization services are
+             // allowed during registration via grant types; escalation risk is guarded on client update.
+             validateUntrustedAttributes(client, null);
+@@ -226,6 +233,19 @@ public abstract class AbstractClientRegistrationProvider implements ClientRegist
+             );
+         }
+         ClientResource.updateClientServiceAccount(session, client, rep.isServiceAccountsEnabled());
++
++        try {
++            if (rep.getRegisteredNodes() != null && !rep.getRegisteredNodes().isEmpty()) {
++                session.clientPolicy().triggerOnEvent(
++                        new NodeRegistrationContext(List.copyOf(rep.getRegisteredNodes().keySet())));
++            }
++        } catch (ClientPolicyException e) {
++            throw new ErrorResponseException(
++                    e.getError(),
++                    e.getErrorDetail(),
++                    Response.Status.BAD_REQUEST);
++        }
++
+         RepresentationToModel.updateClient(rep, client, session);
+         RepresentationToModel.updateClientProtocolMappers(rep, client);
+         RepresentationToModel.updateClientScopes(rep, client);
+diff --git a/services/src/main/java/org/keycloak/services/managers/ResourceAdminManager.java b/services/src/main/java/org/keycloak/services/managers/ResourceAdminManager.java
+index 8344b03a05a8b266b87297f4222151067ef1da36..ab1251833679baa0ea7e6dbe770f0c60af8a9deb 100755
+--- a/services/src/main/java/org/keycloak/services/managers/ResourceAdminManager.java
++++ b/services/src/main/java/org/keycloak/services/managers/ResourceAdminManager.java
+@@ -47,6 +47,7 @@ import org.keycloak.protocol.LoginProtocol;
+ import org.keycloak.protocol.oidc.OIDCAdvancedConfigWrapper;
+ import org.keycloak.protocol.oidc.OIDCLoginProtocol;
+ import org.keycloak.protocol.oidc.utils.ClientHostUtils;
++import org.keycloak.protocol.oidc.utils.NodeHosts;
+ import org.keycloak.representations.LogoutToken;
+ import org.keycloak.representations.adapters.action.GlobalRequestResult;
+ import org.keycloak.representations.adapters.action.LogoutAction;
+@@ -110,7 +111,7 @@ public class ResourceAdminManager {
+         List<String> result = new LinkedList<String>();
+         KeycloakUriBuilder uriBuilder = KeycloakUriBuilder.fromUri(baseMgmtUrl);
+         for (String nodeHost : registeredNodesHosts) {
+-            String currentNodeUri = uriBuilder.clone().host(nodeHost).build().toString();
++            String currentNodeUri = uriBuilder.clone().host(NodeHosts.uriHost(nodeHost)).build().toString();
+             result.add(currentNodeUri);
+         }
+ 
+@@ -150,7 +151,7 @@ public class ResourceAdminManager {
+                 for (Map.Entry<String, List<String>> entry : adapterSessionIds.entrySet()) {
+                     String host = entry.getKey();
+                     List<String> sessionIds = entry.getValue();
+-                    String currentHostMgmtUrl = managementUrl.replace(CLIENT_SESSION_HOST_PROPERTY, host);
++                    String currentHostMgmtUrl = managementUrl.replace(CLIENT_SESSION_HOST_PROPERTY, NodeHosts.uriHost(host));
+                     sendLogoutRequest(realm, resource, sessionIds, userSessions, 0, currentHostMgmtUrl);
+                 }
+                 return Response.ok().build();
+@@ -204,7 +205,7 @@ public class ResourceAdminManager {
+                                 "clientId='%s' clientSessionId='%s' client_session_host='%s' client_session_state='%s'",
+                         CLIENT_SESSION_HOST_PROPERTY, resource.getClientId(), clientSession.getId(), host, adapterSessionId));
+             }
+-            String currentHostMgmtUrl = backchannelLogoutUrl.replace(CLIENT_SESSION_HOST_PROPERTY, host);
++            String currentHostMgmtUrl = backchannelLogoutUrl.replace(CLIENT_SESSION_HOST_PROPERTY, NodeHosts.uriHost(host));
+             return sendBackChannelLogoutRequestToClientUri(resource, clientSession, currentHostMgmtUrl);
+         } else {
+             logger.debugf("Attempting backchannel-logout for client. " +
+diff --git a/services/src/main/java/org/keycloak/services/resources/ClientsManagementService.java b/services/src/main/java/org/keycloak/services/resources/ClientsManagementService.java
+index 1e4cc880682cdc5ff2b0e4942bf839d50fac2f97..a8956d21ac9fd3c8606033a6d81a93b2476083d5 100755
+--- a/services/src/main/java/org/keycloak/services/resources/ClientsManagementService.java
++++ b/services/src/main/java/org/keycloak/services/resources/ClientsManagementService.java
+@@ -16,6 +16,8 @@
+  */
+ package org.keycloak.services.resources;
+ 
++import java.util.List;
++
+ import jakarta.ws.rs.BadRequestException;
+ import jakarta.ws.rs.ForbiddenException;
+ import jakarta.ws.rs.NotAuthorizedException;
+@@ -41,7 +43,10 @@ import org.keycloak.models.ClientModel;
+ import org.keycloak.models.KeycloakSession;
+ import org.keycloak.models.RealmModel;
+ import org.keycloak.protocol.oidc.utils.AuthorizeClientUtil;
++import org.keycloak.protocol.oidc.utils.NodeHosts;
+ import org.keycloak.representations.idm.OAuth2ErrorRepresentation;
++import org.keycloak.services.clientpolicy.ClientPolicyException;
++import org.keycloak.services.clientpolicy.context.NodeRegistrationContext;
+ 
+ import org.jboss.logging.Logger;
+ 
+@@ -115,7 +120,25 @@ public class ClientsManagementService {
+         logger.debugf("Registering cluster host '%s' for client '%s'", nodeHost, client.getClientId());
+ 
+         try {
+-            client.registerNode(nodeHost, Time.currentTime());
++            session.clientPolicy().triggerOnEvent(
++                    new NodeRegistrationContext(List.of(nodeHost)));
++        } catch (ClientPolicyException cpe) {
++            event.detail(Details.REASON, cpe.getErrorDetail());
++            event.error(Errors.NOT_ALLOWED);
++            OAuth2ErrorRepresentation errorRep = new OAuth2ErrorRepresentation(
++                    cpe.getError(), cpe.getErrorDetail());
++            throw new ForbiddenException(
++                    Response.status(Response.Status.FORBIDDEN)
++                            .entity(errorRep)
++                            .type(MediaType.APPLICATION_JSON_TYPE)
++                            .build());
++        }
++
++        // IPv6 nodes are kept in brackets, so both forms end up as one entry
++        String nodeHostToStore = NodeHosts.storageForm(nodeHost);
++
++        try {
++            client.registerNode(nodeHostToStore, Time.currentTime());
+         } catch (RuntimeException e) {
+             event.detail(Details.REASON, e.getMessage());
+             event.error(Errors.GENERIC);
+@@ -155,7 +178,9 @@ public class ClientsManagementService {
+         event.client(client).detail(Details.NODE_HOST, nodeHost);
+         logger.debugf("Unregistering cluster host '%s' for client '%s'", nodeHost, client.getClientId());
+ 
+-        client.unregisterNode(nodeHost);
++        // Older registrations may hold the bare IPv6 form
++        client.unregisterNode(NodeHosts.storageForm(nodeHost));
++        client.unregisterNode(NodeHosts.bare(nodeHost));
+ 
+         event.success();
+ 
+@@ -176,7 +201,7 @@ public class ClientsManagementService {
+ 
+     protected String getClientClusterHost(MultivaluedMap<String, String> formData) {
+         String clientClusterHost = formData.getFirst(AdapterConstants.CLIENT_CLUSTER_HOST);
+-        if (clientClusterHost == null || clientClusterHost.length() == 0) {
++        if (clientClusterHost == null || clientClusterHost.isBlank()) {
+             OAuth2ErrorRepresentation errorRep = new OAuth2ErrorRepresentation( OAuthErrorException.INVALID_REQUEST, "Client cluster host not specified");
+             event.error(Errors.INVALID_CODE);
+             throw new BadRequestException("Cluster host not specified", jakarta.ws.rs.core.Response.status(jakarta.ws.rs.core.Response.Status.BAD_REQUEST).entity(errorRep).type(MediaType.APPLICATION_JSON_TYPE).build());
+diff --git a/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java b/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java
+index 8b51cd22ae4dc3ebb1cf7d6fc5fc0507e634c51e..2add02ad6c8e9e167bbb4c7bcb4fd716fcaec822 100755
+--- a/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java
++++ b/services/src/main/java/org/keycloak/services/resources/admin/ClientResource.java
+@@ -17,8 +17,10 @@
+ package org.keycloak.services.resources.admin;
+ 
+ import java.util.HashMap;
++import java.util.List;
+ import java.util.Map;
+ import java.util.Objects;
++import java.util.Optional;
+ import java.util.Set;
+ import java.util.stream.Stream;
+ 
+@@ -82,6 +84,7 @@ import org.keycloak.services.clientpolicy.context.AdminClientUpdateContext;
+ import org.keycloak.services.clientpolicy.context.AdminClientUpdatedContext;
+ import org.keycloak.services.clientpolicy.context.AdminClientViewContext;
+ import org.keycloak.services.clientpolicy.context.ClientSecretRotationContext;
++import org.keycloak.services.clientpolicy.context.NodeRegistrationContext;
+ import org.keycloak.services.clientregistration.ClientRegistrationTokenUtils;
+ import org.keycloak.services.clientregistration.policy.RegistrationAuth;
+ import org.keycloak.services.managers.ClientManager;
+@@ -659,16 +662,24 @@ public class ClientResource {
+     @Tag(name = KeycloakOpenAPI.Admin.Tags.CLIENTS)
+     @Operation( summary = "Register a cluster node with the client Manually register cluster node to this client - usually it’s not needed to call this directly as adapter should handle by sending registration request to Keycloak")
+     @APIResponse(responseCode = "204", description = "No Content")
++    @APIResponse(responseCode = "400", description = "Bad Request - node hostname is missing, contains reserved characters, or is rejected by client policy")
+     public void registerNode(Map<String, String> formParams) {
+         auth.clients().requireConfigure(client);
+ 
+         String node = formParams.get("node");
+-        if (node == null) {
+-            throw new BadRequestException("Node not found in params");
++        if (node == null || node.isBlank()) {
++            throw new BadRequestException("Node hostname is missing or blank");
+         }
+ 
+         ReservedCharValidator.validate(node);
+ 
++        try {
++            session.clientPolicy().triggerOnEvent(
++                    new NodeRegistrationContext(List.of(node)));
++        } catch (ClientPolicyException cpe) {
++            throw new ErrorResponseException(cpe.getError(), cpe.getErrorDetail(), Response.Status.BAD_REQUEST);
++        }
++
+         logger.debugf("Register node: %s", node);
+         client.registerNode(node, Time.currentTime());
+         adminEvent.operation(OperationType.CREATE).resource(ResourceType.CLUSTER_NODE).resourcePath(session.getContext().getUri(), node).success();
+@@ -856,6 +867,27 @@ public class ClientResource {
+         if ((rep.isBearerOnly() != null && rep.isBearerOnly()) || (rep.isPublicClient() != null && rep.isPublicClient())) {
+             rep.setAuthorizationServicesEnabled(false);
+         }
++        
++        try {
++            if (rep.getRegisteredNodes() != null && !rep.getRegisteredNodes().isEmpty()) {
++                // Only validate hostnames that are not already stored in the model.
++                Set<String> existingNodes = Optional.ofNullable(client.getRegisteredNodes())
++                        .map(Map::keySet)
++                        .orElse(Set.of());
++                List<String> newNodes = rep.getRegisteredNodes().keySet().stream()
++                        .filter(h -> !existingNodes.contains(h))
++                        .toList();
++                if (!newNodes.isEmpty()) {
++                    session.clientPolicy().triggerOnEvent(
++                            new NodeRegistrationContext(newNodes));
++                }
++            }
++        } catch (ClientPolicyException e) {
++            throw new ErrorResponseException(
++                    e.getError(),
++                    e.getErrorDetail(),
++                    Response.Status.BAD_REQUEST);
++        }
+ 
+         RepresentationToModel.updateClient(rep, client, session);
+         RepresentationToModel.updateClientProtocolMappers(rep, client);
+diff --git a/services/src/main/java/org/keycloak/services/resources/admin/ClientsResource.java b/services/src/main/java/org/keycloak/services/resources/admin/ClientsResource.java
+index a490e5653f9b0dc7db9f0c6bfa0efa256ca02f58..58472b9da4cd581190db69077d1b868b32ed6b50 100755
+--- a/services/src/main/java/org/keycloak/services/resources/admin/ClientsResource.java
++++ b/services/src/main/java/org/keycloak/services/resources/admin/ClientsResource.java
+@@ -16,6 +16,7 @@
+  */
+ package org.keycloak.services.resources.admin;
+ 
++import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.stream.Collectors;
+@@ -59,6 +60,7 @@ import org.keycloak.services.ErrorResponseException;
+ import org.keycloak.services.clientpolicy.ClientPolicyException;
+ import org.keycloak.services.clientpolicy.context.AdminClientRegisterContext;
+ import org.keycloak.services.clientpolicy.context.AdminClientRegisteredContext;
++import org.keycloak.services.clientpolicy.context.NodeRegistrationContext;
+ import org.keycloak.services.managers.ClientManager;
+ import org.keycloak.services.managers.RealmManager;
+ import org.keycloak.services.resources.KeycloakOpenAPI;
+@@ -228,6 +230,10 @@ public class ClientsResource {
+         try {
+             session.clientPolicy().triggerOnEvent(new AdminClientRegisterContext(rep, auth.adminAuth()));
+ 
++            if (rep.getRegisteredNodes() != null && !rep.getRegisteredNodes().isEmpty()) {
++                session.clientPolicy().triggerOnEvent(
++                        new NodeRegistrationContext(List.copyOf(rep.getRegisteredNodes().keySet())));
++            }
+             ClientModel clientModel = ClientManager.createClient(session, realm, rep);
+ 
+             if (TRUE.equals(rep.isServiceAccountsEnabled())) {
+diff --git a/services/src/main/resources/META-INF/services/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory b/services/src/main/resources/META-INF/services/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory
+index 7cd92784416d3c2749181b2a394d9d2e3eb455af..dc10fdb8bd711d58c288fce170ad2ba34a14289b 100644
+--- a/services/src/main/resources/META-INF/services/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory
++++ b/services/src/main/resources/META-INF/services/org.keycloak.services.clientpolicy.executor.ClientPolicyExecutorProviderFactory
+@@ -38,3 +38,4 @@ org.keycloak.services.clientpolicy.executor.TlsClientAuthCASubjectDNExecutorFact
+ org.keycloak.services.clientpolicy.executor.AllowedProtocolMappersExecutorFactory
+ org.keycloak.services.clientpolicy.executor.RejectMayActClaimExecutorFactory
+ org.keycloak.protocol.oauth2.cimd.clientpolicy.executor.ClientIdMetadataDocumentExecutorFactory
++org.keycloak.services.clientpolicy.executor.NodeHostAllowlistExecutorFactory

@@ -1,13 +1,19 @@
 # K6: keycloak/keycloak#53928 reverted at the shared commit (the fix in core and services
 # and its new test classes, the crypto/fips1402 one included; the PR has no docs hunk).
-# solution.patch is the PR's production code only. Hidden tests: the PR's abstract base in
-# core (guards added: the exact-length signature must still verify inside each F2P method,
-# so a verifier that always says false fails; authored inputs: the signature repeated, half
-# a signature, an empty one) run through the PR's Default and Elytron subclasses, plus an
-# authored services class that drives ServerECDSASignatureVerifierContext and
-# ClientECDSASignatureVerifierContext (stubbed session, client and key storage), so a fix
-# in core alone fails. The PR's verifiesExactLengthSignature passes at the base and is not
-# graded on its own. crypto/fips1402 tests are left out (FIPS provider setup). One F2P and
+# solution.patch is the PR's production code only. Hidden tests (reworked 2026-12-06, see
+# REWORK.md): the PR's abstract base in core (guards added: the exact-length signature must
+# still verify inside each F2P method, so a verifier that always says false fails; authored
+# inputs: the signature repeated, half a signature, an empty one) run through the PR's
+# Default and Elytron subclasses, plus an authored services class that drives
+# ServerECDSASignatureVerifierContext and ClientECDSASignatureVerifierContext (stubbed
+# session, client and key storage), so a fix in core's verifier alone fails. A wrong-length
+# signature counts as rejected when verify returns false or throws VerificationException
+# (every caller treats both as an invalid signature), but not when it returns true, throws
+# anything unchecked, or throws a VerificationException that only wraps an array-index
+# crash (the unfixed short-signature behaviour). alternatives/ holds correct fixes that
+# differ from the PR (throwing instead of false); they are not graded at admission. The
+# PR's verifiesExactLengthSignature passes at the base and is not graded on its own.
+# crypto/fips1402 tests are left out (FIPS provider setup). One F2P and
 # one P2P command per module: surefire stops a multi-module reactor at the first failing
 # module, and services depends on crypto/default. The P2P commands leave out the hidden
 # classes and every skipped test: crypto/default's class-level @Ignore CryptoPerfTest and
@@ -42,30 +48,32 @@ prompt:
       its algorithm defines (64 bytes for ES256, 96 for ES384, 132 for ES512); a
       signature with bytes appended or missing must not verify. This covers every ECDSA
       verification path, with every crypto provider.
-    - A signature of the wrong length is an invalid signature, not an error. The
-      verifier's `verify` method returns `false` for it, as it does for a signature that
-      does not match the data, and does not throw.
+    - A signature of the wrong length is an invalid signature, not an internal error.
+      Preferably the verifier's `verify` method returns `false` for it, as it does for a
+      signature that does not match the data. Throwing the `VerificationException` that
+      `verify` declares, with a clear reason, is acceptable too, since every caller treats it
+      as a rejected signature. It must never surface as an unchecked exception (some
+      callers, such as the OID4VC proof validator, only catch `VerificationException`
+      and would answer with a server error), nor as the array index error short
+      signatures cause today.
     - Signatures of the correct length must verify exactly as before.
     - Add regression tests that cover the default and the Elytron crypto providers.
   interface: ""
 # Developer-style version of the prompt (repo option prompt: ticket); the simulated
-# developer answers questions from the full prompt above. It states the contracts the
-# hidden tests check that a reader could not infer: verify returns false rather than
-# throwing, and the services verifier contexts need the fix too.
+# developer answers questions from the full prompt above. Deliberately thin: which
+# verifiers and providers are affected, and false versus VerificationException, are left
+# for the agent to find out or ask.
 ticket: |
   Security report on our Keycloak build: ES256/ES384/ES512 JWS signatures still verify
-  when extra bytes are appended to the signature. RFC 7518 section 3.4 says the signature
-  is exactly R and S concatenated, so anyone holding one valid token can mint any number
-  of different token strings that all verify. That breaks replay detection and revocation
-  lists keyed on the token string.
+  when extra bytes are appended to the signature. So anyone holding one valid token can
+  produce any number of different token strings that all verify, which breaks replay
+  detection and revocation lists keyed on the token string. Signatures that are too
+  short don't verify either, but they fail with an internal error instead of coming out
+  as an invalid signature.
 
-  Please fix it for every crypto provider we ship and add regression tests. Keep in mind:
-  - A signature of the wrong length (too long, too short or empty) is just an invalid
-    signature: `verify` should return false, as it does for a signature that doesn't
-    match, not throw. Short ones currently blow up with an internal error.
-  - Realm-signed tokens and client assertions signed with the client's own key go
-    through their own verifier contexts in services, so those need the fix as well, not
-    only core.
+  A signature whose length isn't the one its algorithm defines should simply be treated
+  as an invalid signature, wherever we verify ECDSA signatures. Please fix it and add
+  regression tests.
 source:
   pr: https://github.com/keycloak/keycloak/pull/53928
   merged: 2026-11-06
@@ -115,7 +123,7 @@ grade:
     - org.keycloak.crypto.ServerClientECDSASignatureLengthTest::clientKeyVerifierRejectsAppendedBytes
     - org.keycloak.crypto.ServerClientECDSASignatureLengthTest::clientKeyVerifierRejectsShortSignatures
   pass_to_pass: ["module:core", "module:crypto/default", "module:crypto/elytron", "module:services"]
-  wrong_patches: [wrong/core-context-only.patch, wrong/longer-only.patch, wrong/conversion-throws.patch]
+  wrong_patches: [wrong/core-context-only.patch, wrong/longer-only.patch, wrong/default-provider-only.patch, wrong/unchecked-throw.patch]
   leak_identifiers:
     - ECDSASignatureVerifierContextTest
     - DefaultCryptoECDSASignatureVerifierContextTest

@@ -29,6 +29,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -54,12 +56,12 @@ public class StringPropertyReplacerDollarTest {
         Assertions.assertEquals("A$", StringPropertyReplacer.replaceProperties("${a}$", props::get));
         Assertions.assertEquals("Bonjour A, total 25 $", StringPropertyReplacer.replaceProperties("Bonjour ${a}, total 25 $", props::get));
 
-        // a '$' directly before a placeholder keeps its current behaviour
-        Assertions.assertEquals("$B", StringPropertyReplacer.replaceProperties("$${b}", props::get));
-        Assertions.assertEquals("A$${b}", StringPropertyReplacer.replaceProperties("${a}$${b}", props::get));
-
         // a '$' directly before the closing brace must not prevent the placeholder from being closed
         Assertions.assertEquals("5$ B", StringPropertyReplacer.replaceProperties("${x:5$} ${b}", props::get));
+
+        // a '$' in front of a placeholder (a currency sign) works today and must keep working
+        Assertions.assertEquals("$B", StringPropertyReplacer.replaceProperties("$${b}", props::get));
+        Assertions.assertEquals("$100", replace("$${amount}"));
     }
 
     @Test
@@ -80,6 +82,7 @@ public class StringPropertyReplacerDollarTest {
         Assertions.assertEquals("price 5 $", replaceStream("price 5 $"));
         Assertions.assertEquals("A$", replaceStream("${a}$"));
         Assertions.assertEquals("${a$", replaceStream("${a$"));
+        Assertions.assertEquals("Total: 100 $", replaceStream("Total: ${amount} $"));
     }
 
     @Test
@@ -100,12 +103,26 @@ public class StringPropertyReplacerDollarTest {
         Assertions.assertEquals("A costs $5", replace("${a} costs $5"));
         Assertions.assertEquals("A}", replace("${a}}"));
 
-        // a '$' directly before a placeholder keeps its current behaviour
+        // a '$' before '}' behaves like any other character there: the same template with
+        // 'q' in place of each '$' gives the same result, with 'q' in place of each '$'
+        String[] templates = {
+                "${price:5$}", "${x:5$} ${b}", "${undefined:$}5", "${x:${y:1$}}", "${x:{$}}",
+                "${x:{$}} ${b}", "${x:{{$}$}$} ${a}", "${a,b$}", "${z,b:$}", "${x:{$}}}", "${a} ${x:$}$}"};
+        for (String template : templates) {
+            String other = template.replace('$', 'q').replace("q{", "${");
+            String expected = replace(other).replace('q', '$');
+            Assertions.assertEquals(expected, replace(template), () -> "string input '" + template + "'");
+            Assertions.assertEquals(expected, replaceStream(template), () -> "stream input '" + template + "'");
+        }
+
+        // a '$' in front of a placeholder: '$${b}' works as a currency sign today and must
+        // keep doing so. Where today's output skips the placeholder after "$$", keeping that
+        // output or resolving the placeholder are both fine; turning "$$" into an escape is not.
         Assertions.assertEquals("$B", replace("$${b}"));
         Assertions.assertEquals("x$B", replace("x$${b}"));
-        Assertions.assertEquals("A$${b}", replace("${a}$${b}"));
-        Assertions.assertEquals("$${b}", replaceStream("$${b}"));
-        Assertions.assertEquals("A$${b}", replaceStream("${a}$${b}"));
+        assertOneOf(replace("${a}$${b}"), "A$${b}", "A$B");
+        assertOneOf(replaceStream("$${b}"), "$${b}", "$B");
+        assertOneOf(replaceStream("${a}$${b}"), "A$${b}", "A$B");
     }
 
     @Test
@@ -130,6 +147,11 @@ public class StringPropertyReplacerDollarTest {
             Assertions.assertEquals("A" + input, replace("${a}" + input), () -> "input '${a}" + input + "'");
             Assertions.assertEquals("A" + input, replaceStream("${a}" + input), () -> "stream input '${a}" + input + "'");
         }
+    }
+
+    private static void assertOneOf(String actual, String... allowed) {
+        Set<String> set = new TreeSet<>(Arrays.asList(allowed));
+        Assertions.assertTrue(set.contains(actual), () -> "got '" + actual + "', expected one of " + set);
     }
 
     private static String replace(String input) {

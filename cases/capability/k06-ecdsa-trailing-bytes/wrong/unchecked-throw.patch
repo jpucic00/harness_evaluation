@@ -1,0 +1,45 @@
+diff --git a/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java b/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java
+index 177aaeb..938a69d 100644
+--- a/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java
++++ b/core/src/main/java/org/keycloak/crypto/ECDSASignatureVerifierContext.java
+@@ -25,6 +25,10 @@ public class ECDSASignatureVerifierContext extends AsymmetricSignatureVerifierCo
+ 
+     @Override
+     public boolean verify(byte[] data, byte[] signature) throws VerificationException {
++        int expectedLength = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
++        if (signature.length != expectedLength) {
++            throw new IllegalArgumentException("ECDSA signature must be " + expectedLength + " bytes, got " + signature.length);
++        }
+         try {
+             int expectedSize = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
+             byte[] derSignature = ECDSAAlgorithm.concatenatedRSToASN1DER(signature, expectedSize);
+diff --git a/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java b/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java
+index ab7e8fd..4cd57d0 100644
+--- a/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java
++++ b/services/src/main/java/org/keycloak/crypto/ClientECDSASignatureVerifierContext.java
+@@ -53,6 +53,10 @@ public class ClientECDSASignatureVerifierContext extends AsymmetricSignatureVeri
+ 
+     @Override
+     public boolean verify(byte[] data, byte[] signature) throws VerificationException {
++        int expectedLength = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
++        if (signature.length != expectedLength) {
++            throw new IllegalArgumentException("ECDSA signature must be " + expectedLength + " bytes, got " + signature.length);
++        }
+         try {
+             int expectedSize = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
+             byte[] derSignature = ECDSAAlgorithm.concatenatedRSToASN1DER(signature, expectedSize);
+diff --git a/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java b/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java
+index bfedaba..a374466 100644
+--- a/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java
++++ b/services/src/main/java/org/keycloak/crypto/ServerECDSASignatureVerifierContext.java
+@@ -14,6 +14,10 @@ public class ServerECDSASignatureVerifierContext extends  AsymmetricSignatureVer
+ 
+     @Override
+     public boolean verify(byte[] data, byte[] signature) throws VerificationException {
++        int expectedLength = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
++        if (signature.length != expectedLength) {
++            throw new IllegalArgumentException("ECDSA signature must be " + expectedLength + " bytes, got " + signature.length);
++        }
+         try {
+             int expectedSize = ECDSAAlgorithm.getSignatureLength(getAlgorithm());
+             byte[] derSignature = ECDSAAlgorithm.concatenatedRSToASN1DER(signature, expectedSize);

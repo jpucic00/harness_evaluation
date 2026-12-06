@@ -1,0 +1,15 @@
+diff --git a/crypto/default/src/main/java/org/keycloak/crypto/def/BCECDSACryptoProvider.java b/crypto/default/src/main/java/org/keycloak/crypto/def/BCECDSACryptoProvider.java
+index 8b6f736..2011ce2 100644
+--- a/crypto/default/src/main/java/org/keycloak/crypto/def/BCECDSACryptoProvider.java
++++ b/crypto/default/src/main/java/org/keycloak/crypto/def/BCECDSACryptoProvider.java
+@@ -27,6 +27,10 @@ public class BCECDSACryptoProvider implements ECDSACryptoProvider {
+ 
+     @Override
+     public byte[] concatenatedRSToASN1DER(final byte[] signature, int signLength) throws IOException {
++        if (signature == null || signature.length != signLength) {
++            throw new IOException("Invalid ECDSA signature length: expected " + signLength + " bytes, got "
++                    + (signature == null ? "none" : signature.length));
++        }
+         int len = signLength / 2;
+         int arraySize = len + 1;
+ 
