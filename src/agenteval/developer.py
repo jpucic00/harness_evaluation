@@ -27,9 +27,10 @@ from inspect_ai.solver import TaskState
 from inspect_ai.tool import Tool, tool
 from inspect_ai.util import store
 
-from agenteval.config import MatrixCell
+from agenteval.config import CLAUDE_CLI_API, MatrixCell
 from agenteval.constants import METADATA_DEVELOPER_SPEC, STORE_DEVELOPER
 from agenteval.models import build_model
+from agenteval.providers.claude_cli import ClaudeCliError
 
 SERVER_NAME = "developer"
 MAX_QUESTIONS = 20
@@ -78,10 +79,23 @@ def developer_bridge(cell: MatrixCell, state: TaskState) -> list[BridgedToolsSpe
     return [
         BridgedToolsSpec(
             name=SERVER_NAME,
-            tools=[ask_developer(spec, build_model(cell.developer_model))],
+            tools=[ask_developer(spec, developer_model(cell))],
             require_proposal=not cell.subscription,
         )
     ]
+
+
+def developer_model(cell: MatrixCell) -> Model:
+    """The developer's model. A ``claude-cli`` developer in a Claude subscription cell runs
+    on the sample's own Claude Code in the sandbox (``in_sandbox``), not on the host."""
+    profile = cell.developer_model
+    if profile is None:
+        raise ValueError(f"{cell.task_name}: a ticket sample needs the run's developer_model")
+    if cell.subscription and profile.inspect_model.startswith(f"{CLAUDE_CLI_API}/"):
+        profile = profile.model_copy(
+            update={"model_args": {**profile.model_args, "in_sandbox": True}}
+        )
+    return build_model(profile)
 
 
 def developer_log() -> list[dict[str, Any]]:
@@ -123,7 +137,14 @@ def ask_developer(spec: str, model: Model, max_questions: int = MAX_QUESTIONS) -
                 messages.append(ChatMessageUser(content=str(entry["question"])))
                 messages.append(ChatMessageAssistant(content=str(entry["answer"])))
         messages.append(ChatMessageUser(content=question[:MAX_QUESTION_CHARS]))
-        output = await model.generate(messages, config=GenerateConfig(max_tokens=MAX_ANSWER_TOKENS))
+        try:
+            output = await model.generate(
+                messages, config=GenerateConfig(max_tokens=MAX_ANSWER_TOKENS)
+            )
+        except ClaudeCliError as error:
+            if error.kind not in ("error", "api_error"):
+                raise  # plan limit, refused login: the run stops
+            return "I can't answer right now; please use your best judgement."
         answer = output.completion.strip() or "Sorry, I don't have an answer to that."
         log.append({"question": question, "answer": answer, "answered": True})
         store().set(STORE_DEVELOPER, log)

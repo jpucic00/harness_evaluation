@@ -766,6 +766,20 @@ def test_developer_model_is_resolved_and_kept_apart_from_agent_models() -> None:
         expand_matrix(_pairs_run(developer_model="nope"), profiles)
 
 
+def test_host_developer_serves_the_cells_without_a_subscription() -> None:
+    from agenteval.config import load_run
+
+    profiles = load_profiles(CONFIG)
+    cells = expand_matrix(load_run(CONFIG / "runs" / "wave1-sub-final.yaml"), profiles)
+    developers = {c.harness.name: c.developer_model.name for c in cells if c.developer_model}
+    assert developers["opencode-s1-none"] == "gateway-qwen"
+    assert {d for h, d in developers.items() if h != "opencode-s1-none"} == {
+        "claude-haiku-subscription"
+    }
+    with pytest.raises(ConfigError, match="host_developer_model needs developer_model"):
+        expand_matrix(_pairs_run(host_developer_model="mock-worker"), profiles)
+
+
 def test_overrides_filter_pairs() -> None:
     run = _pairs_run(
         pairs=[

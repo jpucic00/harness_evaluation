@@ -3,7 +3,10 @@
 # Sonnet) and three orchestrations (O1-explore, O1-implement, O3: Sonnet with Qwen
 # workers) on one Keycloak task per level: K3 (L2), K6 (L3), K21 (L4).
 # The agent gets a thin developer ticket and is asked to clarify open points with the
-# simulated developer (Haiku on the subscription, holding the full spec) before coding.
+# simulated developer (holding the full spec) before coding. In the Claude modes the
+# developer is Haiku, run by the sample's own Claude Code in the container (the spec goes
+# in on stdin and stays out of the agent's reach); S1's container has no Claude Code, so
+# its developer is gateway Qwen (host_developer_model), counted in S1's Qwen usage.
 # The hidden tests check the core behaviour and accept other valid designs (see each
 # task's REWORK.md), so a pass means the problem was solved, not the PR copied.
 # Work PC: Sonnet and the developer run on your Claude subscription (plan quota, priced at
@@ -23,6 +26,7 @@ pairs:
   - {model: claude-sonnet-subscription, harness: claude-code-o3-none}
 subagent_model: gateway-qwen
 developer_model: claude-haiku-subscription
+host_developer_model: gateway-qwen
 environments: [docker-ubuntu-repo]
 suites:
   - name: repo

@@ -360,9 +360,13 @@ All suites are allowed. A run with a subscription cell runs one sample at a time
 limit stops the run instead of retrying; the plan prints a note saying so. Claude Code's
 usage is recorded under the placeholder model `subscription/claude-sonnet-5-5`, priced at
 the API list rate as a reference cost (it is not spend). The injection grader of a
-subscription cell is `claude-sonnet-cli` (the host's `claude -p` on the same model); a
-ticket run's developer can be `claude-haiku-subscription`. Both need Claude Code on the host
-(`claude` on `PATH`, or `AGENTEVAL_CLAUDE_BIN`). Each call runs in an empty directory with a
+subscription cell is `claude-sonnet-cli` (the host's `claude -p` on the same model); it
+needs Claude Code on the host (`claude` on `PATH`, or `AGENTEVAL_CLAUDE_BIN`). A ticket
+run's developer can be `claude-haiku-subscription`: in a subscription cell the sample's own
+Claude Code runs it in the container (as `claudecli`, through the egress proxy, in a 0700
+directory the agent cannot read, with the developer's notes on stdin only), so it needs no
+host `claude`. Cells without a subscription (S1) have no Claude Code in the container; the
+run's `host_developer_model` (e.g. `gateway-qwen`) answers for them. Each host call runs in an empty directory with a
 throwaway config dir, no tools and no settings, gets the token on a file descriptor and no
 `ANTHROPIC_*` variable. This uses Claude Code as a plain text model; whether that counts as
 ordinary use of Claude Code under Anthropic's terms is your call (`claude-haiku-api` is the
@@ -375,7 +379,7 @@ The `wave1-sub-*` run files put Sonnet on your subscription and S1 and the O-mod
 `gateway-qwen`. On a fresh macOS machine (same setup as above):
 
 1. Steps 2 to 4: uv, the project (`git pull` on `wave1-real-repo`, then `uv sync`), Docker
-   Desktop. Install Claude Code on the host (`claude` on `PATH`) for the developer.
+   Desktop. Claude Code on the host is not needed: the developer runs in the container.
 2. `.env`: `GATEWAY_BASE_URL`, `GATEWAY_API_KEY` (and `SSL_CERT_FILE` or the `MTLS_*`
    variables if the gateway needs them), plus `CLAUDE_CODE_OAUTH_TOKEN=` with the token from
    `claude setup-token`. Connect to the VPN.

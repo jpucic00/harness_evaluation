@@ -613,6 +613,19 @@
       "description": "Model profile of the simulated developer that answers ``ask_developer`` questions\n(repo option ``prompt: ticket``). Its inspect model must differ from every agent and\nsubagent model of the run, so its cost stays separate in the report.",
       "title": "Developer Model"
     },
+    "host_developer_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Developer for the cells whose model is not on a Claude subscription. A ``claude-cli``\ndeveloper runs on the sample's own Claude Code in a subscription cell; other cells have\nnone (and the host may have no ``claude``), so they use this profile. It may be one of\nthe agent models: its answers are then counted in that model's usage.",
+      "title": "Host Developer Model"
+    },
     "limits": {
       "$ref": "#/$defs/Limits"
     },

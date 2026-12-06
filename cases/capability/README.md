@@ -173,7 +173,7 @@ wanted, in a few sentences, the way a developer files it, without the full list 
 requirements. The run option `prompt: ticket` gives the agent the ticket (plus the usual
 suffix and a paragraph asking it to clarify open points with the developer before it
 changes code) instead of the full prompt. A simulated
-developer (the run's `developer_model`) holds the full prompt on the host and answers
+developer (the run's `developer_model`) holds the full prompt, out of the agent's reach, and answers
 the agent's `ask_developer` questions one at a time: everything the full prompt says on
 the topic asked (exact limits and edge cases included), but never the whole
 specification at once, so an agent learns what it asks about. The hidden tests stay the same, so a ticket still names

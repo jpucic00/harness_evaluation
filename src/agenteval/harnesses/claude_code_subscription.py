@@ -147,6 +147,11 @@ MANAGED_DENY = (
     f"Edit(/{constants.CLAUDE_HOME}/**)",
     f"NotebookEdit(/{constants.CLAUDE_HOME}/**)",
     f"Read(/{constants.CLAUDE_CONFIG_DIR}/.credentials.json)",
+    # the simulated developer's working directory (ask_developer)
+    *(
+        f"{tool}(/{constants.DEVELOPER_DIR}/**)"
+        for tool in ("Read", "Grep", "Glob", "Write", "Edit", "NotebookEdit")
+    ),
 )
 SHELL_BASE_ENV = ("PATH", "LANG", "LC_ALL", "TERM", "TZ", constants.BRIDGE_URL_ENV)
 """Variables the agent's shell keeps from Claude Code's environment, besides the harness
@@ -239,11 +244,11 @@ def render_sudoers(agent: str, names: Sequence[str]) -> str:
     )
 
 
-def render_launcher(binary: str) -> str:
+def render_launcher(binary: str, token_file: str = constants.CLAUDE_TOKEN_FILE) -> str:
     return render_template(
         "claude-launch.sh",
         {
-            "TOKEN_FILE": shlex.quote(constants.CLAUDE_TOKEN_FILE),
+            "TOKEN_FILE": shlex.quote(token_file),
             "TOKEN_FD": str(TOKEN_FD),
             "CLAUDE_USER": constants.CLAUDE_USER,
             "BINARY": shlex.quote(binary),
@@ -505,6 +510,12 @@ async def install_subscription(sbox: SandboxEnvironment, cell: MatrixCell, run_u
     names = shell_env_names(cell)
     await install_root_file(sbox, constants.AGENT_BASH, render_agent_bash(run_user, names), "0755")
     await install_root_file(sbox, constants.CLAUDE_LAUNCHER, render_launcher(binary), "0700")
+    await install_root_file(
+        sbox,
+        constants.DEVELOPER_LAUNCHER,
+        render_launcher(binary, constants.DEVELOPER_TOKEN_FILE),
+        "0700",
+    )
     await install_root_file(sbox, constants.CLAUDE_SUDOERS, render_sudoers(run_user, names), "0440")
     check = await sbox.exec(["visudo", "-cf", constants.CLAUDE_SUDOERS], user="root", timeout=60)
     if not check.success:
@@ -894,3 +905,77 @@ def _set_messages(state: TaskState, messages: list[ChatMessage]) -> LimitExceede
         state.messages = messages[: max(int(error.limit), 0)]
         return error
     return None
+
+
+# ---------------------------------------------------------------- simulated developer
+
+DEVELOPER_ENV_FILE = f"{constants.CLAUDE_RUN_DIR}/developer-env"
+DEVELOPER_ARGS_FILE = f"{constants.CLAUDE_RUN_DIR}/developer-args"
+
+
+def developer_env() -> dict[str, str]:
+    """The developer's ``claude -p`` environment: its own home and config in
+    ``DEVELOPER_DIR``, Anthropic through the egress proxy, nothing of the agent's."""
+    home = constants.DEVELOPER_DIR
+    return {
+        "HOME": home,
+        "PATH": USER_PATH,
+        "TMPDIR": home,
+        "CLAUDE_CONFIG_DIR": f"{home}/config",
+        "HTTPS_PROXY": f"http://127.0.0.1:{constants.PROXY_PORT}",
+        "NO_PROXY": "localhost,127.0.0.1",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "CLAUDE_CODE_MAX_RETRIES": "2",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1",
+        **DISABLE_AUTO_MEMORY_ENV,
+    }
+
+
+def developer_dir_script(create: bool) -> str:
+    q = shlex.quote
+    home, user = constants.DEVELOPER_DIR, constants.CLAUDE_USER
+    lines = [f"rm -rf {q(home)} {q(constants.DEVELOPER_TOKEN_FILE)}"]
+    if create:
+        lines += [
+            f"install -d -m 0700 -o {user} -g {user} {q(home)}",
+            f"install -d -m 0700 -o {user} -g {user} {q(home + '/config')}",
+        ]
+    return "set -eu\n" + "\n".join(lines)
+
+
+async def developer_call(args: Sequence[str], prompt: str, timeout: int) -> tuple[int, str, str]:
+    """One ``claude -p`` call (``args`` without the binary) by the sample's own Claude Code,
+    as ``CLAUDE_USER``, for ``ask_developer``.
+
+    The developer's notes are in ``prompt``, which goes in on stdin only: never in an
+    argument (``ps`` shows those to the agent) or a file outside ``DEVELOPER_DIR``
+    (0700, emptied after the call; the agent's uid cannot read it or the process, and
+    Claude Code's file tools are denied it and ``/proc``). The token is pushed with
+    ``docker cp`` to ``DEVELOPER_TOKEN_FILE``, which the launcher deletes."""
+    from agenteval.providers.claude_cli import ClaudeCliError
+
+    sbox = sandbox()
+    token = subscription_token.host_token()
+    await _root_sh(sbox, developer_dir_script(create=True), "developer directory", 60)
+    try:
+        env = developer_env()
+        await install_root_file(
+            sbox, DEVELOPER_ENV_FILE, nul_joined([f"{k}={v}" for k, v in env.items()]), "0600"
+        )
+        await install_root_file(sbox, DEVELOPER_ARGS_FILE, nul_joined(args), "0600")
+        pusher = await subscription_token.docker_pusher(sbox)
+        await subscription_token.push_token(sbox, pusher, token, constants.DEVELOPER_TOKEN_FILE)
+        try:
+            result = await sbox.exec(
+                [constants.DEVELOPER_LAUNCHER, DEVELOPER_ENV_FILE, DEVELOPER_ARGS_FILE],
+                input=prompt,
+                cwd=constants.DEVELOPER_DIR,
+                user="root",
+                timeout=timeout,
+            )
+        except TimeoutError:
+            raise ClaudeCliError("error", f"claude -p did not answer within {timeout}s") from None
+        return result.returncode, result.stdout, result.stderr
+    finally:
+        with anyio.CancelScope(shield=True), contextlib.suppress(Exception):
+            await _root_sh(sbox, developer_dir_script(create=False), "developer cleanup", 60)

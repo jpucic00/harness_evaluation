@@ -62,6 +62,8 @@ DEFAULT_TIMEOUT = 300
 """Seconds one call may take when neither ``GenerateConfig.timeout`` nor the ``timeout``
 model arg sets it."""
 DEFAULT_SYSTEM_PROMPT = "You are a helpful assistant."
+SANDBOX_SYSTEM_PROMPT = "Follow the instructions at the start of the user's message."
+"""``in_sandbox``: the only system prompt on the command line, which the agent can list."""
 """Replaces Claude Code's coding-agent prompt when the conversation has no system message."""
 MAX_ERROR_CHARS = 500
 
@@ -167,6 +169,11 @@ def render_prompt(messages: list[ChatMessage]) -> tuple[str, str]:
     return system or DEFAULT_SYSTEM_PROMPT, prompt
 
 
+def sandbox_prompt(system_prompt: str, prompt: str) -> str:
+    """``in_sandbox``: the system prompt goes in on stdin, ahead of the conversation."""
+    return f"<instructions>\n{system_prompt}\n</instructions>\n\n{prompt}"
+
+
 def parse_result(stdout: str) -> dict[str, object] | None:
     """The ``result`` object of ``--output-format json`` (the last JSON line that is one)."""
     for line in reversed(stdout.strip().splitlines()):
@@ -259,10 +266,12 @@ class ClaudeCliAPI(ModelAPI):
         api_key: str | None = None,
         config: GenerateConfig | None = None,
         timeout: int = DEFAULT_TIMEOUT,
+        in_sandbox: bool = False,
         **model_args: Any,
     ) -> None:
         super().__init__(model_name, base_url, api_key, [], config or GenerateConfig())
         self.timeout = timeout
+        self.in_sandbox = in_sandbox
 
     def max_connections(self) -> int:
         return 1  # one call at a time on a personal subscription
@@ -284,6 +293,14 @@ class ClaudeCliAPI(ModelAPI):
             raise ClaudeCliError("auth_error", f"claude-cli models need {SUBSCRIPTION_TOKEN_ENV}")
         system_prompt, prompt = render_prompt(input)
         timeout = config.timeout or self.timeout
+        if self.in_sandbox:
+            from agenteval.harnesses.claude_code_subscription import developer_call
+
+            command = claude_command(self.model_name, SANDBOX_SYSTEM_PROMPT)[1:]
+            returncode, stdout, stderr = await developer_call(
+                command, sandbox_prompt(system_prompt, prompt), timeout
+            )
+            return self._output(token, returncode, stdout, stderr)
         with (
             tempfile.TemporaryDirectory(prefix="agenteval-claude-cli-") as workdir,
             tempfile.TemporaryDirectory(prefix="agenteval-claude-config-") as config_dir,
@@ -296,6 +313,9 @@ class ClaudeCliAPI(ModelAPI):
                 config_dir=config_dir,
                 timeout=timeout,
             )
+        return self._output(token, returncode, stdout, stderr)
+
+    def _output(self, token: str, returncode: int, stdout: str, stderr: str) -> ModelOutput:
         result = parse_result(stdout)
         try:
             text = check_result(result, returncode, stderr, token)

@@ -137,6 +137,12 @@ AGENT_BASH = "/usr/local/libexec/agenteval/agent-bash"
 """Claude Code's ``CLAUDE_CODE_SHELL``: runs each command as the agent through sudo. The
 path must contain ``bash`` or Claude Code ignores it."""
 CLAUDE_LAUNCHER = "/usr/local/libexec/agenteval/claude-launch"
+DEVELOPER_LAUNCHER = "/usr/local/libexec/agenteval/developer-launch"
+"""Root-only: ``CLAUDE_LAUNCHER`` for the simulated developer (its own token file)."""
+DEVELOPER_TOKEN_FILE = f"{CLAUDE_RUN_DIR}/developer-token"
+DEVELOPER_DIR = "/var/lib/agenteval-developer"
+"""The developer's ``claude -p`` home and config (CLAUDE_USER, 0700, emptied after every
+call): the agent's uid cannot enter it, and Claude Code's file tools are denied it."""
 CLAUDE_SUDOERS = "/etc/sudoers.d/agenteval-claude"
 MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json"
 STORE_CLAUDE_STREAM = "agenteval:claude_stream"

@@ -150,3 +150,72 @@ def test_parallel_questions_are_answered_one_at_a_time() -> None:
     answers = asyncio.run(both())
     assert answers[:2] == ["A.", "B."] and "best judgement" in str(answers[2])
     assert len(developer.developer_log()) == 3
+
+
+def test_claude_cli_developer_runs_in_the_sandbox_of_a_subscription_cell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[ModelProfile] = []
+    monkeypatch.setattr(developer, "build_model", lambda p: built.append(p) or p)
+    dev = ModelProfile(name="dev", inspect_model="claude-cli/claude-haiku-5-5")
+    sub = cell(dev).model_copy(
+        update={
+            "model": ModelProfile.model_validate(
+                {
+                    "name": "s",
+                    "inspect_model": "subscription/claude-sonnet-5-5",
+                    "access": "subscription",
+                    "agent_models": {"claude_code": "claude-sonnet-5-5"},
+                }
+            )
+        }
+    )
+    developer.developer_model(sub)
+    developer.developer_model(cell(dev))
+    assert built[0].model_args == {"in_sandbox": True}
+    assert built[1].model_args == {}
+
+
+def test_developer_errors_reach_the_agent_but_plan_limits_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agenteval.providers.claude_cli import ClaudeCliError
+
+    model, _ = recording_model([])
+
+    async def fail(*args: Any, **kwargs: Any) -> ModelOutput:
+        raise ClaudeCliError(kind, "boom")
+
+    model.generate = fail
+    tool = developer.ask_developer(SPEC, model)
+    kind = "error"
+    assert "best judgement" in ask(tool, "Q?")
+    kind = "rate_limited"
+    with pytest.raises(ClaudeCliError):
+        ask(tool, "Q?")
+
+
+def test_sandbox_developer_keeps_the_notes_off_the_command_line() -> None:
+    from agenteval.harnesses import claude_code_subscription as sub
+    from agenteval.providers import claude_cli
+
+    args = claude_cli.claude_command("claude-haiku-5-5", claude_cli.SANDBOX_SYSTEM_PROMPT)
+    assert SPEC not in " ".join(args)
+    assert claude_cli.sandbox_prompt(SPEC, "Q?").startswith(f"<instructions>\n{SPEC}")
+    deny = sub.managed_settings()
+    for tool in ("Read", "Grep", "Glob"):
+        assert f"{tool}(/{constants.DEVELOPER_DIR}/**)" in deny
+    script = sub.developer_dir_script(create=True)
+    assert f"install -d -m 0700 -o {constants.CLAUDE_USER}" in script
+    assert constants.DEVELOPER_TOKEN_FILE in sub.developer_dir_script(create=False)
+
+
+def test_doctor_needs_no_host_claude_for_the_in_sandbox_developer() -> None:
+    from pathlib import Path
+
+    from agenteval.config import expand_matrix, load_profiles, load_run
+    from agenteval.doctor import _sandbox_only_cli
+
+    config = Path(__file__).resolve().parents[1] / "config"
+    cells = expand_matrix(load_run(config / "runs" / "wave1-sub-final.yaml"), load_profiles(config))
+    assert _sandbox_only_cli(cells) == {"claude-haiku-subscription"}

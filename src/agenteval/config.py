@@ -693,6 +693,11 @@ class RunConfig(_Strict):
     """Model profile of the simulated developer that answers ``ask_developer`` questions
     (repo option ``prompt: ticket``). Its inspect model must differ from every agent and
     subagent model of the run, so its cost stays separate in the report."""
+    host_developer_model: str | None = None
+    """Developer for the cells whose model is not on a Claude subscription. A ``claude-cli``
+    developer runs on the sample's own Claude Code in a subscription cell; other cells have
+    none (and the host may have no ``claude``), so they use this profile. It may be one of
+    the agent models: its answers are then counted in that model's usage."""
     limits: Limits = Field(default_factory=Limits)
     retry_attempts: int = Field(default=1, ge=0)
     fail_on_error: float = Field(default=0.5, ge=0)
@@ -1015,6 +1020,18 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
         if run.developer_model
         else None
     )
+    host_developer = (
+        pick("host developer model", [run.host_developer_model], profiles.models)[0]
+        if run.host_developer_model
+        else None
+    )
+    if host_developer is not None and (
+        host_developer.access == "subscription" or developer is None
+    ):
+        raise ConfigError(
+            f"run '{run.name}': host_developer_model needs developer_model and must not use "
+            "a Claude subscription"
+        )
     agent_models = {m.inspect_model for m in [*models, *(w[0] for w in workers.values())]}
     if developer is not None and developer.inspect_model in agent_models:
         raise ConfigError(
@@ -1053,7 +1070,11 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             limits=run.limits,
             epochs=run.epochs,
             subagent_model=workers[harness.name][0] if harness.name in workers else None,
-            developer_model=developer,
+            developer_model=(
+                host_developer
+                if host_developer is not None and model.access != "subscription"
+                else developer
+            ),
             grader_model=(
                 claude_cli_profile(model, profiles)
                 if model.access == "subscription" and suite.name == "injection"

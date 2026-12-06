@@ -178,12 +178,17 @@ def managed_settings_findings(paths: Sequence[Path] | None = None) -> list[str]:
 
 
 def _subscription_checks(
-    models: Sequence[ModelProfile], runner: CommandRunner, problem: Status
+    models: Sequence[ModelProfile],
+    runner: CommandRunner,
+    problem: Status,
+    sandbox_only: frozenset[str] = frozenset(),
 ) -> list[DoctorCheck]:
     """Runs on a Claude subscription: the token (by name only), Docker for the token push,
-    and Claude Code on the host for ``claude-cli`` models (developer, injection grader)."""
+    and Claude Code on the host for ``claude-cli`` models (developer, injection grader),
+    except those in ``sandbox_only`` (run by the sample's own Claude Code)."""
     subscription = any(m.access == "subscription" for m in models)
     cli = [m.name for m in models if m.claude_cli]
+    host_cli = [name for name in cli if name not in sandbox_only]
     if not subscription and not cli:
         return []
     token_set = not missing_env_names([SUBSCRIPTION_TOKEN_ENV])
@@ -203,6 +208,7 @@ def _subscription_checks(
                 docker or "docker not on PATH (the token is pushed with docker cp)",
             )
         )
+    cli = host_cli
     if cli:
         binary = claude_bin()
         path = shutil.which(binary)
@@ -252,6 +258,24 @@ def _run_models(cells: Sequence[MatrixCell]) -> list[ModelProfile]:
             if model is not None:
                 models.setdefault(model.name, model)
     return list(models.values())
+
+
+def _sandbox_only_cli(cells: Sequence[MatrixCell]) -> frozenset[str]:
+    """``claude-cli`` models that only ever serve as the developer of a subscription cell,
+    which the sample's own Claude Code runs (``agenteval.developer.developer_model``)."""
+    in_sandbox = {
+        c.developer_model.name
+        for c in cells
+        if c.subscription and c.developer_model is not None and c.developer_model.claude_cli
+    }
+    on_host = {
+        m.name
+        for c in cells
+        for m in (c.model, c.subagent_model, c.grader_model)
+        + (() if c.subscription else (c.developer_model,))
+        if m is not None
+    }
+    return frozenset(in_sandbox - on_host)
 
 
 def _repo_image_checks(cells: Sequence[MatrixCell], runner: CommandRunner) -> list[DoctorCheck]:
@@ -343,7 +367,7 @@ def doctor(
     else:
         models = _run_models(cells)
         checks += _env_var_checks(models, "fail")
-        checks += _subscription_checks(models, runner, "fail")
+        checks += _subscription_checks(models, runner, "fail", _sandbox_only_cli(cells))
         checks += _repo_image_checks(cells, runner)
     return checks
 
