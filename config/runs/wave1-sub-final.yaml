@@ -36,7 +36,7 @@ suites:
       prompt: ticket
 epochs: 1
 limits:
-  time_limit: 3600
+  time_limit: 5400  # K21 hit 3600 s twice in the first final run
   cost_limit: 5.0  # reference cost; also Claude Code's --max-budget-usd
 retry_attempts: 0
 log_dir: logs/wave1
