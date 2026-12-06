@@ -901,7 +901,12 @@ def _sample_record(
         limit_type=sample.limit.type if sample.limit is not None else None,
         retries=len(sample.error_retries or []),
         scores={name: _score_record(score) for name, score in scores.items()},
-        economics=sample_economics(sample, config.pricing, config.prices()),
+        economics=sample_economics(
+            sample,
+            config.pricing,
+            config.prices(),
+            exclude_models=[m for m, role in config.roles.items() if role == "developer"],
+        ),
         output=clip(sample.output.completion, TEXT_CLIP) if sample.output.choices else None,
         view_command=view,
         sandbox=str_or_none(metadata.get(METADATA_SANDBOX)),

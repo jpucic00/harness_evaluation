@@ -12,6 +12,7 @@ tool: an O-mode worker asks its orchestrator, which can pass a question on.
 from __future__ import annotations
 
 import asyncio
+from copy import copy
 from typing import Any
 
 from inspect_ai.agent import BridgedToolsSpec
@@ -33,6 +34,7 @@ from agenteval.models import build_model
 from agenteval.providers.claude_cli import ClaudeCliError
 
 SERVER_NAME = "developer"
+DEVELOPER_ROLE = "developer"
 MAX_QUESTIONS = 20
 MAX_QUESTION_CHARS = 2000
 MAX_ANSWER_TOKENS = 4000
@@ -79,10 +81,19 @@ def developer_bridge(cell: MatrixCell, state: TaskState) -> list[BridgedToolsSpe
     return [
         BridgedToolsSpec(
             name=SERVER_NAME,
-            tools=[ask_developer(spec, developer_model(cell))],
+            tools=[ask_developer(spec, as_developer(developer_model(cell)))],
             require_proposal=not cell.subscription,
         )
     ]
+
+
+def as_developer(model: Model) -> Model:
+    """A copy of ``model`` whose calls Inspect records under the model role ``developer``
+    (``ModelEvent.role``, ``role_usage``), so the report can leave them out even when the
+    developer is the agent's own model. Inspect tags role models the same way."""
+    tagged = copy(model)
+    tagged._set_role(DEVELOPER_ROLE)
+    return tagged
 
 
 def developer_model(cell: MatrixCell) -> Model:

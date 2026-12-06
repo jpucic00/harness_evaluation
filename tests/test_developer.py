@@ -219,3 +219,18 @@ def test_doctor_needs_no_host_claude_for_the_in_sandbox_developer() -> None:
     config = Path(__file__).resolve().parents[1] / "config"
     cells = expand_matrix(load_run(config / "runs" / "wave1-sub-final.yaml"), load_profiles(config))
     assert _sandbox_only_cli(cells) == {"claude-haiku-subscription"}
+
+
+def test_developer_calls_are_tagged_and_left_out_of_usage() -> None:
+    from inspect_ai.model import ModelUsage
+
+    from agenteval.report.economics import split_usage
+
+    model = get_model("mockllm/developer")
+    tagged = developer.as_developer(model)
+    assert tagged.role == "developer" and model.role is None
+    usage = ModelUsage(input_tokens=100, output_tokens=10, total_tokens=110)
+    dev = ModelUsage(input_tokens=30, output_tokens=5, total_tokens=35)
+    agent, scoring = split_usage({"m": usage}, {"developer": dev})
+    assert (agent.input, agent.output) == (70, 5)
+    assert scoring.total == 0

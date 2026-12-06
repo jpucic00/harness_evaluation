@@ -550,8 +550,6 @@ def _setup(
     ]
     if config.subagent_model:
         setup.details.insert(3, Fact(name="Worker profile", value=config.subagent_model))
-    if config.developer_model:
-        setup.details.append(Fact(name="Developer profile", value=config.developer_model))
     tasks = [t for t in report.run.tasks if t.config == config.key]
     known = {f.name for f in setup.details}
     for field, text in _provenance_fields(config, tasks, samples):

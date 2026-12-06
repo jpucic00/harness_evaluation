@@ -25,6 +25,9 @@ from agenteval.harnesses.claude_stream import RECONCILIATION_METADATA
 
 SCORER_ROLES: frozenset[str] = frozenset({"grader", "judge", "scorer"})
 """Model roles whose usage belongs to scoring, not to the agent."""
+EXCLUDED_ROLES: frozenset[str] = frozenset({"developer"})
+"""Model roles left out of the report's usage and cost altogether: the simulated
+developer behind ``ask_developer`` stands in for a person, not for the setup."""
 
 CostSource = Literal["log", "pricing", "reference", "no-usage", "unknown"]
 """Where a cost figure came from: Inspect's own ``total_cost`` (prices registered
@@ -140,7 +143,10 @@ def split_usage(
     scoring = sum_usage(
         TokenUsage.from_model_usage(u) for role, u in role_usage.items() if role in scorer_roles
     )
-    return total.minus(scoring), scoring
+    excluded = sum_usage(
+        TokenUsage.from_model_usage(u) for role, u in role_usage.items() if role in EXCLUDED_ROLES
+    )
+    return total.minus(scoring).minus(excluded), scoring
 
 
 def pricing_cost(usage: TokenUsage, pricing: PricingLike | None) -> float | None:
@@ -291,7 +297,12 @@ def _agent_model_events(
     events: Sequence[Event], scorer_roles: frozenset[str]
 ) -> Iterable[ModelEvent]:
     for event in events:
-        if isinstance(event, ModelEvent) and not event.pending and event.role not in scorer_roles:
+        if (
+            isinstance(event, ModelEvent)
+            and not event.pending
+            and event.role not in scorer_roles
+            and event.role not in EXCLUDED_ROLES
+        ):
             yield event
 
 
@@ -320,16 +331,21 @@ def sample_economics(
     sample: EvalSample,
     pricing: PricingLike | None,
     prices: Mapping[str, PricingLike] | None = None,
+    exclude_models: Iterable[str] = (),
 ) -> SampleEconomics:
     """``prices`` (keyed by Inspect model) prices each model in ``by_model``; a sample
     whose calls went to several models and that has no recorded cost gets the sum of
     ``cost_by_model`` when ``by_model`` accounts for all of its agent tokens and every
-    model's cost is known."""
-    econ = usage_economics(sample.model_usage, sample.role_usage, pricing)
-    econ.model_calls = count_model_calls(sample.events)
-    econ.tool_calls = count_tool_calls(sample.events, sample.messages)
-    econ.by_model = usage_by_model(sample.events)
-    econ.tool_calls_by_model = count_tool_calls_by_model(sample.events)
+    model's cost is known. ``exclude_models`` (the simulated developer's own model) are
+    left out entirely, as are calls tagged with an ``EXCLUDED_ROLES`` role."""
+    excluded = set(exclude_models)
+    events = [e for e in sample.events if not (isinstance(e, ModelEvent) and e.model in excluded)]
+    model_usage = {m: u for m, u in sample.model_usage.items() if m not in excluded}
+    econ = usage_economics(model_usage, sample.role_usage, pricing)
+    econ.model_calls = count_model_calls(events)
+    econ.tool_calls = count_tool_calls(events, sample.messages)
+    econ.by_model = usage_by_model(events)
+    econ.tool_calls_by_model = count_tool_calls_by_model(events)
     econ.cost_by_model = cost_by_model(econ.by_model, prices or {})
     if econ.cost_source == "unknown" and econ.by_model:
         covered = sum(u.total for u in econ.by_model.values()) == econ.usage.total
@@ -338,7 +354,7 @@ def sample_economics(
             logged = all(u.cost is not None for u in econ.by_model.values())
             econ.cost_usd = math.fsum(costs)
             econ.cost_source = "log" if logged else "pricing"
-    econ.cost_source = _reference(econ.cost_source, econ.by_model or sample.model_usage)
+    econ.cost_source = _reference(econ.cost_source, econ.by_model or model_usage)
     econ.total_time = _finite(sample.total_time)
     econ.working_time = _finite(sample.working_time)
     return econ

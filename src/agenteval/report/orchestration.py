@@ -179,7 +179,7 @@ def orchestration_metrics(
         if not isinstance(event, ModelEvent) or event.pending or event.role in scorer_roles:
             continue
         role = roles.get(event.model)
-        if role == "developer":  # the simulated developer, not the agent
+        if role == "developer" or event.role == "developer":  # the simulated developer
             continue
         if role == "reviewer":  # mode claude-reviews: one model call per review
             if not is_reconciliation(event):
