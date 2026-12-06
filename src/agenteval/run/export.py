@@ -10,7 +10,10 @@ Before anything is written the staged copy is scanned for secrets: exact values 
 run's ``required_env`` variables, of every ``.env`` key and of the usual provider
 variables (also base64, base32, hex, URL-encoded and reversed), and token patterns
 (Anthropic, OpenRouter, AWS, GitHub, PEM private keys). Any hit refuses the export;
-the message names a label and a location, never the value. ``.eval`` files are read
+the message names a label and a location, never the value. Addresses Inspect writes
+into every log (``REDACT_ENV_VARS``, the gateway URL) are first replaced by a
+placeholder in the staged copy, so they block the export only in a form the
+replacement missed. ``.eval`` files are read
 with Inspect's reader (they are zstd-compressed zips), sample by sample.
 
 The run-time snapshot (``agenteval-run.json`` / ``agenteval-run.yaml`` in the log
@@ -34,6 +37,8 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+from zipfile import ZipFile
 
 import yaml
 
@@ -74,6 +79,10 @@ ENV_SECRET_VARS = (
 )
 """Host variables whose values are secret needles whenever they are set."""
 MIN_SECRET_LENGTH = 8
+REDACT_ENV_VARS = ("GATEWAY_BASE_URL",)
+"""Of ``ENV_SECRET_VARS``: addresses, not credentials, that Inspect writes into every log
+of a run that uses them (the model's base URL). Their values, and the URL's host name,
+are replaced by ``<NAME>`` / ``<NAME host>`` in the bundle instead of refusing it."""
 
 BRIDGE_API_KEY = "sk-ant-api03-DOq5tyLPrk9M4hPE"
 """Same as ``agenteval.harnesses.claude_code.BRIDGE_API_KEY`` (asserted by the tests);
@@ -245,6 +254,76 @@ def secret_needles(required_env: Iterable[str]) -> tuple[dict[str, str], list[st
     for name, value in dotenv.items():
         needles.setdefault(value, f".env {name}")
     return needles, unset
+
+
+def redactions() -> dict[str, str]:
+    """``value -> placeholder`` for the set ``REDACT_ENV_VARS``, the URL's host name too
+    (error messages quote it alone)."""
+    dotenv = _dotenv_values()
+    found: dict[str, str] = {}
+    for name in REDACT_ENV_VARS:
+        value = os.environ.get(name) or dotenv.get(name)
+        if not value or len(value) < MIN_SECRET_LENGTH:
+            continue
+        found.setdefault(value, f"<{name}>")
+        try:
+            host = urlsplit(value).hostname
+        except ValueError:
+            host = None
+        if host and len(host) >= MIN_SECRET_LENGTH:
+            found.setdefault(host, f"<{name} host>")
+    return found
+
+
+def _replace(data: bytes, pairs: list[tuple[bytes, bytes]]) -> bytes:
+    for old, new in pairs:
+        data = data.replace(old, new)
+    return data
+
+
+def _redact_eval(path: Path, pairs: list[tuple[bytes, bytes]]) -> bool:
+    """Rewrite the members of one ``.eval`` (a zip of JSON members) with ``pairs``
+    replaced; the placeholders hold no quote or backslash, so the JSON stays valid."""
+    # Registers zstd with zipfile on Python < 3.14 (the .eval members use it).
+    from inspect_ai._util.zipfile import zipfile_compress_kwargs
+
+    changed = False
+    tmp = path.with_name(path.name + ".redacted")
+    try:
+        with ZipFile(path) as src, ZipFile(tmp, "w", **zipfile_compress_kwargs) as dst:
+            # The last member of a name is the live one (Inspect appends header.json).
+            for info in {i.filename: i for i in src.infolist()}.values():
+                data = src.read(info)
+                new = _replace(data, pairs)
+                changed |= new != data
+                with dst.open(info, "w", force_zip64=True) as writer:
+                    writer.write(new)
+        if changed:
+            tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return changed
+
+
+def redact_tree(root: Path, found: Mapping[str, str]) -> int:
+    """Replace every ``found`` value under ``root``, longest first; files changed."""
+    pairs = [
+        (value.encode(), label.encode())
+        for value, label in sorted(found.items(), key=lambda kv: -len(kv[0]))
+    ]
+    if not pairs:
+        return 0
+    changed = 0
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        if path.suffix == ".eval":
+            changed += _redact_eval(path, pairs)
+            continue
+        data = path.read_bytes()
+        new = _replace(data, pairs)
+        if new != data:
+            path.write_bytes(new)
+            changed += 1
+    return changed
 
 
 def _allowed(value: str) -> bool:
@@ -622,6 +701,18 @@ def export_run(
 
         exported_at = datetime.now(UTC).isoformat(timespec="seconds")
         (root / "ANALYSIS.md").write_text(ANALYSIS.format(run_id=run_id, exported_at=exported_at))
+
+        to_redact = redactions()
+        try:
+            redacted = redact_tree(root, to_redact)
+        except Exception as ex:
+            raise ConfigError(
+                f"cannot redact the logs ({type(ex).__name__}); nothing was written"
+            ) from None
+        if redacted:
+            labels = {v.split(" ")[0].strip("<>") for v in to_redact.values()}
+            redacted_vars = ", ".join(sorted(labels))
+            notes.append(f"{redacted_vars}: replaced by a <placeholder> in {redacted} file(s)")
 
         logs, models = _log_facts(headers)
         required = [name for model in models for name in model["required_env"]]

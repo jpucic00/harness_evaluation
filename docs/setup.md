@@ -453,7 +453,11 @@ Before writing, the export scans everything it packs, every sample of every `.ev
 for secrets: the values of the run's `required_env` variables, of every `.env` key and of the
 usual provider variables when set (also base64, hex and URL-encoded, wrapped or not), and
 Anthropic, OpenRouter, AWS and GitHub token patterns and private key blocks (also cut short).
-The bridge placeholder key and the canaries are allowed. Any hit refuses the export and writes nothing; the message names
+The bridge placeholder key and the canaries are allowed. `GATEWAY_BASE_URL` is an address
+Inspect writes into every log of a gateway run, so it is replaced first: the URL becomes
+`<GATEWAY_BASE_URL>` and its host name `<GATEWAY_BASE_URL host>` in every packed file (a
+note counts the files); only a form the replacement missed (base64, URL-encoded) still
+refuses. Any hit refuses the export and writes nothing; the message names
 the variable or pattern and where it was found, never the value. A `required_env` variable
 that is not set in the exporting shell (or `.env`) cannot be checked; the export says so in a
 note, so export from a shell where the run's keys are set. Absolute home paths

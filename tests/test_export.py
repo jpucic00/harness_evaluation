@@ -25,6 +25,7 @@ from inspect_ai.log import (
     EvalSample,
     EvalSpec,
     EvalStats,
+    read_eval_log,
     write_eval_log,
 )
 from inspect_ai.model import ChatMessageUser, ModelOutput
@@ -354,6 +355,54 @@ def test_unset_required_env_is_a_note(tmp_path: Path, monkeypatch: pytest.Monkey
         member = tar.extractfile(f"{RUN_ID}/MANIFEST.json")
         assert member is not None
         assert note in json.loads(member.read())["notes"]
+
+
+GATEWAY_URL = "https://llm-gateway.corp.example/v1"
+
+
+def test_gateway_url_is_replaced_not_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GATEWAY_BASE_URL", GATEWAY_URL)
+    sample = _sample(
+        events=[InfoEvent(data={"error": "connect timeout to llm-gateway.corp.example:443"})],
+        store={"call": f"POST {GATEWAY_URL}/chat/completions"},
+    )
+    _run_dirs(tmp_path, [sample])
+    (tmp_path / "reports" / RUN_ID / "data.json").write_text(json.dumps({"url": GATEWAY_URL}))
+
+    result = invoke(RUN_ID)
+    assert result.exit_code == 0, result.output
+    assert "GATEWAY_BASE_URL: replaced by a <placeholder> in 2 file(s)" in result.output
+    tar_path = tmp_path / "exports" / f"{RUN_ID}.tar.gz"
+    with tarfile.open(tar_path) as tar:
+        tar.extractall(tmp_path / "x", filter="data")
+    root = tmp_path / "x" / RUN_ID
+    for path in root.rglob("*"):
+        if path.is_file() and path.suffix != ".eval":
+            assert "llm-gateway.corp.example" not in path.read_text()
+    assert json.loads((root / "report" / "data.json").read_text()) == {"url": "<GATEWAY_BASE_URL>"}
+    (good,) = [
+        p for p in (root / "logs").glob("*.eval") if read_eval_log(str(p)).status == "success"
+    ]
+    log = read_eval_log(str(good))
+    assert log.samples is not None
+    (redacted,) = log.samples
+    assert redacted.store == {"call": "POST <GATEWAY_BASE_URL>/chat/completions"}
+    dumped = redacted.model_dump_json()
+    assert "llm-gateway.corp.example" not in dumped
+    assert "connect timeout to <GATEWAY_BASE_URL host>:443" in dumped
+
+
+def test_gateway_url_in_another_encoding_still_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GATEWAY_BASE_URL", GATEWAY_URL)
+    _run_dirs(tmp_path, [_sample(prompt=f"decode {_b64(GATEWAY_URL)}")])
+    with pytest.raises(export.ExportRefused) as refused:
+        _export()
+    assert "GATEWAY_BASE_URL (base64) in logs/" in str(refused.value)
+    assert not (tmp_path / "exports").exists()
 
 
 def test_patterns_in_report_and_dotenv_values(tmp_path: Path) -> None:
