@@ -219,7 +219,9 @@ def test_doctor_needs_no_host_claude_for_the_in_sandbox_developer() -> None:
     config = Path(__file__).resolve().parents[1] / "config"
     profiles = load_profiles(config)
     cells = expand_matrix(load_run(config / "runs" / "wave1-sub-final.yaml"), profiles)
-    assert _sandbox_only_cli(cells) == {"claude-haiku-subscription"}
+    assert _sandbox_only_cli(cells) == {"claude-haiku-subscription", "claude-sonnet-cli"}
+    final_review = next(c for c in cells if c.harness.name == "opencode-claude-reviews-none")
+    assert final_review.claude_in_sandbox and not final_review.subscription
     solo = next(c for c in cells if c.harness.name == "opencode-solo-none")
     assert not solo.claude_in_sandbox
     assert solo.developer_model is not None and solo.developer_model.name == "gateway-qwen"
