@@ -17,8 +17,10 @@ commit; a follow-up sees only the diff since the last reviewed tree, plus the pr
 findings. Code that was already reviewed is never sent again. At most
 ``Reviewer.max_reviews`` reviews per sample.
 
-The reviewer is a plain text model on the host (e.g. ``claude-cli/claude-sonnet-5-5``): it
-gets the ticket the agent got and the diff, no tools and nothing else from the sandbox.
+The reviewer is a plain text model (e.g. ``claude-cli/claude-sonnet-5-5``, run on the Claude
+Code in the cell's environment): it gets the ticket the agent got, the developer's answers to
+the agent's questions (ticket prompts), and the diff; no tools and nothing else from the
+sandbox.
 Its calls are model events of the reviewer model (role ``reviewer`` in the report). Every
 review goes to the sample store (``STORE_REVIEW``).
 """
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -38,7 +41,7 @@ from inspect_ai.util import SandboxEnvironment, sandbox, store
 
 from agenteval.config import MatrixCell, Reviewer
 from agenteval.constants import STATE_DIR, STORE_REVIEW
-from agenteval.developer import helper_model
+from agenteval.developer import developer_log, helper_model
 from agenteval.providers.claude_cli import ClaudeCliError
 from agenteval.scorers.freeze import exclude_pathspecs
 from agenteval.scorers.repo_grade import GIT_BASE_ENV, GIT_ROOT, PRISTINE_GIT
@@ -50,6 +53,8 @@ REVIEW_DIR = f"{STATE_DIR}/review"
 GIT_TIMEOUT = 120
 MAX_REVIEW_TOKENS = 8000
 MAX_SUMMARY_CHARS = 4000
+MAX_DEVELOPER_CHARS = 12000
+"""Room for the developer's answers in a review prompt; the earliest are dropped first."""
 
 Trigger = Literal["agent", "hook"]
 Verdict = Literal["approve", "changes", "unknown"]
@@ -63,8 +68,9 @@ approves your changes or the review limit is reached."""
 
 SYSTEM_PROMPT = """\
 You are a senior engineer reviewing a colleague's change before it is merged. You get the \
-ticket they worked on and their diff. You cannot run anything or open other files: judge \
-from the ticket and the diff.
+ticket they worked on and their diff, and sometimes the questions they asked the ticket's \
+author with the answers: those answers are part of the requirements. You cannot run \
+anything or open other files: judge from the ticket, the answers and the diff.
 
 Look for what would make the change wrong or incomplete: requirements of the ticket that \
 are missed or misread, bugs, unhandled edge cases, broken existing behaviour, missing or \
@@ -124,8 +130,15 @@ def review_prompt(
     summary: str | None,
     previous: list[dict[str, Any]],
     truncated: bool,
+    answers: Sequence[dict[str, Any]] = (),
 ) -> str:
     parts = [f"<ticket>\n{ticket.strip()}\n</ticket>"]
+    qa = developer_answers(answers)
+    if qa:
+        parts.append(
+            "The engineer asked the ticket's author these questions; the answers are part of "
+            f"the requirements:\n<developer_answers>\n{qa}\n</developer_answers>"
+        )
     if summary:
         parts.append(f"<author_summary>\n{summary.strip()}\n</author_summary>")
     if previous:
@@ -139,6 +152,23 @@ def review_prompt(
     note = "\n(The diff was cut at the size limit; review what is shown.)" if truncated else ""
     parts.append(f"<diff>\n{diff}\n</diff>{note}")
     return "\n\n".join(parts)
+
+
+def developer_answers(entries: Sequence[dict[str, Any]], limit: int = MAX_DEVELOPER_CHARS) -> str:
+    """The answered developer questions as Q/A text, the latest kept when over ``limit``."""
+    blocks = [
+        f"Q: {str(e.get('question', '')).strip()}\nA: {str(e.get('answer', '')).strip()}"
+        for e in entries
+        if e.get("answered")
+    ]
+    kept: list[str] = []
+    size = 0
+    for block in reversed(blocks):
+        size += len(block) + 2
+        if size > limit:
+            break
+        kept.append(block)
+    return "\n\n".join(reversed(kept))
 
 
 @dataclass
@@ -303,8 +333,14 @@ class ReviewSession:
         assert self._base_tree is not None
         old = last or self._base_tree
         diff, truncated = await self._diff(old, tree)
+        answers = developer_log()
         prompt = review_prompt(
-            self.ticket, diff, summary=summary, previous=reviews, truncated=truncated
+            self.ticket,
+            diff,
+            summary=summary,
+            previous=reviews,
+            truncated=truncated,
+            answers=answers,
         )
         try:
             output = await self.model.generate(
@@ -328,6 +364,7 @@ class ReviewSession:
                 "follow_up": bool(reviews),
                 "diff_chars": len(diff),
                 "truncated": truncated,
+                "developer_answers": sum(1 for e in answers if e.get("answered")),
                 "summary": summary,
                 "verdict": verdict,
                 "review": text,

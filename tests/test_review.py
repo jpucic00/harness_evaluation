@@ -175,6 +175,55 @@ def test_the_review_limit_ends_reviews(repo: Path) -> None:
     assert len(seen) == 1
 
 
+def test_reviews_see_the_developer_answers(repo: Path) -> None:
+    from inspect_ai.util import store
+
+    sess, seen = session(repo, ["VERDICT: CHANGES\n1. x", "VERDICT: APPROVE"])
+    store().set(
+        constants.STORE_DEVELOPER,
+        [
+            {"question": "Allow DER padding?", "answer": "No, reject it.", "answered": True},
+            {"question": "Spare?", "answer": "I'm out of time.", "answered": False},
+        ],
+    )
+
+    async def flow() -> None:
+        await sess.start()
+        (repo / "Verify.java").write_text("changed\n")
+        await sess.review("agent")
+        log = store().get(constants.STORE_DEVELOPER)
+        log.append({"question": "Max length?", "answer": "72 bytes.", "answered": True})
+        store().set(constants.STORE_DEVELOPER, log)
+        (repo / "Verify.java").write_text("changed again\n")
+        await sess.review("agent")
+
+    run(flow())
+    first, follow = seen[0][1].text, seen[1][1].text
+    assert "<developer_answers>" in first
+    assert "Q: Allow DER padding?\nA: No, reject it." in first
+    assert "Spare?" not in first and "Max length?" not in first
+    assert "Q: Max length?\nA: 72 bytes." in follow and "Allow DER padding?" in follow
+    assert [e["developer_answers"] for e in sess.reviews()] == [1, 2]
+
+
+def test_no_developer_answers_no_block(repo: Path) -> None:
+    sess, seen = session(repo, ["VERDICT: APPROVE"])
+
+    async def flow() -> None:
+        await sess.start()
+        (repo / "Verify.java").write_text("changed\n")
+        await sess.review("agent")
+
+    run(flow())
+    assert "<developer_answers>" not in seen[0][1].text
+
+
+def test_developer_answers_keep_the_latest_within_the_limit() -> None:
+    entries = [{"question": f"q{i}", "answer": "a" * 40, "answered": True} for i in range(5)]
+    text = review.developer_answers(entries, limit=120)
+    assert "q4" in text and "q3" in text and "q2" not in text and "q0" not in text
+
+
 def test_long_diffs_are_cut(repo: Path) -> None:
     sess, seen = session(repo, ["VERDICT: APPROVE"], max_diff_chars=1000)
 
