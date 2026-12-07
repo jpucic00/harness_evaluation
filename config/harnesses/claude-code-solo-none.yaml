@@ -5,8 +5,9 @@ extends: claude-code-none
 description: "S2 claude-solo: Claude Code alone, no inner sandbox"
 mode: claude-solo
 env:
-  # Bash calls (builds, test runs, worker calls) may take up to 30 min.
-  BASH_DEFAULT_TIMEOUT_MS: "1800000"
-  BASH_MAX_TIMEOUT_MS: "1800000"
-  # Baked into opencode-worker for the workers' own Bash tool (below Claude's timeout).
+  # Bash calls (builds, test runs, worker calls) may take up to 60 min: a Qwen worker on the
+  # slow gateway needs up to 59 min (claude-code-worker-none).
+  BASH_DEFAULT_TIMEOUT_MS: "3600000"
+  BASH_MAX_TIMEOUT_MS: "3600000"
+  # Baked into opencode-worker for the workers' own Bash tool (one build or test run).
   OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS: "1740000"

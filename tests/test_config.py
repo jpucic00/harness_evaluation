@@ -538,7 +538,7 @@ def test_wave1_mode_profiles_load() -> None:
     base = harnesses["claude-code-worker-none"]
     assert base.mode is None and base.skill is None
     assert base.subagents is not None
-    assert (base.subagents.time_limit, base.subagents.quiet_limit) == (1740, 1500)
+    assert (base.subagents.time_limit, base.subagents.quiet_limit) == (3540, 3300)
     for name in ("claude-code-qwen-explores-none", "claude-code-qwen-codes-steps-none"):
         assert harnesses[name].subagents == base.subagents
         assert harnesses[name].env == harnesses["claude-code-solo-none"].env

@@ -7,7 +7,7 @@
 # reference cost); no Claude Code is needed on the host. Qwen runs on the internal gateway
 # (GATEWAY_BASE_URL, GATEWAY_API_KEY, VPN). Needs CLAUDE_CODE_OAUTH_TOKEN and the three
 # task images. Same log_dir as
-# wave1-sub-final, so one report can cover both runs. 3 samples, roughly 1-3 hours.
+# wave1-sub-final, so one report can cover both runs. 3 samples, roughly 1-4 hours.
 #   agenteval doctor --run wave1-sub-final-claude-reviews
 #   agenteval run wave1-sub-final-claude-reviews --dry-run
 description: "Final (subscription + gateway Qwen): claude-reviews (Qwen codes, Claude reviews) on K3, K6, K21, tickets + developer"
@@ -23,7 +23,7 @@ suites:
       prompt: ticket
 epochs: 1
 limits:
-  time_limit: 5400  # K21 hit 3600 s twice in the first final run
+  time_limit: 9000  # Qwen workers on the slow gateway: up to 59 min per call
   cost_limit: 5.0  # reference cost
 retry_attempts: 0
 log_dir: logs/wave1

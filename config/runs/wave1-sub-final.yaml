@@ -14,7 +14,7 @@
 # internal gateway (GATEWAY_BASE_URL, GATEWAY_API_KEY, VPN). Needs CLAUDE_CODE_OAUTH_TOKEN
 # (`claude setup-token`) and the three task images
 # (`agenteval repo build keycloak --task <id>`). One sample at a time; a plan limit stops
-# the run. 15 samples, roughly 5-6 hours.
+# the run. 15 samples, roughly 5-8 hours (at most 2.5 h each).
 #   agenteval doctor --run wave1-sub-final
 #   agenteval run wave1-sub-final --dry-run
 description: "Final (subscription + gateway Qwen): 2 baselines + 3 orchestrations on K3, K6, K21, tickets + developer"
@@ -36,7 +36,7 @@ suites:
       prompt: ticket
 epochs: 1
 limits:
-  time_limit: 5400  # K21 hit 3600 s twice in the first final run
+  time_limit: 9000  # Qwen workers on the slow gateway: up to 59 min per call
   cost_limit: 5.0  # reference cost; also Claude Code's --max-budget-usd
 retry_attempts: 0
 log_dir: logs/wave1

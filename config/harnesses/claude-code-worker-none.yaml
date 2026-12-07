@@ -9,10 +9,11 @@ subagents:
   # Model profile serving the workers (a run file's subagent_model: overrides it).
   model: qwen38-27b
   opencode_version: "1.19.3"
-  # A worker call is stopped after 29 min (below the 30 min Bash timeout), or after 25 min
+  # A worker call is stopped after 59 min (below the 60 min Bash timeout), or after 55 min
   # without any output. OpenCode's piped output can arrive in blocks, so on a slow gateway
-  # a working worker printed nothing for over 5 min (wave1-sub-tickets, 2026-12-04: every
-  # call past 300 s was stopped). The early hang this guards against (stdin) is fixed in
-  # the worker script, so the limit is only a backstop.
-  time_limit: 1740
-  quiet_limit: 1500
+  # a working worker prints nothing for a long time: wave1-sub-tickets (2026-12-04) lost
+  # every call past 300 s, wave1-sub-final (2026-12-06) four calls at the old 25 min quiet
+  # limit. The early hang this guards against (stdin) is fixed in the worker script, so the
+  # limit is only a backstop. It must stay above the gateway's attempt_timeout.
+  time_limit: 3540
+  quiet_limit: 3300

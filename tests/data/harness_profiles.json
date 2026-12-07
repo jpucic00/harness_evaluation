@@ -57,8 +57,8 @@
     "agent_model": null,
     "description": "O1 qwen-explores: research goes to a read-only worker, Claude edits, no inner sandbox",
     "env": {
-      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
-      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "BASH_DEFAULT_TIMEOUT_MS": "3600000",
+      "BASH_MAX_TIMEOUT_MS": "3600000",
       "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
     },
     "inner_sandbox": {
@@ -81,9 +81,9 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 1500,
+      "quiet_limit": 3300,
       "runner": "opencode",
-      "time_limit": 1740
+      "time_limit": 3540
     },
     "system_prompt": null,
     "version": "2.1.292"
@@ -93,8 +93,8 @@
     "agent_model": null,
     "description": "O2 qwen-codes-steps: the worker makes the code changes, Claude plans and reviews, no inner sandbox",
     "env": {
-      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
-      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "BASH_DEFAULT_TIMEOUT_MS": "3600000",
+      "BASH_MAX_TIMEOUT_MS": "3600000",
       "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
     },
     "inner_sandbox": {
@@ -117,9 +117,9 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 1500,
+      "quiet_limit": 3300,
       "runner": "opencode",
-      "time_limit": 1740
+      "time_limit": 3540
     },
     "system_prompt": null,
     "version": "2.1.292"
@@ -129,8 +129,8 @@
     "agent_model": null,
     "description": "O3 qwen-codes-spec: one spec, one worker run, Claude verifies, no inner sandbox",
     "env": {
-      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
-      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "BASH_DEFAULT_TIMEOUT_MS": "3600000",
+      "BASH_MAX_TIMEOUT_MS": "3600000",
       "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
     },
     "inner_sandbox": {
@@ -153,9 +153,9 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 1500,
+      "quiet_limit": 3300,
       "runner": "opencode",
-      "time_limit": 1740
+      "time_limit": 3540
     },
     "system_prompt": null,
     "version": "2.1.292"
@@ -236,8 +236,8 @@
     "agent_model": null,
     "description": "S2 claude-solo: Claude Code alone, no inner sandbox",
     "env": {
-      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
-      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "BASH_DEFAULT_TIMEOUT_MS": "3600000",
+      "BASH_MAX_TIMEOUT_MS": "3600000",
       "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
     },
     "inner_sandbox": {
@@ -366,8 +366,8 @@
     "agent_model": null,
     "description": "Claude Code with an OpenCode worker (base of the Claude-led modes), no inner sandbox",
     "env": {
-      "BASH_DEFAULT_TIMEOUT_MS": "1800000",
-      "BASH_MAX_TIMEOUT_MS": "1800000",
+      "BASH_DEFAULT_TIMEOUT_MS": "3600000",
+      "BASH_MAX_TIMEOUT_MS": "3600000",
       "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS": "1740000"
     },
     "inner_sandbox": {
@@ -390,9 +390,9 @@
       "max_calls": null,
       "model": "qwen38-27b",
       "opencode_version": "1.19.3",
-      "quiet_limit": 1500,
+      "quiet_limit": 3300,
       "runner": "opencode",
-      "time_limit": 1740
+      "time_limit": 3540
     },
     "system_prompt": null,
     "version": "2.1.292"

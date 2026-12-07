@@ -139,7 +139,9 @@ def test_gateway_profiles_connect_directly() -> None:
     gateways = [p for p in profiles.values() if p.inspect_model.startswith("openai-api/gateway/")]
     assert gateways
     for profile in gateways:
-        assert profile.connection == Connection(proxy="direct", attempt_timeout=900), profile.name
+        slow = profile.name == "gateway-qwen"  # long reasoning on a slow gateway
+        expected = Connection(proxy="direct", attempt_timeout=1500 if slow else 900)
+        assert profile.connection == expected, profile.name
     assert profiles["qwen38-27b"].connection is None  # OpenRouter keeps Inspect's client
 
 
