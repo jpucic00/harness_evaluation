@@ -121,6 +121,11 @@ def install_agent(cell: MatrixCell, user: str | None = None) -> Solver:
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
         await install_opencode(sandbox(), version, run_user)
+        if cell.claude_in_sandbox:
+            # imported here: that module imports the Claude Code harness
+            from agenteval.harnesses.claude_code_subscription import install_helper_claude
+
+            await install_helper_claude(sandbox(), cell, run_user)
         return state
 
     return solve

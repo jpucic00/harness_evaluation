@@ -141,6 +141,9 @@ AGENT_BASH = "/usr/local/libexec/agenteval/agent-bash"
 """Claude Code's ``CLAUDE_CODE_SHELL``: runs each command as the agent through sudo. The
 path must contain ``bash`` or Claude Code ignores it."""
 CLAUDE_LAUNCHER = "/usr/local/libexec/agenteval/claude-launch"
+HELPER_CLAUDE_VERSION = "2.1.292"
+"""Claude Code installed in an OpenCode cell's environment for its ``claude-cli`` reviewer
+and developer (the version the claude_code harnesses pin)."""
 DEVELOPER_LAUNCHER = "/usr/local/libexec/agenteval/developer-launch"
 """Root-only: ``CLAUDE_LAUNCHER`` for the simulated developer (its own token file)."""
 DEVELOPER_TOKEN_FILE = f"{CLAUDE_RUN_DIR}/developer-token"

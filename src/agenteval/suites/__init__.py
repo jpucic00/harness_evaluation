@@ -147,7 +147,7 @@ def build_task(cell: MatrixCell) -> Task:
         sandbox=sandbox_spec(
             cell.environment,
             inner_sandbox=cell.harness.inner_sandbox.type,
-            filtered_network=cell.subscription,
+            filtered_network=cell.claude_in_sandbox,
         ),
         metadata={**(task.metadata or {}), **metadata},
         epochs=cell.epochs,

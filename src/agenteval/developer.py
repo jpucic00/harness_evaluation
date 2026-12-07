@@ -28,7 +28,7 @@ from inspect_ai.solver import TaskState
 from inspect_ai.tool import Tool, tool
 from inspect_ai.util import store
 
-from agenteval.config import CLAUDE_CLI_API, MatrixCell
+from agenteval.config import CLAUDE_CLI_API, MatrixCell, ModelProfile
 from agenteval.constants import METADATA_DEVELOPER_SPEC, STORE_DEVELOPER
 from agenteval.models import build_model
 from agenteval.providers.claude_cli import ClaudeCliError
@@ -97,12 +97,17 @@ def as_developer(model: Model) -> Model:
 
 
 def developer_model(cell: MatrixCell) -> Model:
-    """The developer's model. A ``claude-cli`` developer in a Claude subscription cell runs
-    on the sample's own Claude Code in the sandbox (``in_sandbox``), not on the host."""
-    profile = cell.developer_model
-    if profile is None:
+    """The developer's model (``helper_model``)."""
+    if cell.developer_model is None:
         raise ValueError(f"{cell.task_name}: a ticket sample needs the run's developer_model")
-    if cell.subscription and profile.inspect_model.startswith(f"{CLAUDE_CLI_API}/"):
+    return helper_model(cell, cell.developer_model)
+
+
+def helper_model(cell: MatrixCell, profile: ModelProfile) -> Model:
+    """A developer or reviewer model. A ``claude-cli`` model in a cell with Claude Code in
+    the environment (``claude_in_sandbox``) runs on that Claude Code (``in_sandbox``), not
+    on the host."""
+    if cell.claude_in_sandbox and profile.inspect_model.startswith(f"{CLAUDE_CLI_API}/"):
         profile = profile.model_copy(
             update={"model_args": {**profile.model_args, "in_sandbox": True}}
         )

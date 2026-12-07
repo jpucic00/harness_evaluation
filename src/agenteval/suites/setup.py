@@ -384,7 +384,7 @@ def prepare_sample(cell: MatrixCell, user: str | None = None) -> Solver:
 
         await run_root_sh(sbox, collector_script(), "collector")
 
-        filtered = cell.subscription
+        filtered = cell.claude_in_sandbox
         if filtered:
             await run_root_sh(sbox, subscription_users_script(), "subscription users")
         egress_result = await run_root(

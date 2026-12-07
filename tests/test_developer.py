@@ -217,8 +217,36 @@ def test_doctor_needs_no_host_claude_for_the_in_sandbox_developer() -> None:
     from agenteval.doctor import _sandbox_only_cli
 
     config = Path(__file__).resolve().parents[1] / "config"
-    cells = expand_matrix(load_run(config / "runs" / "wave1-sub-final.yaml"), load_profiles(config))
+    profiles = load_profiles(config)
+    cells = expand_matrix(load_run(config / "runs" / "wave1-sub-final.yaml"), profiles)
     assert _sandbox_only_cli(cells) == {"claude-haiku-subscription"}
+    solo = next(c for c in cells if c.harness.name == "opencode-solo-none")
+    assert not solo.claude_in_sandbox
+    assert solo.developer_model is not None and solo.developer_model.name == "gateway-qwen"
+    run = load_run(config / "runs" / "wave1-sub-final-claude-reviews.yaml")
+    (review,) = expand_matrix(run, profiles)
+    assert _sandbox_only_cli([review]) == {"claude-haiku-subscription", "claude-sonnet-cli"}
+    assert review.claude_in_sandbox and not review.subscription
+    # its container runs the Haiku developer too; qwen-solo keeps the gateway developer
+    assert review.developer_model is not None
+    assert review.developer_model.name == "claude-haiku-subscription"
+
+
+def test_reviewer_runs_on_the_sandbox_claude_of_its_cell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+
+    from agenteval.config import expand_matrix, load_profiles, load_run
+
+    built: list[ModelProfile] = []
+    monkeypatch.setattr(developer, "build_model", lambda p: built.append(p) or p)
+    config = Path(__file__).resolve().parents[1] / "config"
+    run = load_run(config / "runs" / "wave1-sub-final-claude-reviews.yaml")
+    (review,) = expand_matrix(run, load_profiles(config))
+    assert review.reviewer_model is not None
+    developer.helper_model(review, review.reviewer_model)
+    assert built[-1].model_args.get("in_sandbox") is True
 
 
 def test_developer_calls_are_tagged_and_left_out_of_usage() -> None:

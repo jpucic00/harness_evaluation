@@ -365,8 +365,11 @@ needs Claude Code on the host (`claude` on `PATH`, or `AGENTEVAL_CLAUDE_BIN`). A
 run's developer can be `claude-haiku-subscription`: in a subscription cell the sample's own
 Claude Code runs it in the container (as `claudecli`, through the egress proxy, in a 0700
 directory the agent cannot read, with the developer's notes on stdin only), so it needs no
-host `claude`. Cells without a subscription (qwen-solo) have no Claude Code in the container; the
-run's `host_developer_model` (e.g. `gateway-qwen`) answers for them. Each host call runs in an empty directory with a
+host `claude`. A claude-reviews cell (OpenCode with a `claude-cli/` reviewer) gets the same
+Claude Code in its container, with the subscription users and the filtered egress rule,
+only for its reviewer and developer; neither runs on the host. Other cells without a
+subscription (qwen-solo) have no Claude Code in the container; the run's
+`host_developer_model` (e.g. `gateway-qwen`) answers for them. Each host call runs in an empty directory with a
 throwaway config dir, no tools and no settings, gets the token on a file descriptor and no
 `ANTHROPIC_*` variable. This uses Claude Code as a plain text model; whether that counts as
 ordinary use of Claude Code under Anthropic's terms is your call (`claude-haiku-api` is the

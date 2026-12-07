@@ -356,7 +356,7 @@ def repo_dataset(
                 sandbox=sandbox_spec(
                     env,
                     inner_sandbox=cell.harness.inner_sandbox.type,
-                    filtered_network=cell.subscription,
+                    filtered_network=cell.claude_in_sandbox,
                     image=image,
                     resources=definition.resources if definition else None,
                 ),

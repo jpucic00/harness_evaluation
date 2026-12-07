@@ -796,6 +796,15 @@ class MatrixCell(_Strict):
         return self.model.access == "subscription"
 
     @property
+    def claude_in_sandbox(self) -> bool:
+        """Claude Code runs in the environment: as the agent (``subscription``), or for a
+        ``claude-cli`` reviewer, which then runs there instead of on the host. Such a cell
+        gets the subscription users and the filtered egress rule."""
+        return self.subscription or (
+            self.reviewer_model is not None and self.reviewer_model.claude_cli
+        )
+
+    @property
     def uses_subscription(self) -> bool:
         """The cell spends the user's subscription anywhere: Claude Code in the environment,
         or a host-side ``claude-cli`` developer, reviewer or grader model."""
@@ -1120,7 +1129,9 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
             subagent_model=workers[harness.name][0] if harness.name in workers else None,
             developer_model=(
                 host_developer
-                if host_developer is not None and model.access != "subscription"
+                if host_developer is not None
+                and model.access != "subscription"
+                and not _claude_cli(reviewers.get(harness.name))
                 else developer
             ),
             reviewer_model=reviewers.get(harness.name),
@@ -1135,9 +1146,13 @@ def expand_matrix(run: RunConfig, profiles: ProfileSet) -> list[MatrixCell]:
         for environment in environments
     ]
     for cell in cells:
-        if cell.subscription:
+        if cell.claude_in_sandbox:
             check_subscription_cell(cell)
     return cells
+
+
+def _claude_cli(model: ModelProfile | None) -> bool:
+    return model is not None and model.claude_cli
 
 
 def check_subscription_cell(cell: MatrixCell) -> None:
@@ -1156,7 +1171,7 @@ def check_subscription_cell(cell: MatrixCell) -> None:
     subagents = harness.subagents
     rules = [
         (
-            harness.agent == "claude_code",
+            harness.agent == "claude_code" or not cell.subscription,
             f"a claude_code harness ('{harness.name}' is {harness.agent})",
         ),
         (
@@ -1183,8 +1198,13 @@ def check_subscription_cell(cell: MatrixCell) -> None:
     broken = [rule for ok, rule in rules if not ok]
     if broken:
         raise ConfigError(
-            f"run '{cell.run}': {cell.task_name}: model '{cell.model.name}' uses a Claude "
-            f"subscription, which needs {'; '.join(broken)}"
+            f"run '{cell.run}': {cell.task_name}: "
+            + (
+                f"model '{cell.model.name}' uses a Claude subscription"
+                if cell.subscription
+                else "its claude-cli reviewer runs on Claude Code in the environment"
+            )
+            + f", which needs {'; '.join(broken)}"
         )
 
 

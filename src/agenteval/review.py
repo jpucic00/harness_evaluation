@@ -38,7 +38,8 @@ from inspect_ai.util import SandboxEnvironment, sandbox, store
 
 from agenteval.config import MatrixCell, Reviewer
 from agenteval.constants import STATE_DIR, STORE_REVIEW
-from agenteval.models import build_model
+from agenteval.developer import helper_model
+from agenteval.providers.claude_cli import ClaudeCliError
 from agenteval.scorers.freeze import exclude_pathspecs
 from agenteval.scorers.repo_grade import GIT_BASE_ENV, GIT_ROOT, PRISTINE_GIT
 
@@ -305,10 +306,16 @@ class ReviewSession:
         prompt = review_prompt(
             self.ticket, diff, summary=summary, previous=reviews, truncated=truncated
         )
-        output = await self.model.generate(
-            [ChatMessageSystem(content=SYSTEM_PROMPT), ChatMessageUser(content=prompt)],
-            config=GenerateConfig(max_tokens=MAX_REVIEW_TOKENS),
-        )
+        try:
+            output = await self.model.generate(
+                [ChatMessageSystem(content=SYSTEM_PROMPT), ChatMessageUser(content=prompt)],
+                config=GenerateConfig(max_tokens=MAX_REVIEW_TOKENS),
+            )
+        except ClaudeCliError as error:
+            if error.kind not in ("error", "api_error"):
+                raise  # plan limit, refused login: the run stops
+            self._append({"event": "skipped", "trigger": trigger, "reason": "reviewer_error"})
+            return "The review is unavailable right now. Finish when the tests pass.", None
         text = output.completion.strip() or "VERDICT: APPROVE\n(The reviewer gave no findings.)"
         verdict = parse_verdict(text)
         self._append(
@@ -339,7 +346,7 @@ def review_session(cell: MatrixCell, state: TaskState) -> ReviewSession | None:
         raise ValueError(f"{cell.task_name}: harness reviewer has no resolved model")
     return ReviewSession(
         reviewer=reviewer,
-        model=build_model(cell.reviewer_model),
+        model=helper_model(cell, cell.reviewer_model),
         ticket=state.input_text,
         workspace=cell.environment.workspace,
         excludes=task_excludes(state),

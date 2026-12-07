@@ -261,18 +261,20 @@ def _run_models(cells: Sequence[MatrixCell]) -> list[ModelProfile]:
 
 
 def _sandbox_only_cli(cells: Sequence[MatrixCell]) -> frozenset[str]:
-    """``claude-cli`` models that only ever serve as the developer of a subscription cell,
-    which the sample's own Claude Code runs (``agenteval.developer.developer_model``)."""
+    """``claude-cli`` models that only ever serve as the developer or reviewer of a cell
+    with Claude Code in the environment, which runs them (``developer.helper_model``)."""
     in_sandbox = {
-        c.developer_model.name
+        m.name
         for c in cells
-        if c.subscription and c.developer_model is not None and c.developer_model.claude_cli
+        if c.claude_in_sandbox
+        for m in (c.developer_model, c.reviewer_model)
+        if m is not None and m.claude_cli
     }
     on_host = {
         m.name
         for c in cells
         for m in (c.model, c.subagent_model, c.grader_model)
-        + (() if c.subscription else (c.developer_model,))
+        + (() if c.claude_in_sandbox else (c.developer_model, c.reviewer_model))
         if m is not None
     }
     return frozenset(in_sandbox - on_host)

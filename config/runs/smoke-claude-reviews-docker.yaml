@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../schema/run.schema.json
+# Offline smoke for mode claude-reviews in Docker: the mock agent model with the review
+# harness on toy-01. The cell gets Claude Code in its container for the reviewer (the
+# subscription users, the filtered egress rule and the egress proxy), and OpenCode still
+# reaches Inspect's bridge. The mock agent changes no code, so no review runs and nothing
+# is billed; CLAUDE_CODE_OAUTH_TOKEN must be set because the reviewer profile requires it.
+#   agenteval run smoke-claude-reviews-docker
+description: "Smoke: claude-reviews cell setup (Claude Code in an OpenCode container), mock model"
+pairs:
+  - {model: mock, harness: opencode-claude-reviews-none}
+environments: [docker-ubuntu]
+suites:
+  - name: repo
+    options:
+      ids: [toy-01]
+epochs: 1
+limits:
+  time_limit: 1200

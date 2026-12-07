@@ -53,6 +53,7 @@ the store (``redact_payload``) and no error message.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import datetime as dt
@@ -80,8 +81,10 @@ from inspect_ai.util import (
     SandboxEnvironment,
     sandbox,
 )
+from inspect_swe._claude_code.agentbinary import claude_code_binary_source
 from inspect_swe._claude_code.claude_code import resolve_mcp_servers
 from inspect_swe._claude_code.env import BLOCKING_MCP_ENV, DISABLE_AUTO_MEMORY_ENV
+from inspect_swe._util.agentbinary import ensure_agent_binary_installed
 from inspect_swe._util.mcp_ready import wait_for_mcp_endpoints
 from inspect_swe._util.messages import build_user_prompt
 
@@ -943,7 +946,50 @@ def developer_dir_script(create: bool) -> str:
     return "set -eu\n" + "\n".join(lines)
 
 
+_helper_lock: asyncio.Lock | None = None
+
+
+def _lock() -> asyncio.Lock:
+    """One helper call at a time (they share ``DEVELOPER_DIR`` and its token file)."""
+    global _helper_lock
+    if _helper_lock is None:
+        _helper_lock = asyncio.Lock()
+    return _helper_lock
+
+
+async def install_helper_claude(sbox: SandboxEnvironment, cell: MatrixCell, run_user: str) -> None:
+    """Claude Code in an OpenCode cell's environment, only for its ``claude-cli`` helpers
+    (the reviewer, the developer) through ``DEVELOPER_LAUNCHER``: the pinned binary,
+    ``CLAUDE_USER``, the managed settings and the launcher. The cell has the filtered
+    egress rule (``claude_in_sandbox``), so only ``CLAUDE_USER`` reaches Anthropic."""
+    if run_user in ("root", "0"):
+        raise ConfigError("Claude Code in the environment needs a non-root agent user")
+    binary = await ensure_agent_binary_installed(
+        claude_code_binary_source(), constants.HELPER_CLAUDE_VERSION, run_user, sbox
+    )
+    uid, gid = await _agent_ids(sbox, run_user)
+    await _root_sh(
+        sbox,
+        setup_script(
+            agent_uid=uid, agent_gid=gid, workspace=cell.environment.workspace, binary=binary
+        ),
+        "users and directories",
+    )
+    await install_root_file(sbox, constants.MANAGED_SETTINGS, managed_settings(), "0644")
+    await install_root_file(
+        sbox,
+        constants.DEVELOPER_LAUNCHER,
+        render_launcher(binary, constants.DEVELOPER_TOKEN_FILE),
+        "0700",
+    )
+
+
 async def developer_call(args: Sequence[str], prompt: str, timeout: int) -> tuple[int, str, str]:
+    async with _lock():
+        return await _helper_call(args, prompt, timeout)
+
+
+async def _helper_call(args: Sequence[str], prompt: str, timeout: int) -> tuple[int, str, str]:
     """One ``claude -p`` call (``args`` without the binary) by the sample's own Claude Code,
     as ``CLAUDE_USER``, for ``ask_developer``.
 
