@@ -291,6 +291,11 @@ def overview(report: Report) -> Overview:
     )
 
 
+FAMILY_SLOTS = {"Qwen": 1, "Claude": 2}
+"""Fixed colour slots (1 blue, 2 orange), so a family keeps its colour in every report;
+other families take the next free slots in order of appearance."""
+
+
 def _families(run: RunData) -> list[Family]:
     order: dict[str, list[str]] = {}
     for config in run.configs:
@@ -303,10 +308,16 @@ def _families(run: RunData) -> list[Family]:
             order.setdefault(family_of(model), [])
             if model not in order[family_of(model)]:
                 order[family_of(model)].append(model)
-    return [
-        Family(name=n, models=sorted({short_model(x) for x in m}), slot=i + 1)
-        for i, (n, m) in enumerate(order.items())
+    slots = {n: FAMILY_SLOTS[n] for n in order if n in FAMILY_SLOTS}
+    free = (i for i in range(1, 99) if i not in FAMILY_SLOTS.values())
+    for name in order:
+        if name not in slots:
+            slots[name] = next(free)
+    families = [
+        Family(name=n, models=sorted({short_model(x) for x in m}), slot=slots[n])
+        for n, m in order.items()
     ]
+    return sorted(families, key=lambda f: f.slot)
 
 
 def _config_models(config: ConfigInfo) -> list[str]:

@@ -1839,3 +1839,10 @@ def test_legacy_mode_ids_map_to_the_current_ones() -> None:
     assert mode_id("O1-implement") == "qwen-codes-steps"
     assert mode_id("qwen-solo") == "qwen-solo"
     assert mode_id(None) is None
+
+
+def test_family_colours_are_fixed(repo_run_dir: Path) -> None:
+    run = load_logs(repo_run_dir)
+    report = build_view(run, title="t", generated_at="2026-12-07T00:00:00+00:00")
+    slots = {f.name: f.slot for f in overview(report).families}
+    assert slots["Qwen"] == 1  # blue, whatever runs first
