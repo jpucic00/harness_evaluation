@@ -663,8 +663,8 @@ def test_eval_log_and_report(tmp_path: Path, priced: None) -> None:
     data = json.loads((out / "data.json").read_text())
     (config,) = data["run"]["configs"]
     assert config["reference_priced"] == [MODEL]
-    assert "subscription: reference cost" in html
-    assert "not spend" in html
+    assert "reference cost" in html  # the model's line in the usage table
+    assert "subscription: reference cost" not in html and "not spend" not in html
 
 
 def test_report_warns_when_usage_is_not_the_result_lines() -> None:

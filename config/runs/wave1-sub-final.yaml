@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=../schema/run.schema.json
-# Final comparison on the work PC: two baselines (qwen-solo OpenCode + Qwen, claude-solo Claude Code +
-# Sonnet) and four orchestrations (qwen-explores, qwen-codes-steps, qwen-codes-spec: Sonnet with Qwen
+# Final comparison on the work PC: three baselines (claude-solo: Claude Code + Sonnet, and
+# Claude Code + Opus for the price difference on the same tasks; qwen-solo: OpenCode + Qwen)
+# and four orchestrations (qwen-explores, qwen-codes-steps, qwen-codes-spec: Sonnet with Qwen
 # workers; claude-reviews: OpenCode + Qwen codes, Sonnet reviews its diff, at most 3 reviews)
 # on one Keycloak task per level: K3 (L2), K6 (L3), K21 (L4).
 # The agent gets a thin developer ticket and is asked to clarify open points with the
@@ -12,20 +13,22 @@
 # qwen-solo's Qwen usage.
 # The hidden tests check the core behaviour and accept other valid designs (see each
 # task's REWORK.md), so a pass means the problem was solved, not the PR copied.
-# Work PC: Sonnet and the developer run on your Claude subscription (plan quota, priced at
+# Work PC: Sonnet, Opus and the developer run on your Claude subscription (plan quota, priced at
 # the API list rate as a reference cost); qwen-solo and the orchestration workers use Qwen on the
 # internal gateway (GATEWAY_BASE_URL, GATEWAY_API_KEY, VPN). Needs CLAUDE_CODE_OAUTH_TOKEN
 # (`claude setup-token`) and the three task images
 # (`agenteval repo build keycloak --task <id>`). One sample at a time; a plan limit stops
-# the run. 18 samples, roughly 6-10 hours (at most 2.5 h each); the gateway is slowest in
-# working hours, so start it in the evening. wave1-sub-final-claude-reviews runs the
-# claude-reviews mode alone.
+# the run. Setups run in the order below, the quick Claude solo ones first. Opus needs a
+# plan that includes it (Max, Team or Enterprise). 21 samples, roughly 6-10 hours (at most
+# 2.5 h each); the gateway is slowest in working hours, so start it in the evening.
+# wave1-sub-final-claude-reviews runs the claude-reviews mode alone.
 #   agenteval doctor --run wave1-sub-final
 #   agenteval run wave1-sub-final --dry-run
-description: "Final (subscription + gateway Qwen): 2 baselines + 4 orchestrations on K3, K6, K21, tickets + developer"
-pairs:
-  - {model: gateway-qwen, harness: opencode-solo-none}
+description: "Final (subscription + gateway Qwen): 3 baselines (Sonnet, Opus, Qwen) + 4 orchestrations on K3, K6, K21, tickets + developer"
+pairs:  # run in this order
   - {model: claude-sonnet-subscription, harness: claude-code-solo-none}
+  - {model: claude-opus-subscription, harness: claude-code-solo-none}
+  - {model: gateway-qwen, harness: opencode-solo-none}
   - {model: claude-sonnet-subscription, harness: claude-code-qwen-explores-none}
   - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-steps-none}
   - {model: claude-sonnet-subscription, harness: claude-code-qwen-codes-spec-none}

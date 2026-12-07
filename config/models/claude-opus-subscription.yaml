@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../schema/model.schema.json
+# Claude Opus 5.5 on your own Claude subscription (Pro, Max, Team or Enterprise), as the
+# main model of a claude_code harness: in `agenteval dev`, and in eval runs on Docker with
+# a `-none` harness (no bwrap yet), no Claude Code subagents (OpenCode workers on a bridge
+# model are fine) and a non-root agent user.
+#
+# Anthropic allows subscription logins only for Claude Code itself, so Claude Code in
+# the environment calls api.anthropic.com directly, through an allow-listing proxy in
+# the environment (see docs/dev.md). No call goes through Inspect. In eval runs Inspect's
+# task model is the placeholder subscription/claude-opus-5-5 (derived, never answers),
+# and Claude Code's usage is recorded under it, priced below. Runs with this profile go
+# one sample at a time, and hitting a plan limit stops the run.
+#
+# Token: run `claude setup-token` on a machine with a browser and put the printed
+# token in CLAUDE_CODE_OAUTH_TOKEN (shell or .env). It is valid for one year. It
+# enters the environment, where Claude Code reads it.
+# NOTE: Anthropic is a third-party service; prompts and code go to it.
+description: Claude Opus 5.5 on your Claude subscription (Claude Code in the environment)
+access: subscription
+agent_models:
+  claude_code: claude-opus-5-5
+required_env: [CLAUDE_CODE_OAUTH_TOKEN]
+# Reference cost, not spend: the Anthropic API list price of the same model, so the report
+# can compare subscription runs with API runs (calls count against the plan's limits).
+pricing:  # USD per 1M tokens, Anthropic list price checked 2026-12-07; verify on platform.claude.com/pricing
+  input: 4.00
+  output: 20.00
+  input_cache_read: 0.20
+  input_cache_write: 5.00

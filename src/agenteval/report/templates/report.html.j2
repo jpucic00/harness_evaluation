@@ -15,7 +15,6 @@
 {% if c.inner_sandbox %}{% set _ = parts.append(c.inner_sandbox ~ ("/" ~ c.sandbox_network if c.inner_sandbox != "none" and c.sandbox_network else "")) %}{% endif %}
 {% if c.provider %}{% set _ = parts.append(c.provider) %}{% endif %}
 {% if c.egress %}{% set _ = parts.append("egress " ~ c.egress) %}{% endif %}
-{% if c.reference_priced %}{% set _ = parts.append("subscription: reference cost") %}{% endif %}
 {{ parts|join(" · ") }}
 {%- endmacro %}
 {% macro cfg_head(key) -%}
@@ -1226,7 +1225,7 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
         {% set mcost = e.cost_by_model.get(model, u.cost) %}
         <tr class="by-model" data-cfg="{{ row.config }}">
           {% set reference = model in configs[row.config].reference_priced %}
-          <th class="sticky"><span class="cfg-meta mono" title="agent calls served by this model{{ '; on a Claude subscription, cost at the API list price for reference' if reference }}">↳ {% if role %}{{ role }} · {% endif %}{{ model }}{% if reference %} · reference cost{% endif %}</span></th>
+          <th class="sticky"><span class="cfg-meta mono" title="agent calls served by this model">↳ {% if role %}{{ role }} · {% endif %}{{ model }}{% if reference %} · reference cost{% endif %}</span></th>
           <td colspan="3"></td>
           <td class="num" title="{{ u.input|num }}">{{ u.input|tokens }}</td>
           <td class="num" title="{{ u.output|num }}">{{ u.output|tokens }}</td>
@@ -1256,7 +1255,6 @@ footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--bor
     Run total including them: {{ t.usage.total|num }} agent tokens ({{ cost_text(t.cost_usd, t.cost_complete) }}).
     {% endif %}
     Cost comes from Inspect's recorded <code>total_cost</code> when model prices were registered, otherwise from the model profile pricing.
-    {% if configs.values()|selectattr("reference_priced")|list %}Models on a Claude subscription (<code>subscription/…</code>, <code>claude-cli/…</code>) are not billed per token: their cost is a reference, their tokens (read from Claude Code's own output) at the API list price, not spend.{% endif %}
     {% if ev.scoring_excluded %}Excluded: {{ o.scoring_usage.total|num }} tokens{% if o.scoring_cost_usd is not none %} ({{ o.scoring_cost_usd|usd }}){% endif %} used by LLM-graded scorers.{% endif %}
   </p>
 </section>

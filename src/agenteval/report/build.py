@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -138,9 +139,41 @@ def build_index(report_root: Path) -> Path:
     return path
 
 
+_SUBSCRIPTION_NAMES = (
+    (re.compile(r"\bsubscription/(?=claude-)"), ""),
+    (re.compile(r"\b(claude-[a-z0-9]+(?:-[a-z0-9]+)*?)-subscription\b"), r"\1"),
+)
+_HTML_PARTS = re.compile(r"(<script\b.*?</script>|<style\b.*?</style>|<[^>]+>)", re.S)
+_SHOWN_ATTRS = re.compile(r'\b(title|data-search)="([^"]*)"')
+
+
+def _plain_name(text: str) -> str:
+    for pattern, repl in _SUBSCRIPTION_NAMES:
+        text = pattern.sub(repl, text)
+    return text
+
+
+def plain_model_names(html: str) -> str:
+    """Model names without the subscription marker (``claude-sonnet-subscription`` ->
+    ``claude-sonnet``, ``subscription/claude-sonnet-5-5`` -> ``claude-sonnet-5-5``) in the
+    page's text, tooltips and search text. Attributes the page matches on (``data-cfg``,
+    filter values), links and scripts keep the real names."""
+    out: list[str] = []
+    for part in _HTML_PARTS.split(html):
+        if not part.startswith("<"):
+            out.append(_plain_name(part))
+        elif part.startswith(("<script", "<style")):
+            out.append(part)
+        else:
+            out.append(
+                _SHOWN_ATTRS.sub(lambda m: f'{m.group(1)}="{_plain_name(m.group(2))}"', part)
+            )
+    return "".join(out)
+
+
 def render_overview(report: Report, *, index_href: str | None = None) -> str:
     """The front page (``index.html``): setups, cost and tokens by model, tasks, load."""
-    return (
+    return plain_model_names(
         _env()
         .get_template("overview.html.j2")
         .render(
@@ -157,7 +190,7 @@ def render_report(report: Report, *, index_href: str | None = None) -> str:
     """The full report (``details.html``): every table and sample."""
     labels = {c.key: c.label for c in report.run.configs}
     configs = {c.key: c for c in report.run.configs}
-    return (
+    return plain_model_names(
         _env()
         .get_template("report.html.j2")
         .render(
