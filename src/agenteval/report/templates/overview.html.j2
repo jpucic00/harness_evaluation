@@ -4,13 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ r.title }}</title>
+<script>
+(function () { try { var t = localStorage.getItem("agenteval-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {} })();
+</script>
 <style>
-:root{--bg:#F6F6F3;--card:#FFFFFF;--head:#FAFAF8;--line:#E2E2DC;--line2:#EDEDE8;--ink:#1A1A18;--ink2:#3D3D38;--muted:#5E5E58;--track:#F0F0EC;--accent:#2457C5;--sel:#F3F6FD;
+:root{color-scheme:light;--bg:#F6F6F3;--card:#FFFFFF;--head:#FAFAF8;--line:#E2E2DC;--line2:#EDEDE8;--ink:#1A1A18;--ink2:#3D3D38;--muted:#5E5E58;--track:#F0F0EC;--accent:#2457C5;--sel:#F3F6FD;
 --c1:#2457C5;--c1bg:#E6EDFB;--c1fg:#1C449C;--c2:#D9822B;--c2bg:#FCEBD9;--c2fg:#8A3F06;--c3:#7A4CC2;--c3bg:#EFE7FB;--c3fg:#5B2E9E;--c4:#138A7E;--c4bg:#DDF3F0;--c4fg:#0D5F57;--c0:#8A8A82;--c0bg:#F0F0EC;--c0fg:#3D3D38;
 --passbg:#E3F2E8;--pass:#1E6B3E;--failbg:#FBE4E2;--fail:#9E2A20;--warnbg:#FFF1D6;--warn:#6B4A00;--dotpass:#1E7A46;--dotfail:#C9C9C2}
-@media (prefers-color-scheme: dark){:root{--bg:#161615;--card:#1F1F1D;--head:#252523;--line:#3A3A36;--line2:#2E2E2B;--ink:#F0F0EC;--ink2:#D2D2CC;--muted:#A6A69E;--track:#2E2E2B;--accent:#7FA3F0;--sel:#1F2A40;
+{% set dark_vars %}color-scheme:dark;--bg:#161615;--card:#1F1F1D;--head:#252523;--line:#3A3A36;--line2:#2E2E2B;--ink:#F0F0EC;--ink2:#D2D2CC;--muted:#A6A69E;--track:#2E2E2B;--accent:#7FA3F0;--sel:#1F2A40;
 --c1:#6F97EE;--c1bg:#1F2A40;--c1fg:#A9C2F7;--c2:#E79A4F;--c2bg:#3A2716;--c2fg:#F3C08E;--c3:#A585E0;--c3bg:#2E2540;--c3fg:#CDB8F2;--c4:#3DB8A9;--c4bg:#173330;--c4fg:#8FDCD2;--c0bg:#2E2E2B;--c0fg:#D2D2CC;
---passbg:#18321F;--pass:#8ED6A6;--failbg:#3A1C19;--fail:#F2A49B;--warnbg:#3A2E12;--warn:#F0CF80;--dotpass:#4CB277;--dotfail:#5A5A55}}
+--passbg:#18321F;--pass:#8ED6A6;--failbg:#3A1C19;--fail:#F2A49B;--warnbg:#3A2E12;--warn:#F0CF80;--dotpass:#4CB277;--dotfail:#5A5A55{% endset %}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){ {{ dark_vars }} }}
+:root[data-theme=dark]{ {{ dark_vars }} }
+.theme{margin-left:auto;font:inherit;font-size:13px;padding:6px 12px;border-radius:999px;background:var(--card);color:var(--ink);border:1px solid var(--line);cursor:pointer}
+.theme:hover{border-color:var(--muted)}
+@media print{.theme{display:none}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
 a{color:var(--accent)}
@@ -43,13 +51,28 @@ h3{margin:0;font-size:15px}
 .dots{display:inline-flex;gap:4px;margin-right:8px;vertical-align:-2px}
 .dot{position:relative;display:inline-block;width:14px;height:14px;border-radius:7px;background:var(--dotfail)}
 .dot.pass{background:var(--dotpass)}.dot.partial{background:var(--c2)}.dot.error{background:var(--c0)}
-.tt{display:none;position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;z-index:10;pointer-events:none}
+.tt{display:none;position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;width:max-content;max-width:calc(100vw - 32px);z-index:10;pointer-events:none}
 .dot:hover .tt,.dot:focus .tt{display:block}
 .dot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr));gap:16px}
-.bar{height:18px;background:var(--track);border-radius:4px;display:flex;overflow:hidden}
+.bar{height:24px;background:var(--track);border-radius:4px;display:flex;overflow:hidden}
 .bar>span{display:block;height:100%}
 .split{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px}
+.barwrap{position:relative;padding-bottom:44px}
+.vals{position:relative;height:16px;font-size:12px;line-height:16px}
+.val{position:absolute;top:0;white-space:nowrap;font-weight:600}
+.val.total{color:var(--ink);font-weight:700}
+.val.total.f0{color:var(--c0fg)}.val.total.f1{color:var(--c1fg)}.val.total.f2{color:var(--c2fg)}.val.total.f3{color:var(--c3fg)}.val.total.f4{color:var(--c4fg)}
+.seg{position:absolute;top:0;height:24px}
+.seg.thin{z-index:2}
+.seg::before{content:"";position:absolute;top:-4px;bottom:-4px;left:50%;width:max(100%,14px);transform:translateX(-50%)}
+.seg .div{position:absolute;right:-1px;top:-4px;height:32px;width:2px;background:var(--ink)}
+.seg .lbl{position:absolute;top:31px;left:50%;transform:translateX(-50%);font-size:11px;padding:0 2px;line-height:1;color:var(--ink2);white-space:nowrap}
+.seg.r1 .lbl{top:42px}.seg.r2 .lbl{top:53px}
+.seg:hover .tt,.seg:focus .tt{display:block}
+.seg:hover{outline:2px solid var(--ink);outline-offset:-1px;z-index:3}
+.seg:first-of-type{border-radius:4px 0 0 4px}
+.seg:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 th,td{padding:8px;text-align:right}
@@ -91,7 +114,7 @@ details>summary{cursor:pointer;font-weight:600}
 <main class="wrap">
 
 <header class="stack">
-<div class="kicker">agenteval run report{% if index_href %} · <a href="{{ index_href }}">all runs</a>{% endif %}</div>
+<div style="display:flex;align-items:center;gap:12px"><div class="kicker">agenteval run report{% if index_href %} · <a href="{{ index_href }}">all runs</a>{% endif %}</div><button class="theme" id="theme-toggle" type="button" aria-label="Switch between light and dark mode">Dark mode</button></div>
 <h1>{{ run.run_name or r.title }}</h1>
 <div class="chips">
 {% if run.started_at %}<span class="chip">{{ run.started_at | ts }}{% if run.completed_at %} – {{ run.completed_at | ts }}{% endif %}</span>{% endif %}
@@ -119,7 +142,7 @@ details>summary{cursor:pointer;font-weight:600}
 {% for s in ov.setups %}<input class="radios" type="radio" name="setup" id="s{{ s.index }}"{% if loop.first %} checked{% endif %}>{% endfor %}
 <div class="picker" role="group" aria-label="Setup to inspect">
 {% for s in ov.setups %}
-<label for="s{{ s.index }}"><span class="radio" aria-hidden="true"></span><span class="stack" style="gap:4px"><strong style="font-size:15px">{{ s.name }}</strong><span class="muted" style="font-size:13px">{% if s.graded %}{{ s.solved }} of {{ s.graded }} solved · {% endif %}{{ s.cost | usd }} per attempt</span></span></label>
+<label for="s{{ s.index }}"><span class="radio" aria-hidden="true"></span><span class="stack" style="gap:4px"><strong style="font-size:15px">{{ s.name }}</strong><span class="muted" style="font-size:13px">{% if s.graded %}{{ s.solved }} of {{ s.graded }} solved · {% endif %}{{ s.total_cost | usd }} in total</span></span></label>
 {% endfor %}
 </div>
 <div class="panels" style="margin-top:16px">
@@ -184,40 +207,18 @@ details>summary{cursor:pointer;font-weight:600}
 <section aria-labelledby="h-cmp" class="stack">
 <h2 id="h-cmp">Setups side by side</h2>
 <div class="card">
-<div class="row rowhead"><div class="c-name">Setup</div>{% if ov.setups | selectattr('steps') | list %}<div class="c-who">Who does what</div>{% endif %}{% if ov.tasks %}<div class="c-solved">Solved</div>{% endif %}<div class="c-num">Cost</div><div class="c-num">Tokens</div><div class="c-num">Time</div></div>
+<div class="row rowhead"><div class="c-name">Setup</div>{% if ov.setups | selectattr('steps') | list %}<div class="c-who">Who does what</div>{% endif %}{% if ov.tasks %}<div class="c-solved">Solved</div>{% endif %}<div class="c-num">Total cost</div><div class="c-num">Total tokens</div><div class="c-num">Total time</div></div>
 {% for s in ov.setups %}
 <div class="row">
 <div class="c-name stack" style="gap:3px"><strong style="font-size:15px">{{ s.name }}</strong>{% if s.description %}<span class="muted" style="font-size:13px">{{ s.description }}</span>{% endif %}</div>
 {% if ov.setups | selectattr('steps') | list %}<div class="c-who">{% for st in s.steps %}<span class="role t{{ st.slot if st.slot <= 4 else 0 }}">{{ st.stage }}: {{ st.who }}</span>{% endfor %}</div>{% endif %}
 {% if ov.tasks %}<div class="c-solved"><span class="dots">{% for d in s.dots %}<span class="dot {{ d.status }}" tabindex="0" aria-label="{{ d.tip }}"><span class="tt">{{ d.tip }}</span></span>{% endfor %}</span><strong class="num">{{ s.solved }} of {{ s.graded }}</strong></div>{% endif %}
-<div class="c-num num"><strong>{{ s.cost | usd }}</strong>{% if s.cost_vs %}<span class="vs">{{ s.cost_vs }}</span>{% endif %}</div>
-<div class="c-num num"><strong>{{ s.tokens | tokens }}</strong>{% if s.tokens_vs %}<span class="vs">{{ s.tokens_vs }}</span>{% endif %}</div>
+<div class="c-num num"><strong>{{ s.total_cost | usd }}</strong>{% if s.cost_vs %}<span class="vs">{{ s.cost_vs }}</span>{% endif %}</div>
+<div class="c-num num"><strong>{{ s.total_tokens | tokens }}</strong>{% if s.tokens_vs %}<span class="vs">{{ s.tokens_vs }}</span>{% endif %}</div>
 <div class="c-num num"><strong>{{ s.wall | duration }}</strong>{% if s.wall_vs %}<span class="vs">{{ s.wall_vs }}</span>{% endif %}</div>
 </div>
 {% endfor %}
-<div class="row muted small">Per attempt.{% if ov.baseline %} Small figures: relative to {{ (ov.setups | selectattr('config', 'equalto', ov.baseline) | first).name }} on the tasks both ran.{% endif %}{% if ov.tasks %} Hover a dot for the task.{% endif %}</div>
-</div>
-</section>
-{% endif %}
-
-{% if ov.max_cost > 0 or ov.max_tokens > 0 %}
-<section aria-labelledby="h-split" class="stack">
-<h2 id="h-split">Cost and tokens by model</h2>
-<div class="grid2">
-{% for chart in [('Cost per attempt', 'cost', ov.max_cost), ('Tokens per attempt', 'tokens', ov.max_tokens)] %}
-{% if chart[2] > 0 %}
-<div class="card pad stack" style="gap:14px">
-<h3>{{ chart[0] }}</h3>
-{% for s in ov.setups %}
-<div class="stack" style="gap:5px">
-<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span style="font-weight:500">{{ s.name }}</span><strong class="num">{% if chart[1] == 'cost' %}{{ s.cost | usd }}{% else %}{{ s.tokens | tokens }}{% endif %}</strong></div>
-<div class="bar">{% for m in s.shares %}<span class="s{{ m.slot if m.slot <= 4 else 0 }}" style="width:{{ ((m.cost or 0) if chart[1] == 'cost' else m.tokens) / chart[2] * 100 }}%"></span>{% endfor %}</div>
-<div class="split num">{% for m in s.shares %}<span class="f{{ m.slot if m.slot <= 4 else 0 }}">{{ m.family }} {% if chart[1] == 'cost' %}{{ m.cost | usd }}{% else %}{{ m.tokens | tokens }}{% endif %}</span>{% endfor %}</div>
-</div>
-{% endfor %}
-</div>
-{% endif %}
-{% endfor %}
+<div class="row muted small">All attempts added up.{% if ov.baseline %} Small figures: relative to {{ (ov.setups | selectattr('config', 'equalto', ov.baseline) | first).name }} on the tasks both ran.{% endif %}{% if ov.tasks %} Hover a dot for the task.{% endif %}</div>
 </div>
 </section>
 {% endif %}
@@ -235,6 +236,37 @@ details>summary{cursor:pointer;font-weight:600}
 {% endfor %}
 {% endfor %}
 </div>
+</div>
+</section>
+{% endif %}
+
+{% if ov.max_cost > 0 or ov.max_tokens > 0 %}
+<section aria-labelledby="h-split" class="stack">
+<h2 id="h-split">Cost and tokens by model</h2>
+{% if ov.tasks %}<p class="muted" style="margin:0;font-size:13px">Each bar is a setup's total over all attempts, coloured by model; vertical lines divide each model's part into tasks. Above the bar: the amount where one model's part ends, and the total at the end.</p>{% endif %}
+<div class="stack" style="gap:16px">
+{% for chart in [('Cost, all attempts', 'cost', ov.max_cost), ('Tokens, all attempts', 'tokens', ov.max_tokens)] %}
+{% if chart[2] > 0 %}
+<div class="card pad stack" style="gap:14px">
+<h3>{{ chart[0] }}</h3>
+{% for s in ov.setups %}
+<div class="stack" style="gap:4px">
+<div style="font-size:14px;font-weight:600;margin-bottom:6px">{{ s.name }}</div>
+<div class="vals num" aria-hidden="true">
+{% set run = namespace(x=0.0) %}
+{% for m in s.shares %}{% set v = ((m.cost if chart[1] == 'cost' else m.tokens) or 0) %}{% set run.x = run.x + v %}{% set at = run.x / chart[2] * 100 %}{% if not loop.last %}<span class="val f{{ m.slot if m.slot <= 4 else 0 }}" style="left:{{ at }}%;transform:{{ 'translateX(4px)' if at < 10 else 'translateX(calc(-100% - 4px))' }}">{% if chart[1] == 'cost' %}{{ run.x | usd }}{% else %}{{ run.x | tokens }}{% endif %}</span>{% else %}<span class="val total{{ (' f' ~ (m.slot if m.slot <= 4 else 0)) if s.shares | length == 1 else '' }}" style="left:{{ at }}%;transform:{{ 'translateX(4px)' if at < 85 else 'translateX(calc(-100% - 4px))' }}">{% if chart[1] == 'cost' %}{{ run.x | usd }}{% else %}{{ run.x | tokens }}{% endif %}</span>{% endif %}{% endfor %}
+</div>
+<div class="barwrap">
+<div class="bar"></div>
+{% set acc = namespace(x=0.0, narrow=0) %}
+{% for k in s.pieces %}{% set v = (k.cost if chart[1] == 'cost' else k.tokens) or 0 %}{% if v > 0 %}{% set start = acc.x %}{% set acc.x = acc.x + v %}{% set wide = v / chart[2] * 100 >= 6 %}{% if not wide %}{% set acc.narrow = acc.narrow + 1 %}{% endif %}{% set text %}{{ k.label }} · {{ k.family }}: {% if chart[1] == 'cost' %}{{ v | usd }}{% else %}{{ v | tokens }}{% endif %}{% endset %}<span class="seg s{{ k.slot if k.slot <= 4 else 0 }}{{ '' if wide else ' thin' }} r{{ 0 if wide or acc.narrow == 1 else (acc.narrow - 1) % 2 + 1 }}" tabindex="0" aria-label="{{ text }}" style="left:{{ start / chart[2] * 100 }}%;width:{{ v / chart[2] * 100 }}%">{% if not loop.last %}<span class="div"></span>{% endif %}<span class="lbl">{{ k.label }}</span><span class="tt">{{ text }}</span></span>{% endif %}{% endfor %}
+</div>
+<div class="split num">{% for m in s.shares %}<span class="f{{ m.slot if m.slot <= 4 else 0 }}">{{ m.family }} {% if chart[1] == 'cost' %}{{ m.cost | usd }}{% else %}{{ m.tokens | tokens }}{% endif %}</span>{% endfor %}</div>
+</div>
+{% endfor %}
+</div>
+{% endif %}
+{% endfor %}
 </div>
 </section>
 {% endif %}
@@ -257,5 +289,53 @@ details>summary{cursor:pointer;font-weight:600}
 
 <footer class="muted small">Generated {{ r.generated_at | ts }}. <a href="{{ details_href }}">All tables and samples</a>.</footer>
 </main>
+<script>
+(function () {
+  var root = document.documentElement;
+  var toggle = document.getElementById("theme-toggle");
+  function isDark() {
+    var t = root.getAttribute("data-theme");
+    return t ? t === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  function label() { toggle.textContent = isDark() ? "Light mode" : "Dark mode"; }
+  if (toggle) {
+    label();
+    toggle.addEventListener("click", function () {
+      var next = isDark() ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("agenteval-theme", next); } catch (e) {}
+      label();
+    });
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", label);
+  }
+})();
+(function () {
+  // keep a hovered or focused tooltip inside its card
+  function fit(el) {
+    var tt = el.querySelector(".tt");
+    if (!tt) return;
+    tt.style.transform = "";
+    tt.style.whiteSpace = "";
+    tt.style.width = "";
+    tt.style.display = "block";
+    var box = (el.closest(".card") || document.body).getBoundingClientRect();
+    if (tt.getBoundingClientRect().width > box.width - 8) {
+      tt.style.whiteSpace = "normal";
+      tt.style.width = box.width - 8 + "px";
+    }
+    var r = tt.getBoundingClientRect(), dx = 0;
+    if (r.left < box.left + 4) dx = box.left + 4 - r.left;
+    else if (r.right > box.right - 4) dx = box.right - 4 - r.right;
+    tt.style.display = "";
+    if (dx) tt.style.transform = "translateX(calc(-50% + " + dx + "px))";
+  }
+  function on(e) {
+    var el = e.target.closest && e.target.closest(".seg, .dot");
+    if (el) fit(el);
+  }
+  document.addEventListener("mouseover", on);
+  document.addEventListener("focusin", on);
+})();
+</script>
 </body>
 </html>

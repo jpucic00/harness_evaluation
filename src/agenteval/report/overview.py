@@ -106,6 +106,26 @@ class Dot(BaseModel):
     tip: str
 
 
+class Mark(BaseModel):
+    """One task's cost and tokens over all its attempts (a segment of the setup's bar)."""
+
+    task: str
+    label: str
+    cost: float | None = None
+    tokens: float = 0.0
+
+
+class Piece(BaseModel):
+    """One model's usage on one task over all its attempts (a piece of the setup's bar)."""
+
+    family: str
+    slot: int
+    task: str
+    label: str
+    cost: float | None = None
+    tokens: float = 0.0
+
+
 class UsageRow(BaseModel):
     model: str
     role: str
@@ -152,11 +172,15 @@ class Setup(BaseModel):
     """Mean per attempt."""
     tokens: float | None = None
     wall: float | None = None
+    """Wall-clock time of all attempts added up."""
     cost_vs: str = ""
     tokens_vs: str = ""
     wall_vs: str = ""
     shares: list[ModelShare] = Field(default_factory=list)
-    """Mean cost and tokens per attempt by model family."""
+    marks: list[Mark] = Field(default_factory=list)
+    pieces: list[Piece] = Field(default_factory=list)
+    """Bar pieces: model families in ``shares`` order, each split by task."""
+    """Cost and tokens of all attempts by model family."""
     total_cost: float | None = None
     total_tokens: int = 0
     attempts: list[Attempt] = Field(default_factory=list)
@@ -236,6 +260,21 @@ def family_of(model: str) -> str:
     return short
 
 
+def task_labels(tasks: Iterable[str]) -> dict[str, str]:
+    """Short, unique task names for chart marks: ``k06-ecdsa-trailing-bytes`` -> ``k06``;
+    ids that share a first part keep more of it (``go-01``, ``go-02``)."""
+    ids = list(dict.fromkeys(tasks))
+    labels: dict[str, str] = {}
+    for task in ids:
+        parts = task.split("-")
+        for n in range(1, len(parts) + 1):
+            label = "-".join(parts[:n])
+            if sum(1 for t in ids if "-".join(t.split("-")[:n]) == label) == 1:
+                break
+        labels[task] = label if len(label) <= 12 else task[:12]
+    return labels
+
+
 def short_model(model: str) -> str:
     return model.rsplit("/", 1)[-1]
 
@@ -254,13 +293,24 @@ def overview(report: Report) -> Overview:
     for sample in run.samples:
         by_config.setdefault(sample.config, []).append(sample)
 
-    if baseline is not None:  # the baseline first, the rest in run order
-        configs = sorted(configs, key=lambda c: c.key != baseline)
+    # the baseline first, then the other solo modes, then the orchestrations (run order)
+    configs = sorted(configs, key=lambda c: (c.key != baseline, not _solo(c)))
+    labels = task_labels(task for _, task in tasks)
     setups = []
     for index, config in enumerate(configs):
         name, description, steps = names[config.key]
         setups.append(
-            _setup(report, config, index, name, description, steps, by_config[config.key], slot)
+            _setup(
+                report,
+                config,
+                index,
+                name,
+                description,
+                steps,
+                by_config[config.key],
+                slot,
+                labels,
+            )
         )
     if baseline is not None:
         for setup in setups:
@@ -281,8 +331,8 @@ def overview(report: Report) -> Overview:
         baseline=baseline,
         families=families,
         tasks=rows,
-        max_cost=max((sum(m.cost or 0.0 for m in s.shares) for s in setups), default=0.0),
-        max_tokens=max((sum(m.tokens for m in s.shares) for s in setups), default=0.0),
+        max_cost=max((s.total_cost or 0.0 for s in setups), default=0.0),
+        max_tokens=max((float(s.total_tokens) for s in setups), default=0.0),
         shared=_shared(setups),
         load=load,
         load_note=note,
@@ -294,6 +344,14 @@ def overview(report: Report) -> Overview:
 FAMILY_SLOTS = {"Qwen": 1, "Claude": 2}
 """Fixed colour slots (1 blue, 2 orange), so a family keeps its colour in every report;
 other families take the next free slots in order of appearance."""
+
+
+def _solo(config: ConfigInfo) -> bool:
+    """One model does every step (no worker or reviewer)."""
+    text = MODES.get(config.mode or "")
+    if text is not None:
+        return all(role == ORCH for role in text.stages)
+    return not (config.subagent_model or config.reviewer_model)
 
 
 def _families(run: RunData) -> list[Family]:
@@ -488,6 +546,7 @@ def _setup(
     steps: list[Step],
     samples: list[SampleRecord],
     slot: dict[str, int],
+    labels: dict[str, str],
 ) -> Setup:
     setup = Setup(config=config.key, index=index, name=name, description=description, steps=steps)
     setup.samples = len(samples)
@@ -501,6 +560,15 @@ def _setup(
         mine = [s for s in samples if s.suite == suite and s.id == task]
         status, result = _outcome(mine)
         setup.dots.append(Dot(task=task, status=status, tip=f"{result}: {task}"))
+        costs = [m.economics.cost_usd for m in mine]
+        setup.marks.append(
+            Mark(
+                task=task,
+                label=labels.get(task, task),
+                cost=None if None in costs else math.fsum(c or 0.0 for c in costs),
+                tokens=sum(m.economics.usage.total for m in mine),
+            )
+        )
 
     for sample in samples:
         rows = _usage_rows(sample, config, slot)
@@ -536,15 +604,16 @@ def _setup(
         setup.cost = setup.total_cost / n if setup.total_cost is not None else None
         setup.tokens = setup.total_tokens / n
         walls = [a.wall for a in setup.attempts if a.wall is not None]
-        setup.wall = sum(walls) / len(walls) if walls else None
+        setup.wall = sum(walls) if walls else None
         shares: dict[str, ModelShare] = {}
         for row in setup.totals:
             family = family_of(row.model)
             share = shares.setdefault(family, ModelShare(family=family, slot=row.slot, cost=0.0))
-            share.tokens += row.total / n
+            share.tokens += row.total
             if share.cost is not None:
-                share.cost = None if row.cost is None else share.cost + row.cost / n
+                share.cost = None if row.cost is None else share.cost + row.cost
         setup.shares = list(shares.values())
+        setup.pieces = _pieces(setup)
 
     setup.delegation = _delegation(report, config)
     setup.monitor = _monitor(samples)
@@ -567,6 +636,29 @@ def _setup(
         if field not in known and text != "—":
             setup.details.append(Fact(name=field, value=text))
     return setup
+
+
+def _pieces(setup: Setup) -> list[Piece]:
+    labels = {m.task: m.label for m in setup.marks}
+    pieces: dict[tuple[str, str], Piece] = {}
+    for share in setup.shares:
+        for mark in setup.marks:
+            pieces[(share.family, mark.task)] = Piece(
+                family=share.family,
+                slot=share.slot,
+                task=mark.task,
+                label=labels[mark.task],
+                cost=0.0,
+            )
+    for attempt in setup.attempts:
+        for row in attempt.models:
+            piece = pieces.get((family_of(row.model), attempt.task))
+            if piece is None:
+                continue
+            piece.tokens += row.total
+            if piece.cost is not None:
+                piece.cost = None if row.cost is None else piece.cost + row.cost
+    return [p for p in pieces.values() if p.tokens or p.cost]
 
 
 def _delegation(report: Report, config: ConfigInfo) -> list[Fact]:

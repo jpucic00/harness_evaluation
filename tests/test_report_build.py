@@ -45,7 +45,7 @@ from agenteval.config import (
 )
 from agenteval.report import build_index, build_report
 from agenteval.report.build import DETAILS_FILE, fmt_duration, fmt_pct, fmt_tokens, fmt_usd
-from agenteval.report.overview import family_of, overview
+from agenteval.report.overview import family_of, overview, task_labels
 from agenteval.report.records import load_logs
 from agenteval.report.scores import (
     oom_kills,
@@ -1797,7 +1797,9 @@ def test_overview_front_page(repo_run_dir: Path, tmp_path: Path) -> None:
     ov = overview(report)
     # S2 is the baseline and comes first; S1 and S2 share a model, the short codes tell
     # them apart
-    assert ov.baseline == S2_KEY and ov.setups[0].config == S2_KEY
+    assert ov.baseline == S2_KEY
+    # the baseline, then the other solo mode, then the orchestrations
+    assert [s.config for s in ov.setups] == [S2_KEY, S1_KEY, O1_KEY]
     names = {s.config: s.name for s in ov.setups}
     assert names[S2_KEY] == "S2 Qwen solo"
     assert names[S1_KEY] == "S1 Qwen solo"
@@ -1807,6 +1809,8 @@ def test_overview_front_page(repo_run_dir: Path, tmp_path: Path) -> None:
         assert len(setup.attempts) == sum(1 for s in run.samples if s.config == setup.config)
         assert len(setup.dots) == len({s.id for s in run.samples if s.config == setup.config})
         assert sum(r.total for r in setup.totals) == setup.total_tokens
+        walls = [s.economics.total_time or 0.0 for s in run.samples if s.config == setup.config]
+        assert setup.wall == pytest.approx(sum(walls))  # total, not the mean
     o1 = next(s for s in ov.setups if s.config == O1_KEY)
     assert [st.stage for st in o1.steps] == ["Research", "Plan", "Code", "Review"]
     assert o1.cost_vs  # compared with S2 on the client_golang tasks both ran
@@ -1846,3 +1850,26 @@ def test_family_colours_are_fixed(repo_run_dir: Path) -> None:
     report = build_view(run, title="t", generated_at="2026-12-07T00:00:00+00:00")
     slots = {f.name: f.slot for f in overview(report).families}
     assert slots["Qwen"] == 1  # blue, whatever runs first
+
+
+def test_task_marks_on_the_bars(repo_run_dir: Path, tmp_path: Path) -> None:
+    run = load_logs(repo_run_dir)
+    ov = overview(build_view(run, title="t", generated_at="2026-12-07T00:00:00+00:00"))
+    o1 = next(s for s in ov.setups if s.config == O1_KEY)
+    assert [m.label for m in o1.marks] == ["go-01", "go-02"]  # unique labels
+    assert task_labels(["k06-ecdsa-trailing-bytes", "k21-client-node"]) == {
+        "k06-ecdsa-trailing-bytes": "k06",
+        "k21-client-node": "k21",
+    }
+    for setup in ov.setups:  # the task and model pieces add up to the setup's total
+        assert sum(m.tokens for m in setup.marks) == setup.total_tokens <= ov.max_tokens
+        assert sum(p.tokens for p in setup.pieces) == setup.total_tokens
+    page = build_report(repo_run_dir, tmp_path / "out").read_text()
+    assert re.search(r'class="seg s[0-9] r0"', page)
+
+
+def test_chart_value_labels(repo_run_dir: Path, tmp_path: Path) -> None:
+    page = build_report(repo_run_dir, tmp_path / "out").read_text()
+    # each setup's bar carries its total above it (cost chart and token chart)
+    run = load_logs(repo_run_dir)
+    assert len(re.findall(r'class="val total[ a-z0-9]*"', page)) == 2 * len(run.configs)
